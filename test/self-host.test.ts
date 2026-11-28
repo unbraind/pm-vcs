@@ -27,7 +27,7 @@ import { type ObjectId, ObjectStore } from "../engine/objects.ts";
 import { type Signature, readCommit, writeCommit } from "../engine/model.ts";
 import { RefStore } from "../engine/refs.ts";
 import { exportBundle, importBundleObjects, parseBundle } from "../engine/bundle.ts";
-import { destructionBoundary, namespacePublicationContext, retireNamespace } from "../engine/destruction.ts";
+import { destructionBoundary, type DestructionReceipt, DestructionRefusal, namespacePublicationContext, retireNamespace } from "../engine/destruction.ts";
 import { durability } from "../engine/durability.ts";
 
 import {
@@ -1377,10 +1377,13 @@ test("first publication refuses an untracked bundle that appears during recovery
   const f = fixture();
   t.after(f.cleanup);
   const path = join(f.root, "selfhost.bundle");
+  const vanishing = join(f.root, ".selfhost.bundle.pm-vcs-vanishing");
+  writeFileSync(vanishing, "a peer is cleaning a leftover temporary\n");
   const foreign = Buffer.from("another process owns this untracked file\n");
   const lstat = fs.lstatSync;
   let appeared = false;
   mock.method(fs, "lstatSync", (...args: Parameters<typeof fs.lstatSync>) => {
+    if (args[0] === vanishing) fs.unlinkSync(vanishing);
     const observed = lstat(...args);
     if (!appeared && observed === undefined && args[0] === path && args[1]?.bigint) {
       writeFileSync(path, foreign, { flag: "wx" });
@@ -1392,20 +1395,20 @@ test("first publication refuses an untracked bundle that appears during recovery
   try {
     await assert.rejects(() => main(f.root, ["--write"]), /selfhost\.bundle exists but is not tracked/);
     assert.ok(appeared);
+    assert.equal(lstat(vanishing, { throwIfNoEntry: false }), undefined);
     assert.deepEqual(readFileSync(path), foreign);
   } finally {
     mock.restoreAll();
     syncBuiltinESMExports();
   }
 
-  for (const peer of ["regular", "directory", "hardlink"] as const) {
+  for (const peer of ["regular", "directory"] as const) {
     rmSync(path, { recursive: true });
     const stale = join(f.root, `.selfhost.bundle.pm-vcs-recovery-${peer}`);
     const candidateBytes = Buffer.from("interrupted bootstrap bytes\n");
     writeFileSync(stale, candidateBytes);
     const peerPath = join(f.root, "peer.bundle");
-    if (peer === "hardlink") fs.linkSync(stale, peerPath);
-    else if (peer === "regular") writeFileSync(peerPath, foreign);
+    if (peer === "regular") writeFileSync(peerPath, foreign);
     destructionBoundary.visit = (step: string, entryPath: string) => {
       if (step === "before-delete" && entryPath === basename(stale)) {
         throw Object.assign(new Error("interrupt before bootstrap rename"), { code: "EINJECTED" });
@@ -1419,7 +1422,7 @@ test("first publication refuses an untracked bundle that appears during recovery
     }
     let displaced = false;
     destructionBoundary.visit = (step: string) => {
-      if (peer === "hardlink" || step !== "receipt-persisted" || displaced
+      if (step !== "receipt-persisted" || displaced
         || lstatSync(path, { throwIfNoEntry: false }) === undefined) return;
       if (peer === "regular") renameSync(peerPath, path);
       else {
@@ -1431,13 +1434,8 @@ test("first publication refuses an untracked bundle that appears during recovery
     };
     try {
       await assert.rejects(() => main(f.root, ["--write"]), /selfhost\.bundle exists but is not tracked/, peer);
-      if (peer === "hardlink") {
-        assert.equal(statSync(path).ino, statSync(peerPath).ino);
-        assert.deepEqual(readFileSync(path), candidateBytes);
-      } else {
-        assert.ok(displaced);
-        assert.deepEqual(readFileSync(peer === "directory" ? join(path, "peer.txt") : path), foreign);
-      }
+      assert.ok(displaced);
+      assert.deepEqual(readFileSync(peer === "directory" ? join(path, "peer.txt") : path), foreign);
     } finally {
       destructionBoundary.visit = () => {};
     }
@@ -1555,6 +1553,43 @@ function interruptBundlePublication(root: string, candidate: string, boundary = 
     destructionBoundary.visit = () => {};
   }
   return { control, path, candidate, expected, journal };
+}
+
+for (const key of ["current", "legacy", "stamped"] as const) {
+  test(`bootstrap refuses a journal for a hard-linked candidate (${key})`, async t => {
+    const f = fixture();
+    t.after(f.cleanup);
+    const candidate = join(f.root, ".selfhost.bundle.pm-vcs-interrupted");
+    const alias = join(f.root, "alias.bundle");
+    const bytes = Buffer.from("interrupted bootstrap bytes\n");
+    writeFileSync(candidate, bytes);
+    fs.linkSync(candidate, alias);
+    const { control, path, journal, expected } = interruptBundlePublication(f.root, candidate);
+    const pending = readFileSync(journal);
+    const record = JSON.parse(pending.toString("utf8")) as Pick<DestructionReceipt, "status" | "entries">;
+    assert.equal(record.status, "pending");
+    assert.equal(record.entries[0].status, "planned");
+    assert.equal(expected.nlink, 2n);
+    let journalPath = journal;
+    if (key !== "current") {
+      const stamp = key === "stamped" ? `:${record.entries[0].identity}` : "";
+      const name = createHash("sha256").update(`${control}\0rename:${candidate}:${path}${stamp}`).digest("hex");
+      journalPath = join(dirname(journal), `${name}.json`);
+      renameSync(journal, journalPath);
+    }
+
+    const error: unknown = await main(f.root, ["--write"]).catch((reason: unknown) => reason);
+
+    assert.equal(lstatSync(path, { throwIfNoEntry: false })?.ino, undefined, "the rejected candidate must stay unpublished");
+    for (const name of [candidate, alias]) {
+      const stat = lstatSync(name, { bigint: true });
+      assert.deepEqual([stat.ino, stat.nlink, stat.ctimeNs], [expected.ino, expected.nlink, expected.ctimeNs]);
+      assert.deepEqual(readFileSync(name), bytes);
+    }
+    assert.deepEqual(readFileSync(journalPath), pending);
+    assert.ok(error instanceof DestructionRefusal);
+    assert.equal(error.code, "destructive_target_changed");
+  });
 }
 
 test("a tracked bundle retry uses the recovered inode without staging another candidate", async t => {

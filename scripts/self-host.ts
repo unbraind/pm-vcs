@@ -1131,7 +1131,7 @@ function hashPublishedBundle(fd: number): string {
   return hash.digest("hex");
 }
 
-/** Locate an exact bootstrap journal and its candidate, which may already be at the destination. */
+/** Locate an exact bootstrap candidate or flag a rejected pending journal at an absent destination. */
 function selectBootstrapPublication(control: string, destination: string, bundle: BigIntStats | undefined) {
   const directory = dirname(destination);
   const prefix = `.${basename(destination)}.pm-vcs-`;
@@ -1141,7 +1141,8 @@ function selectBootstrapPublication(control: string, destination: string, bundle
     if (!name.startsWith(prefix)) continue;
     const path = join(directory, name);
     const expected = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-    if (!expected?.isFile() || expected.nlink !== 1n) continue;
+    if (expected === undefined) continue;
+    // Find legacy journals even for leaves the final candidate check will refuse.
     candidates.set(path, expected);
     const legacy = `rename:${path}:${destination}`;
     keys.push(`${legacy}:${publicationIdentity(expected)}`, legacy);
@@ -1163,11 +1164,12 @@ function selectBootstrapPublication(control: string, destination: string, bundle
     if (observed === undefined) continue;
     const record = readBootstrapJournal(journal, observed);
     const entry = record.entries?.[0];
+    const rejected = bundle === undefined && record.status === "pending" ? "rejected" : undefined;
     // Staging a replacement can fail after recovery has completed the move.
     // Keep that receipt usable while the exact bootstrap inode is still here.
     if (entry?.kind !== "rename" || entry.destination === undefined || resolve(control, entry.destination) !== destination
         || !(record.status === "pending" && entry.status === "planned"
-          || bundle !== undefined && record.status === "completed" && entry.status === "moved")) return undefined;
+          || bundle !== undefined && record.status === "completed" && entry.status === "moved")) return rejected;
     const path = resolve(control, entry.path);
     if (bundle !== undefined) {
       const matches = bundle.isFile() && bundle.nlink === 1n && entry.target === "absent"
@@ -1179,8 +1181,8 @@ function selectBootstrapPublication(control: string, destination: string, bundle
       return { journal, observed, id: record.id, path, expected: undefined };
     }
     const expected = candidates.get(path);
-    return expected !== undefined && publicationIdentity(expected) === entry.identity
-      ? { journal, observed, id: record.id, path, expected } : undefined;
+    return expected?.isFile() && expected.nlink === 1n && publicationIdentity(expected) === entry.identity
+      ? { journal, observed, id: record.id, path, expected } : rejected;
   }
   return undefined;
 }
@@ -1191,6 +1193,10 @@ function recoverBootstrapBundle(target: string, bundle: BigIntStats | undefined)
   const control = realpathSync(namespacePublicationContext(target)?.control ?? directory);
   const destination = join(realpathSync(directory), basename(target));
   const candidate = selectBootstrapPublication(control, destination, bundle);
+  if (candidate === "rejected") {
+    // Starting a new publication could also replay this pending journal.
+    throw new DestructionRefusal("destructive_target_changed", "The pending bootstrap journal does not name an eligible bundle candidate.");
+  }
   if (candidate === undefined) {
     if (bundle === undefined) durability.recoverPublication(target);
     return undefined;
