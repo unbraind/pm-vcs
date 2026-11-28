@@ -1171,17 +1171,18 @@ function selectBootstrapPublication(control: string, destination: string, bundle
         || !(record.status === "pending" && entry.status === "planned"
           || bundle !== undefined && record.status === "completed" && entry.status === "moved")) return rejected;
     const path = resolve(control, entry.path);
+    if (dirname(path) !== directory || !basename(path).startsWith(prefix)) return rejected;
     if (bundle !== undefined) {
       const matches = bundle.isFile() && bundle.nlink === 1n && entry.target === "absent"
-        && dirname(path) === directory && basename(path).startsWith(prefix)
         && movedPublicationIdentity(publicationIdentity(bundle)) === movedPublicationIdentity(entry.identity);
       // A saved move records the outcome at the rename boundary. Verify the
       // current bytes before using it to authorize replacement of an untracked file.
       if (!matches || readRegularFile(destination, bundle, false, hashPublishedBundle).content !== entry.digest) return undefined;
       return { journal, observed, id: record.id, path, expected: undefined };
     }
-    const expected = candidates.get(path);
-    return expected?.isFile() && expected.nlink === 1n && publicationIdentity(expected) === entry.identity
+    // A failed first write can clean up its temporary after recording the journal.
+    const expected = candidates.get(path) ?? lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    return expected === undefined || expected.isFile() && expected.nlink === 1n && publicationIdentity(expected) === entry.identity
       ? { journal, observed, id: record.id, path, expected } : rejected;
   }
   return undefined;
@@ -1209,10 +1210,11 @@ function recoverBootstrapBundle(target: string, bundle: BigIntStats | undefined)
     if (current === undefined || !sameFileIdentity(statIdentity(current), statIdentity(candidate.observed))) {
       throw new Error("self-host: the bootstrap journal changed before recovery.");
     }
-    if (bundle !== undefined && lstatSync(candidate.path, { throwIfNoEntry: false }) !== undefined) {
-      throw new Error("self-host: the bootstrap temporary reappeared before recovery.");
+    if (candidate.expected === undefined && lstatSync(candidate.path, { throwIfNoEntry: false }) !== undefined) {
+      throw new DestructionRefusal("destructive_target_changed", "self-host: the bootstrap temporary reappeared before recovery.");
     }
   });
+  if (bundle === undefined && candidate.expected === undefined) return undefined;
   const published = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
   if (!published?.isFile() || receipt.status !== "completed" || receipt.id !== candidate.id) return undefined;
   // Rename can change ctime. The other identity fields still name the moved inode.

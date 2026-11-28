@@ -1592,6 +1592,60 @@ for (const key of ["current", "legacy", "stamped"] as const) {
   });
 }
 
+test("bootstrap retries a failed first write whose temporary was removed", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const path = join(f.root, "selfhost.bundle");
+  const failure = Object.assign(new Error("the first rename failed"), { code: "EIO" });
+  let candidate = "";
+  let journal = "";
+  destructionBoundary.visit = (step, name) => {
+    if (step === "intent-persisted") journal = name;
+    if (step === "before-delete" && name.startsWith(".selfhost.bundle.pm-vcs-")) {
+      candidate = join(f.root, name);
+      throw failure;
+    }
+  };
+  try {
+    await assert.rejects(() => main(f.root, ["--write"]), error => error === failure);
+  } finally {
+    destructionBoundary.visit = () => {};
+  }
+  assert.ok(candidate);
+  assert.equal(lstatSync(candidate, { throwIfNoEntry: false }), undefined);
+  assert.equal(lstatSync(path, { throwIfNoEntry: false }), undefined);
+  const pending = readFileSync(journal);
+  const first = JSON.parse(pending.toString("utf8")) as DestructionReceipt;
+  assert.equal(first.status, "pending");
+
+  const foreign = Buffer.from("a peer reused the abandoned temporary\n");
+  let reappeared = false;
+  destructionBoundary.visit = (step, name) => {
+    if (step === "before-delete" && name === basename(candidate)) {
+      writeFileSync(candidate, foreign, { flag: "wx" });
+      reappeared = true;
+    }
+  };
+  try {
+    await assert.rejects(() => main(f.root, ["--write"]), { code: "destructive_target_changed" });
+  } finally {
+    destructionBoundary.visit = () => {};
+  }
+  assert.ok(reappeared, "recovery must check the missing source again under the lease");
+  assert.deepEqual(readFileSync(candidate), foreign);
+  assert.deepEqual(readFileSync(journal), pending);
+  assert.equal(lstatSync(path, { throwIfNoEntry: false }), undefined);
+  fs.unlinkSync(candidate);
+
+  await main(f.root, ["--write"]);
+
+  const archive = join(dirname(journal), `${basename(journal, ".json")}.${first.id}.receipt`);
+  const settled = JSON.parse(readFileSync(archive, "utf8")) as DestructionReceipt;
+  assert.equal(settled.status, "completed");
+  assert.equal(settled.entries[0].status, "absent");
+  assert.deepEqual(bundledFiles(readFileSync(path)).get("README.md")?.content, Buffer.from("hello\n"));
+});
+
 test("a tracked bundle retry uses the recovered inode without staging another candidate", async t => {
   const f = fixture();
   t.after(f.cleanup);
