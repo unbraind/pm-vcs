@@ -1455,10 +1455,13 @@ test("first publication writes inside the checkout opened through a linked paren
   t.after(f.cleanup);
   assert.equal(dirname(f.root), physical, "publication mocks must use the physical checkout path");
   const checkout = join(link, basename(f.root));
+  const path = join(f.root, "selfhost.bundle");
+  assert.equal(resolveBundleTarget(checkout, "selfhost.bundle"), path);
 
   await main(checkout, ["--write"]);
 
-  const path = join(fs.realpathSync(f.root), "selfhost.bundle");
+  f.git(["add", "--", "selfhost.bundle"]);
+  assert.equal(resolveBundleTarget(checkout, "selfhost.bundle"), path);
   assert.equal(fs.realpathSync(join(checkout, "selfhost.bundle")), path);
   assert.deepEqual(bundledFiles(readFileSync(path)).get("README.md")?.content, Buffer.from("hello\n"));
 });
@@ -1534,7 +1537,7 @@ test("a retry replaces a recovered stale candidate with the current bytes", asyn
 });
 
 /** Interrupt a real engine publication before the move or after its progress was saved. */
-function interruptBootstrap(root: string, candidate: string, boundary = "before-delete") {
+function interruptBundlePublication(root: string, candidate: string, boundary = "before-delete") {
   const directory = fs.realpathSync(root);
   const path = join(directory, "selfhost.bundle");
   const control = namespacePublicationContext(path)?.control ?? directory;
@@ -1554,6 +1557,87 @@ function interruptBootstrap(root: string, candidate: string, boundary = "before-
   return { control, path, candidate, expected, journal };
 }
 
+test("a tracked bundle retry uses the recovered inode without staging another candidate", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const path = join(f.root, "selfhost.bundle");
+  await main(f.root, ["--write"]);
+  f.git(["add", "--", "selfhost.bundle"]);
+  f.git(["commit", "-qm", "track the generated bundle"]);
+  const original = readFileSync(path);
+  const latest = Buffer.from("source edited before the tracked publication\n");
+  writeFileSync(join(f.root, "README.md"), latest);
+
+  // Capture exactly what this HEAD would publish, then leave that candidate
+  // pending while the previous bundle is still at its tracked destination.
+  await main(f.root, ["--write"]);
+  const requested = readFileSync(path);
+  const candidate = join(f.root, ".selfhost.bundle.pm-vcs-interrupted");
+  renameSync(path, candidate);
+  writeFileSync(path, original);
+  const { expected, journal } = interruptBundlePublication(f.root, candidate);
+  assert.equal(JSON.parse(readFileSync(journal, "utf8")).status, "pending");
+
+  const full = Object.assign(new Error("unexpected second candidate"), { code: "ENOSPC" });
+  const open = fs.openSync;
+  mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
+    if (typeof args[0] === "string" && args[0].startsWith(join(f.root, ".selfhost.bundle.pm-vcs-"))
+        && args[1] === "wx") throw full;
+    return open(...args);
+  });
+  try {
+    await main(f.root, ["--write"]);
+  } finally {
+    mock.restoreAll();
+  }
+
+  assert.equal(lstatSync(path, { bigint: true }).ino, expected.ino);
+  assert.deepEqual(readFileSync(path), requested);
+  assert.deepEqual(bundledFiles(requested).get("README.md")?.content, latest);
+  const receipt = JSON.parse(readFileSync(journal, "utf8"));
+  assert.equal(receipt.status, "completed");
+  assert.equal(receipt.entries[0].status, "moved");
+});
+
+test("a bootstrap replacement has a pending intent only after it is persisted", t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const candidate = join(f.root, ".selfhost.bundle.pm-vcs-interrupted");
+  const replacement = join(f.root, ".selfhost.bundle.pm-vcs-replacement");
+  const recovered = Buffer.from("recovered bootstrap\n");
+  writeFileSync(candidate, recovered);
+  const { path, expected, journal } = interruptBundlePublication(f.root, candidate);
+  assert.equal(retireNamespace({ path: candidate, destination: path, expected }).moved, 1);
+
+  writeFileSync(replacement, "replacement bytes\n");
+  const completed = JSON.parse(readFileSync(journal, "utf8"));
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.entries[0].status, "moved");
+
+  const stop = new Error("stop after replacement intent is persisted");
+  destructionBoundary.visit = (step, entryPath) => {
+    if (step === "intent-persisted" && entryPath === journal) throw stop;
+  };
+  try {
+    assert.throws(() => retireNamespace({
+      path: replacement,
+      destination: path,
+      expected: lstatSync(replacement, { bigint: true }),
+    }), error => error === stop);
+  } finally {
+    destructionBoundary.visit = () => {};
+  }
+
+  const pending = JSON.parse(readFileSync(journal, "utf8"));
+  assert.notEqual(pending.id, completed.id);
+  assert.equal(pending.status, "pending");
+  assert.equal(pending.entries[0].status, "planned");
+  assert.equal(pending.entries[0].path, basename(replacement));
+  const archive = join(dirname(journal), `${basename(journal, ".json")}.${completed.id}.receipt`);
+  assert.deepEqual(JSON.parse(readFileSync(archive, "utf8")), completed);
+  assert.deepEqual(readFileSync(path), recovered);
+});
+
 for (const operation of ["open", "write"] as const) {
   test(`bootstrap retry survives ENOSPC during replacement ${operation}`, async t => {
     const f = fixture();
@@ -1562,7 +1646,7 @@ for (const operation of ["open", "write"] as const) {
     const candidate = join(root, ".selfhost.bundle.pm-vcs-interrupted");
     const stale = Buffer.from("stale candidate\n");
     writeFileSync(candidate, stale);
-    const { path, expected, journal } = interruptBootstrap(root, candidate);
+    const { path, expected, journal } = interruptBundlePublication(root, candidate);
     const latest = Buffer.from("source edited after the interruption\n");
     writeFileSync(join(root, "README.md"), latest);
 
@@ -1611,7 +1695,7 @@ test("a completed bootstrap receipt refuses a reused temporary or edited destina
   const stale = Buffer.from("stale candidate\n");
   writeFileSync(candidate, stale);
   utimesSync(candidate, 1, 1);
-  const { path, expected, journal } = interruptBootstrap(root, candidate);
+  const { path, expected, journal } = interruptBundlePublication(root, candidate);
   assert.equal(retireNamespace({ path: candidate, destination: path, expected }).moved, 1);
   const completed = readFileSync(journal);
 
@@ -1636,7 +1720,7 @@ function interruptSparseBootstrap(root: string, size: number) {
   const candidate = join(fs.realpathSync(root), ".selfhost.bundle.pm-vcs-sparse");
   writeFileSync(candidate, "");
   truncateSync(candidate, size);
-  return interruptBootstrap(root, candidate);
+  return interruptBundlePublication(root, candidate);
 }
 
 for (const boundary of ["before-delete", "progress-persisted"] as const) {
@@ -1648,7 +1732,7 @@ for (const boundary of ["before-delete", "progress-persisted"] as const) {
     await main(f.root, ["--write"]);
     const bytes = readFileSync(path);
     renameSync(path, candidate);
-    const { expected, journal } = interruptBootstrap(f.root, candidate, boundary);
+    const { expected, journal } = interruptBundlePublication(f.root, candidate, boundary);
     if (boundary === "before-delete") renameSync(candidate, path);
     assert.equal(JSON.parse(readFileSync(journal, "utf8")).status, "pending");
 
@@ -1679,7 +1763,7 @@ for (const scenario of ["other inode", "directory", "hard link", "replacement in
     writeFileSync(candidate, "candidate\n");
     utimesSync(candidate, 1, 1);
     const savedProgress = scenario === "changed content after progress";
-    const { journal } = interruptBootstrap(root, candidate, savedProgress ? "progress-persisted" : "before-delete");
+    const { journal } = interruptBundlePublication(root, candidate, savedProgress ? "progress-persisted" : "before-delete");
     if (scenario === "directory") mkdirSync(path);
     else if (scenario === "other inode") writeFileSync(path, "candidate\n");
     else if (!savedProgress) renameSync(candidate, path);
@@ -2322,8 +2406,8 @@ test("resolveBundleTarget refuses a symlinked bundle and a symlinked ancestor", 
   const outside = mkdtempSync(join(tmpdir(), "pm-vcs-symlink-outside-"));
   temps.push(root, outside);
 
-  // An honest path resolves and is returned unchanged.
-  assert.equal(resolveBundleTarget(root, "selfhost.bundle"), join(root, "selfhost.bundle"));
+  // An honest path resolves to the physical parent.
+  assert.equal(resolveBundleTarget(root, "selfhost.bundle"), join(fs.realpathSync(root), "selfhost.bundle"));
 
   // The bundle itself is a link to a file outside the repository.
   writeFileSync(join(outside, "target"), "x");
@@ -2352,10 +2436,10 @@ test("resolveBundleTarget refuses to overwrite an existing untracked file", () =
   runGit(repo, ["commit", "-q", "-m", "track the bundle"]);
 
   // The tracked bundle is a legitimate target.
-  assert.equal(resolveBundleTarget(repo, "selfhost.bundle"), join(repo, "selfhost.bundle"));
+  assert.equal(resolveBundleTarget(repo, "selfhost.bundle"), join(fs.realpathSync(repo), "selfhost.bundle"));
 
   // A path that does not exist yet is the bootstrap case, also legitimate.
-  assert.equal(resolveBundleTarget(repo, "new.bundle"), join(repo, "new.bundle"));
+  assert.equal(resolveBundleTarget(repo, "new.bundle"), join(fs.realpathSync(repo), "new.bundle"));
 
   // Git's own configuration exists, is untracked, and is inside the repository.
   assert.throws(() => resolveBundleTarget(repo, ".git/config"), /not tracked by git/);

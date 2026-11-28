@@ -1238,8 +1238,8 @@ function recoverBundlePublication(root: string, bundle: string, target: string, 
  * The caller decides where the source bytes come from: the working tree (the
  * legacy `--write` mode) or the frozen Git index (`--staged`). The previous
  * snapshot comes from the committed bundle through {@link readCommittedFile}.
- * Publication uses the live index for replacement permission. "Unchanged" is decided from one stable
- * observation of that target, and the write itself lands through a rename so a
+ * Publication uses the live index for replacement permission. "Unchanged" is decided from a stable
+ * observation of the target after recovery, and the write itself lands through a rename so a
  * replacement at the path is replaced rather than followed. A pending publication
  * left by an interrupted write is reconciled before a new candidate is created.
  * Regeneration uses the UID that owns the private publication ledger.
@@ -1267,7 +1267,7 @@ async function writeSnapshot(root: string, config: SelfHostConfig, files: Readon
     // An interrupted bootstrap can leave the candidate at either name. A
     // receipt for that exact inode can also survive a failed replacement.
     const publication = recoverBundlePublication(root, config.bundle, target, beforeRecovery);
-    const before = beforeRecovery ?? fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
+    const before = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
     const recovered = publication !== undefined && before !== undefined
       && sameFileIdentity(statIdentity(publication), statIdentity(before));
     assertBundleMayReplace(root, config.bundle, before !== undefined, recovered);
