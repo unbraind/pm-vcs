@@ -32,7 +32,7 @@ import { durability } from "../engine/durability.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { streamProcess } from "./audit-git-identities.ts";
 import childProcess, { execFileSync, spawnSync } from "node:child_process";
-import fs, { type BigIntStats, lstatSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import fs, { type BigIntStats, lstatSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -1051,6 +1051,29 @@ export function readSourceFiles(
   return files;
 }
 
+/** List the per-directory attributes Git checks, from the root through the file's parent. */
+function attributePaths(path: string): string[] {
+  const directories = path.split("/").slice(0, -1);
+  return [".gitattributes", ...directories.map((_, index) => directories.slice(0, index + 1).join("/") + "/.gitattributes")];
+}
+
+/** Copy working attributes into the probe. Missing attributes fall back to the private index. */
+function copyWorkingAttributes(root: string, worktree: string, paths: readonly string[]): Set<string> {
+  const copied = new Set<string>();
+  for (const path of new Set(paths.flatMap(attributePaths))) {
+    const original = join(root, path);
+    const before = fs.lstatSync(original, { bigint: true, throwIfNoEntry: false });
+    if (!before?.isFile()) continue;
+    const bytes = readStableSourceBytes(original, before);
+    if (bytes === undefined) throw new Error(`self-host: ${path} changed while checking Git conversion. Run the write again.`);
+    const target = join(worktree, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, bytes);
+    copied.add(path);
+  }
+  return copied;
+}
+
 /** Require staging to preserve archived bytes and excluded configuration settings. */
 function assertUnconvertedFiles(
   root: string,
@@ -1063,28 +1086,93 @@ function assertUnconvertedFiles(
   // Quote the path as one Git alternate even when it contains the list separator.
   const originalAlternate = '"' + originalObjects.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"';
   const alternates = [originalAlternate, process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES].filter(Boolean).join(delimiter);
-  const objects = mkdtempSync(join(tmpdir(), "pm-vcs-self-host-git-objects-"));
+  const scratch = mkdtempSync(join(tmpdir(), "pm-vcs-self-host-git-conversion-"));
   try {
-    const options = {
-      cwd: root, encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL",
-      env: { ...process.env, GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: alternates },
-    } as const;
-    for (const path of paths) {
-      const bytes = files.get(path)!.content;
-      const raw = createHash(algorithm).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
-      // Without -w, Git can report a conversion error and hash the raw bytes.
-      const clean = childProcess.execFileSync("git", ["hash-object", "-w", "--stdin", `--path=${path}`], {
-        ...options, input: bytes,
-      }).trim();
-      if (clean === raw) continue;
-      if (path === SELF_HOST_CONFIG && configExcluded) {
-        const cleaned = childProcess.execFileSync("git", ["cat-file", "blob", clean], { ...options, maxBuffer: 64 * 1024 * 1024 });
-        if (isDeepStrictEqual(parseSelfHostConfig(bytes.toString("utf8")), parseSelfHostConfig(cleaned))) continue;
+    const objects = join(scratch, "objects");
+    const worktree = join(scratch, "worktree");
+    mkdirSync(objects);
+    mkdirSync(worktree);
+    const copiedAttributes = copyWorkingAttributes(root, worktree, paths);
+    withCapturedIndex(root, indexEnv => {
+      const options = {
+        cwd: root, timeout: 30_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024,
+        env: {
+          ...isolatedPathspecEnvironment(indexEnv),
+          GIT_OBJECT_DIRECTORY: objects,
+          GIT_ALTERNATE_OBJECT_DIRECTORIES: alternates,
+        },
+      } as const;
+      const staged = { ...options, cwd: worktree, env: { ...options.env, GIT_DIR: gitPath(root, "--absolute-git-dir"), GIT_WORK_TREE: worktree } };
+      const attributeCommand = ["check-attr", "-z", "--all", "--stdin"];
+      const input = paths.join("\0") + "\0";
+      const attributeListing = childProcess.execFileSync("git", attributeCommand, { ...options, input });
+      const attributes = attributeListing.toString("utf8").split("\0");
+      const filtered = new Set<string>();
+      for (let i = 0; i + 2 < attributes.length; i += 3) {
+        if (attributes[i + 1] === "filter") filtered.add(attributes[i]!);
       }
-      throw new Error(`self-host: Git converts ${path}. Stage the candidate and run --write --staged.`);
-    }
+      // Keep external filters in the checkout they were configured for. Their
+      // stdin hash is sufficient only when neither index fallback can affect it.
+      if (filtered.size > 0) {
+        const entries = childProcess.execFileSync("git", ["ls-files", "-z", "--eol"], staged);
+        const indexEols = new Map(decodeGitListing(entries).split("\0").map(record => {
+          const tab = record.indexOf("\t");
+          return [record.slice(tab + 1), record.slice(0, tab).split(" ")[0]];
+        }));
+        for (const path of filtered) {
+          const eol = indexEols.get(path);
+          if (eol === "i/crlf" || eol === "i/mixed" ||
+              attributePaths(path).some(attr => indexEols.has(attr) && !copiedAttributes.has(attr))) {
+            throw new Error(`self-host: cannot verify Git's filter for ${path} with index-dependent conversion. Stage the candidate and run --write --staged.`);
+          }
+        }
+      }
+
+      const unfiltered = paths.filter(path => !filtered.has(path));
+      const hashes = new Map<string, string>();
+      if (unfiltered.length > 0) {
+        for (const path of unfiltered) {
+          const target = join(worktree, path);
+          mkdirSync(dirname(target), { recursive: true });
+          const source = files.get(path)!;
+          writeFileSync(target, source.content, { mode: source.mode === "100755" ? 0o755 : 0o644 });
+        }
+        const stagedAttributes = childProcess.execFileSync("git", attributeCommand, { ...staged, input });
+        if (!attributeListing.equals(stagedAttributes)) {
+          throw new Error("self-host: cannot reproduce Git's attributes in the conversion probe. Stage the candidate and run --write --staged.");
+        }
+        // The copied index supplies Git's legacy CRLF and .gitattributes
+        // fallback rules. The private worktree has only the captured inputs.
+        childProcess.execFileSync("git", [
+          "-c", "core.splitIndex=false", "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${join(scratch, "hooks")}`,
+          "--literal-pathspecs",
+          "add", "--sparse", "--force", "--pathspec-from-file=-", "--pathspec-file-nul",
+        ], { ...staged, input: unfiltered.join("\0") + "\0" });
+        const listing = childProcess.execFileSync("git", ["ls-files", "--stage", "-z"], staged);
+        for (const record of decodeGitListing(listing).split("\0").slice(0, -1)) {
+          const tab = record.indexOf("\t");
+          hashes.set(record.slice(tab + 1), record.slice(0, tab).split(" ")[1]!);
+        }
+      }
+      for (const path of paths) {
+        const bytes = files.get(path)!.content;
+        const raw = createHash(algorithm).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+        // Write mode makes Git treat conversion failures as fatal.
+        const clean = filtered.has(path)
+          ? childProcess.execFileSync("git", ["hash-object", "-w", "--stdin", `--path=${path}`], {
+            ...options, input: bytes, encoding: "utf8",
+          }).trim()
+          : hashes.get(path)!;
+        if (clean === raw) continue;
+        if (path === SELF_HOST_CONFIG && configExcluded) {
+          const cleaned = childProcess.execFileSync("git", ["cat-file", "blob", clean], { ...options, encoding: "utf8" });
+          if (isDeepStrictEqual(parseSelfHostConfig(bytes.toString("utf8")), parseSelfHostConfig(cleaned))) continue;
+        }
+        throw new Error(`self-host: Git converts ${path}. Stage the candidate and run --write --staged.`);
+      }
+    }, true);
   } finally {
-    durability.discardTemporary(objects);
+    durability.discardTemporary(scratch);
   }
 }
 
@@ -1440,7 +1528,11 @@ function captureSharedIndex(root: string, index: string, base: string): Buffer {
 }
 
 /** Run a Git operation against a private copy of the selected index and required split base. */
-function withCapturedIndex<T>(root: string, action: (environment: NodeJS.ProcessEnv) => T): T {
+function withCapturedIndex<T>(
+  root: string,
+  action: (environment: NodeJS.ProcessEnv) => T,
+  flattenSplit = false,
+): T {
   // Git's default spelling preserves the selected index symlink. Its directory
   // is the base fallback, even when opening the index follows the link elsewhere.
   const selected = gitPath(root, "--git-path", "index");
@@ -1464,6 +1556,13 @@ function withCapturedIndex<T>(root: string, action: (environment: NodeJS.Process
         GIT_COMMON_DIR: gitPath(root, "--path-format=absolute", "--git-common-dir"),
         GIT_WORK_TREE: root,
       });
+      if (flattenSplit) {
+        runGit(root, [
+          "-c", "core.fsmonitor=false", "-c", `core.hooksPath=${join(scratch, "hooks")}`,
+          "update-index", "--no-split-index",
+        ], indexEnv);
+        return action({ ...process.env, GIT_INDEX_FILE: copy });
+      }
     }
     return action(indexEnv);
   } finally {

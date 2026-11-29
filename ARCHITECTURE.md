@@ -547,8 +547,10 @@ The concrete artefacts and their contract:
 - **`npm run self-host:write`** regenerates the bundle from tracked working files.
   The working writer checks Git's clean-filter result against the captured bytes for every
   included regular file. One read of `self-host.json` supplies both exclusions and archive bytes.
-  When Git converts bytes, stage the candidate and use `-- --staged`. Both writers
-  require a regular `self-host.json` in the selected snapshot.
+  Stage the candidate and use `-- --staged` if Git changes included bytes or the parsed settings
+  of an excluded `self-host.json`. When the configuration excludes itself, the working writer
+  accepts line-ending changes that preserve its parsed settings. Both writers require a regular
+  `self-host.json` in the selected snapshot.
   Pass `-- --staged` to freeze a private copy of the selected Git index and its referenced
   shared base, if any, and read that tree straight from git's
   object database (`ls-tree` plus `cat-file`). The staged configuration, additions,

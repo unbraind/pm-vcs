@@ -2683,6 +2683,7 @@ test("snapshot paths preserve valid UTF-8", () => {
     f.git(["add", "--", valid]);
     const tree = f.git(["write-tree"]);
     assert.ok(listTrackedFiles(f.root).includes(valid));
+    assert.deepEqual(listTrackedFiles(f.root, [valid]), [valid]);
     assert.ok(listTreeEntries(f.root, tree).some(entry => entry.path === valid));
   } finally {
     f.cleanup();
@@ -2786,6 +2787,122 @@ test("working writer handles converted bytes before publishing a bundle", async 
   } finally {
     f.cleanup();
   }
+});
+
+test("working writer preserves indexed CRLF under automatic Git conversion", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const path = "README.md";
+  writeFileSync(join(f.root, path), "legacy\r\n");
+  f.git(["-c", "core.autocrlf=false", "add", "--", path]);
+  f.git(["update-index", "--split-index"]);
+  f.git(["config", "core.autocrlf", "true"]);
+  const content = Buffer.from("working edit\r\n");
+  writeFileSync(join(f.root, path), content);
+  const object = f.git(["hash-object", "--stdin", "--no-filters"], content);
+  const index = join(f.root, ".git", "index");
+  const before = readFileSync(index);
+  const shared = join(f.root, f.git(["rev-parse", "--shared-index-path"]));
+  utimesSync(shared, 1, 1);
+  const mtime = statSync(shared).mtimeMs;
+  const objects = f.git(["count-objects", "-v"]);
+
+  await main(f.root, ["--write"]);
+  const bundle = readFileSync(join(f.root, "selfhost.bundle"));
+  assert.deepEqual(bundledFiles(bundle).get(path)?.content, content);
+  assert.deepEqual(readFileSync(index), before);
+  assert.equal(statSync(shared).mtimeMs, mtime);
+  assert.equal(f.git(["count-objects", "-v"]), objects);
+
+  f.git(["add", "--", path, "selfhost.bundle"]);
+  assert.equal(f.git(["rev-parse", `:${path}`]), object);
+  f.git(["commit", "-qm", "candidate with legacy CRLF"]);
+  await assertCheckPasses(f.root);
+});
+
+test("working writer honors index-only attributes in an excluded path", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const path = "src/app.ts";
+  const attributes = "src/.gitattributes";
+  const config = { bundle: "selfhost.bundle", ref, exclude: ["selfhost.bundle", attributes] };
+  writeFileSync(join(f.root, "self-host.json"), JSON.stringify(config));
+  writeFileSync(join(f.root, attributes), "*.ts text eol=lf\n");
+  f.git(["add", "--", attributes]);
+  rmSync(join(f.root, attributes));
+  writeFileSync(join(f.root, path), "working edit\r\n");
+
+  await assert.rejects(() => main(f.root, ["--write"]), /Git converts src\/app.ts.*--staged/);
+  assert.equal(lstatSync(join(f.root, "selfhost.bundle"), { throwIfNoEntry: false }), undefined);
+  f.git(["add", "--", path]);
+  assert.equal(f.git(["rev-parse", `:${path}`]), f.git(["hash-object", "--stdin"], Buffer.from("working edit\n")));
+});
+
+test("working writer requires staging for filters with index-dependent conversion", async t => {
+  for (const dependency of ["CRLF", "mixed", "index-only attributes"]) {
+    const f = fixture();
+    t.after(f.cleanup);
+    const path = "README.md";
+    const attributes = ".gitattributes";
+    writeFileSync(join(f.root, attributes), "README.md filter=identity\n");
+    f.git(["config", "filter.identity.clean", "cat"]);
+    writeFileSync(join(f.root, path), dependency === "CRLF" ? "legacy\r\n" :
+      dependency === "mixed" ? "mixed\r\nendings\n" : "only LF\n");
+    f.git(["-c", "core.autocrlf=false", "add", "--", path, attributes]);
+    if (dependency === "index-only attributes") {
+      const config = { bundle: "selfhost.bundle", ref, exclude: ["selfhost.bundle", attributes] };
+      writeFileSync(join(f.root, "self-host.json"), JSON.stringify(config));
+      rmSync(join(f.root, attributes));
+    } else {
+      f.git(["config", "core.autocrlf", "true"]);
+    }
+    await assert.rejects(() => main(f.root, ["--write"]), /cannot verify Git's filter for README.md.*--staged/);
+    assert.equal(lstatSync(join(f.root, "selfhost.bundle"), { throwIfNoEntry: false }), undefined);
+  }
+});
+
+test("working writer refuses attributes it cannot reproduce in the conversion probe", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  writeFileSync(join(f.root, "local-attributes"), "README.md text eol=lf\n");
+  f.git(["config", "core.attributesFile", "local-attributes"]);
+  assert.equal(f.git(["check-attr", "eol", "--", "README.md"]), "README.md: eol: lf");
+  await assert.rejects(() => main(f.root, ["--write"]), /cannot reproduce Git's attributes.*--staged/);
+  assert.equal(lstatSync(join(f.root, "selfhost.bundle"), { throwIfNoEntry: false }), undefined);
+});
+
+test("working writer refuses attributes changed during capture", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const path = join(f.root, ".gitattributes");
+  writeFileSync(path, "README.md text eol=lf\n");
+  const open = fs.openSync;
+  let changed = false;
+  mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
+    if (args[0] === path && !changed) {
+      changed = true;
+      writeFileSync(path, "README.md -text\n");
+    }
+    return open(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(() => main(f.root, ["--write"]), /\.gitattributes changed while checking Git conversion/);
+    assert.equal(lstatSync(join(f.root, "selfhost.bundle"), { throwIfNoEntry: false }), undefined);
+    assert.ok(changed);
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+});
+
+test("working writer documents the excluded configuration exception", () => {
+  const architecture = readFileSync(new URL("../ARCHITECTURE.md", import.meta.url), "utf8");
+  const start = architecture.indexOf("**`npm run self-host:write`**");
+  const end = architecture.indexOf("**`npm run accept:self-host`**", start);
+  const guidance = architecture.slice(start, end).replace(/\s+/gu, " ");
+  assert.match(guidance, /Git changes included bytes or the parsed settings of an excluded `self-host\.json`/u);
+  assert.match(guidance, /accepts line-ending changes that preserve its parsed settings/u);
 });
 
 test("working writer accepts line-ending conversion of excluded configuration", async t => {
@@ -3397,8 +3514,7 @@ test("working conversion validates only the captured bytes across a pathname rep
   let changed = false;
   let conversionTimeout: number | undefined;
   mock.method(childProcess, "execFileSync", (...args: Parameters<typeof execFileSync>) => {
-    if (args[0] === "git" && args[1]?.[0] === "hash-object" &&
-        (args[1].includes("--path=notes.txt") || args[1].includes("--stdin-paths"))) {
+    if (args[0] === "git" && args[1]?.includes("--pathspec-from-file=-")) {
       writeFileSync(path, "late replacement\r\n");
       changed = true;
       conversionTimeout = args[2]?.timeout;
