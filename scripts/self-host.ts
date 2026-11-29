@@ -1114,15 +1114,15 @@ function assertUnconvertedFiles(
       // Keep external filters in the checkout they were configured for. Their
       // stdin hash is sufficient only when neither index fallback can affect it.
       if (filtered.size > 0) {
-        const entries = childProcess.execFileSync("git", ["ls-files", "-z", "--eol"], staged);
-        const indexEols = new Map(decodeGitListing(entries).split("\0").map(record => {
-          const tab = record.indexOf("\t");
-          return [record.slice(tab + 1), record.slice(0, tab).split(" ")[0]];
-        }));
+        const indexedPaths = new Set(decodeGitListing(childProcess.execFileSync("git", ["ls-files", "-z"], options)).split("\0"));
         for (const path of filtered) {
-          const eol = indexEols.get(path);
-          if (eol === "i/crlf" || eol === "i/mixed" ||
-              attributePaths(path).some(attr => indexEols.has(attr) && !copiedAttributes.has(attr))) {
+          // Read only this indexed blob, from the checkout where relative
+          // object alternates resolve the same way they do for the filter.
+          const eol = childProcess.execFileSync("git", [
+            "--literal-pathspecs", "ls-files", "--format=%(eolinfo:index)", "--", path,
+          ], { ...options, encoding: "utf8" }).trim();
+          if (eol === "crlf" || eol === "mixed" ||
+              attributePaths(path).some(attr => indexedPaths.has(attr) && !copiedAttributes.has(attr))) {
             throw new Error(`self-host: cannot verify Git's filter for ${path} with index-dependent conversion. Stage the candidate and run --write --staged.`);
           }
         }

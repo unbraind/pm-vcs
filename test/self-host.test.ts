@@ -2861,6 +2861,34 @@ test("working writer requires staging for filters with index-dependent conversio
   }
 });
 
+test("working writer sees filtered CRLF index blobs in relative Git alternates", async t => {
+  const f = fixture();
+  const alternate = fixture();
+  t.after(f.cleanup);
+  t.after(alternate.cleanup);
+  const path = "README.md";
+  const object = alternate.git(["hash-object", "-w", "--stdin"], Buffer.from("hello\r\n"));
+  writeFileSync(join(f.root, ".gitattributes"), "README.md filter=crlf\n");
+  f.git(["add", "--", ".gitattributes"]);
+  f.git(["config", "filter.crlf.clean", `git cat-file blob ${object}`]);
+  f.git(["config", "filter.crlf.required", "true"]);
+  f.git(["config", "core.autocrlf", "true"]);
+
+  const key = "GIT_ALTERNATE_OBJECT_DIRECTORIES";
+  const previous = process.env[key];
+  process.env[key] = relative(f.root, join(alternate.root, ".git", "objects"));
+  try {
+    runGit(f.root, ["update-index", "--cacheinfo", `100644,${object},${path}`]);
+    await assert.rejects(() => main(f.root, ["--write"]), /cannot verify Git's filter for README.md.*--staged/);
+    assert.equal(lstatSync(join(f.root, "selfhost.bundle"), { throwIfNoEntry: false }), undefined);
+    runGit(f.root, ["add", "--", path]);
+    assert.equal(runGit(f.root, ["rev-parse", `:${path}`]), object);
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  }
+});
+
 test("working writer refuses attributes it cannot reproduce in the conversion probe", async t => {
   const f = fixture();
   t.after(f.cleanup);
