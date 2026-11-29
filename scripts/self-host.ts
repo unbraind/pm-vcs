@@ -1116,12 +1116,12 @@ function assertUnconvertedFiles(
       if (filtered.size > 0) {
         const indexedPaths = new Set(decodeGitListing(childProcess.execFileSync("git", ["ls-files", "-z"], options)).split("\0"));
         for (const path of filtered) {
-          // Read only this indexed blob, from the checkout where relative
-          // object alternates resolve the same way they do for the filter.
+          // Read one EOL record per index entry, including unmerged stages,
+          // from the checkout where relative object alternates resolve.
           const eol = childProcess.execFileSync("git", [
-            "--literal-pathspecs", "ls-files", "--format=%(eolinfo:index)", "--", path,
-          ], { ...options, encoding: "utf8" }).trim();
-          if (eol === "crlf" || eol === "mixed" ||
+            "--literal-pathspecs", "ls-files", "-z", "--format=%(eolinfo:index)", "--", path,
+          ], { ...options, encoding: "utf8" }).split("\0");
+          if (eol.some(record => record === "crlf" || record === "mixed") ||
               attributePaths(path).some(attr => indexedPaths.has(attr) && !copiedAttributes.has(attr))) {
             throw new Error(`self-host: cannot verify Git's filter for ${path} with index-dependent conversion. Stage the candidate and run --write --staged.`);
           }
@@ -1519,11 +1519,17 @@ function sharedIndexName(index: Buffer, hashSize: number): string | undefined {
 /** Read the one base Git would use, preferring its per-worktree Git directory. */
 function captureSharedIndex(root: string, index: string, base: string): Buffer {
   const primary = join(gitPath(root, "--absolute-git-dir"), base);
+  // Git selects the primary by its directory entry, even if following it fails.
+  const entry = lstatSync(primary, { throwIfNoEntry: false });
+  const selected = entry === undefined ? `${dirname(index)}${sep}${base}` : primary;
   try {
-    return captureIndexFile(primary);
+    return captureIndexFile(selected);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return captureIndexFile(`${dirname(index)}${sep}${base}`);
+    const reason = entry?.isSymbolicLink()
+      ? `primary split Git index base ${base} is a dangling symlink`
+      : `missing split Git index base ${base}`;
+    throw Object.assign(new Error(`self-host: ${reason}.`, { cause: error }), { code: "ENOENT" });
   }
 }
 

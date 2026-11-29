@@ -2889,6 +2889,39 @@ test("working writer sees filtered CRLF index blobs in relative Git alternates",
   }
 });
 
+test("working writer checks every filtered EOL record for an unmerged path", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const path = "README.md";
+  const lf = Buffer.from("hello\n");
+  const crlf = Buffer.from("hello\r\n");
+  const lfBlob = f.git(["hash-object", "-w", "--stdin"], lf);
+  const crlfBlob = f.git(["hash-object", "-w", "--stdin"], crlf);
+  const linkBlob = f.git(["hash-object", "-w", "--stdin"], Buffer.from("src/app.ts"));
+  const attributes = ".gitattributes";
+  writeFileSync(join(f.root, attributes), "README.md filter=crlf\n");
+  f.git(["add", "--", attributes]);
+  f.git(["config", "filter.crlf.clean", `git cat-file blob ${crlfBlob}`]);
+  f.git(["config", "filter.crlf.required", "true"]);
+  f.git(["config", "core.autocrlf", "true"]);
+  f.git(["update-index", "-z", "--index-info"], Buffer.from(
+    `0 ${"0".repeat(40)}\t${path}\0` +
+    `120000 ${linkBlob} 1\t${path}\0` +
+    `100644 ${crlfBlob} 2\t${path}\0` +
+    `100644 ${lfBlob} 3\t${path}\0`,
+  ));
+  assert.equal(f.git(["ls-files", "-z", "--format=%(eolinfo:index)", "--", path]), "\0crlf\0crlf\0");
+  assert.equal(f.git(["hash-object", "--stdin", `--path=${path}`], lf), lfBlob);
+
+  await assert.rejects(() => main(f.root, ["--write"]), /cannot verify Git's filter for README.md.*--staged/);
+  const output = join(f.root, "selfhost.bundle");
+  assert.equal(lstatSync(output, { throwIfNoEntry: false }), undefined);
+  f.git(["add", "--", path]);
+  assert.equal(f.git(["rev-parse", `:${path}`]), crlfBlob);
+  await main(f.root, ["--write", "--staged"]);
+  assert.deepEqual(bundledFiles(readFileSync(output)).get(path)?.content, crlf);
+});
+
 test("working writer refuses attributes it cannot reproduce in the conversion probe", async t => {
   const f = fixture();
   t.after(f.cleanup);
@@ -3246,6 +3279,48 @@ async function checkAdjacentSharedBase(t: TestContext, symlink: boolean): Promis
 test("staged writer carries a split index's shared base beside the caller's index", t => checkAdjacentSharedBase(t, false));
 test("staged writer follows a Git-readable shared-base symlink beside the caller's index", t => checkAdjacentSharedBase(t, true));
 
+test("staged writer rejects a dangling primary shared-base symlink even with a valid adjacent base", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const index = join(f.root, "alternate-index");
+  const previous = process.env.GIT_INDEX_FILE;
+  try {
+    process.env.GIT_INDEX_FILE = index;
+    runGit(f.root, ["read-tree", "HEAD"]);
+    runGit(f.root, ["update-index", "--split-index"]);
+    const base = basename(runGit(f.root, ["rev-parse", "--shared-index-path"]));
+    const primary = join(f.root, ".git", base);
+    const adjacent = join(f.root, base);
+    const target = adjacent + ".payload";
+    renameSync(primary, target);
+    try {
+      symlinkSync(target, primary, "file");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== "win32" || !["EPERM", "EACCES"].includes(code ?? "")) throw error;
+      t.skip("Windows denied creation of a file symlink");
+      return;
+    }
+    const output = join(f.root, "selfhost.bundle");
+    const before = readFileSync(index);
+    renameSync(target, adjacent);
+    assert.throws(() => runGit(f.root, ["ls-files", "--", "README.md"]), /broken index/);
+    await assert.rejects(() => main(f.root, ["--write", "--staged"]), /primary split Git index base sharedindex\.[0-9a-f]+ is a dangling symlink/);
+    assert.equal(lstatSync(output, { throwIfNoEntry: false }), undefined);
+    assert.deepEqual(readFileSync(index), before);
+
+    // Restoring the link target must work without an adjacent fallback.
+    renameSync(adjacent, target);
+    assert.equal(runGit(f.root, ["ls-files", "--", "README.md"]), "README.md");
+    await main(f.root, ["--write", "--staged"]);
+    assert.deepEqual(bundledFiles(readFileSync(output)).get("README.md")?.content, Buffer.from("hello\n"));
+    assert.deepEqual(readFileSync(index), before);
+  } finally {
+    if (previous === undefined) delete process.env.GIT_INDEX_FILE;
+    else process.env.GIT_INDEX_FILE = previous;
+  }
+});
+
 test("Git pathspec isolation matches Windows keys case-insensitively and POSIX keys exactly", () => {
   const base = {
     git_glob_pathspecs: "1",
@@ -3267,15 +3342,16 @@ test("Git pathspec isolation matches Windows keys case-insensitively and POSIX k
 test("tree lookups keep tool-pinned literal matching under ambient pathspec settings", () => {
   const f = fixture();
   try {
-    // A metacharacter name cannot exist as a working file on every host, so the
-    // tree is assembled straight in Git's object database: the lookup needs the
-    // tree entry, not a checkout that some platforms would refuse to create.
-    writeFileSync(join(f.root, "safe-name.txt"), "literal\n");
-    const blob = f.git(["hash-object", "-w", "--", "safe-name.txt"]);
-    rmSync(join(f.root, "safe-name.txt"));
-    f.git(["-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", `100644,${blob},weird*name.txt`]);
+    // Keep the colon-bearing name in Git's index so it needs no working file.
+    const decoy = "literal-name.txt";
+    const literal = `:(literal)${decoy}`;
+    const blob = f.git(["hash-object", "-w", "--stdin"], Buffer.from("literal\n"));
+    f.git(["-c", "core.protectNTFS=false", "update-index", "-z", "--index-info"], Buffer.from(
+      `100644 ${blob}\t${literal}\0` + `100644 ${blob}\t${decoy}\0`,
+    ));
     const tree = f.git(["write-tree"]);
-    assert.deepEqual(listTreeEntries(f.root, tree, ["weird*name.txt"]).map(entry => entry.path), ["weird*name.txt"]);
+    assert.equal(f.git(["ls-tree", "-r", "--name-only", tree, "--", literal]), decoy);
+    assert.deepEqual(listTreeEntries(f.root, tree, [literal]).map(entry => entry.path), [literal]);
     // The literal lookup is the tool's choice, so a host exporting a global
     // pathspec magic must not reach the git child: git refuses the combination
     // ("global 'literal' pathspec setting is incompatible with all other global
@@ -3284,8 +3360,8 @@ test("tree lookups keep tool-pinned literal matching under ambient pathspec sett
       const previous = process.env[setting];
       process.env[setting] = "1";
       try {
-        const entries = listTreeEntries(f.root, tree, ["weird*name.txt"]);
-        assert.deepEqual(entries.map(entry => entry.path), ["weird*name.txt"]);
+        const entries = listTreeEntries(f.root, tree, [literal]);
+        assert.deepEqual(entries.map(entry => entry.path), [literal]);
       } finally {
         if (previous === undefined) delete process.env[setting];
         else process.env[setting] = previous;
@@ -3913,7 +3989,10 @@ test("staged split snapshots select the Git-readable shared base across index fo
       mkdirSync(adjacent);
       await assert.rejects(() => main(f.root, ["--write", "--staged"]), /stable, regular Git index file/);
       rmSync(adjacent, { recursive: true });
-      await assert.rejects(() => main(f.root, ["--write", "--staged"]), { code: "ENOENT" });
+      await assert.rejects(() => main(f.root, ["--write", "--staged"]), {
+        code: "ENOENT",
+        message: /^self-host: missing split Git index base sharedindex\.[0-9a-f]+\.$/u,
+      });
       assert.deepEqual(readFileSync(output), last);
     } finally {
       if (previous === undefined) delete process.env.GIT_INDEX_FILE;
