@@ -35,6 +35,7 @@ import childProcess, { execFileSync, spawnSync } from "node:child_process";
 import fs, { type BigIntStats, lstatSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { isPair, isScalar, parseDocument, visit } from "yaml";
 import { isMainInvocation } from "./main-invocation.ts";
 
@@ -998,7 +999,8 @@ export async function readCommittedFile(root: string, path: string): Promise<Buf
  * @throws Error When a tracked, non-excluded path is missing from `root` — the
  *   one way a path silently disappears — or changed while it was being read,
  *   because bytes captured across a replacement cannot be classified. Converted
- *   content requires the staged writer.
+ *   content requires the staged writer if it changes archive bytes or the
+ *   settings of an excluded configuration.
  */
 export function readSourceFiles(
   root: string,
@@ -1041,15 +1043,21 @@ export function readSourceFiles(
     const executable = !symbolicLink && (before.mode & 0o100n) !== 0n;
     files.set(path, { content, mode: executable ? "100755" : "100644" });
   }
+  const configExcluded = isExcluded(SELF_HOST_CONFIG, exclude);
   if (regular.length > 0) {
-    assertUnconvertedFiles(root, regular, files);
+    assertUnconvertedFiles(root, regular, files, configExcluded);
   }
-  if (isExcluded(SELF_HOST_CONFIG, exclude)) files.delete(SELF_HOST_CONFIG);
+  if (configExcluded) files.delete(SELF_HOST_CONFIG);
   return files;
 }
 
-/** Ask Git to apply staging-time conversion checks to the captured bytes. */
-function assertUnconvertedFiles(root: string, paths: readonly string[], files: ReadonlyMap<string, SourceFile>): void {
+/** Require staging to preserve archived bytes and excluded configuration settings. */
+function assertUnconvertedFiles(
+  root: string,
+  paths: readonly string[],
+  files: ReadonlyMap<string, SourceFile>,
+  configExcluded: boolean,
+): void {
   const algorithm = runGit(root, ["rev-parse", "--show-object-format"]);
   const originalObjects = gitPath(root, "--path-format=absolute", "--git-path", "objects");
   // Quote the path as one Git alternate even when it contains the list separator.
@@ -1057,15 +1065,23 @@ function assertUnconvertedFiles(root: string, paths: readonly string[], files: R
   const alternates = [originalAlternate, process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES].filter(Boolean).join(delimiter);
   const objects = mkdtempSync(join(tmpdir(), "pm-vcs-self-host-git-objects-"));
   try {
+    const options = {
+      cwd: root, encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL",
+      env: { ...process.env, GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: alternates },
+    } as const;
     for (const path of paths) {
       const bytes = files.get(path)!.content;
       const raw = createHash(algorithm).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
       // Without -w, Git can report a conversion error and hash the raw bytes.
       const clean = childProcess.execFileSync("git", ["hash-object", "-w", "--stdin", `--path=${path}`], {
-        cwd: root, input: bytes, encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL",
-        env: { ...process.env, GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: alternates },
+        ...options, input: bytes,
       }).trim();
-      if (clean !== raw) throw new Error(`self-host: Git converts ${path}. Stage the candidate and run --write --staged.`);
+      if (clean === raw) continue;
+      if (path === SELF_HOST_CONFIG && configExcluded) {
+        const cleaned = childProcess.execFileSync("git", ["cat-file", "blob", clean], { ...options, maxBuffer: 64 * 1024 * 1024 });
+        if (isDeepStrictEqual(parseSelfHostConfig(bytes.toString("utf8")), parseSelfHostConfig(cleaned))) continue;
+      }
+      throw new Error(`self-host: Git converts ${path}. Stage the candidate and run --write --staged.`);
     }
   } finally {
     durability.discardTemporary(objects);

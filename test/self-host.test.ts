@@ -2717,16 +2717,15 @@ test("batch framing requires an unsigned safe size, exact fields, separators and
   const sha = "a".repeat(40);
   const entry: TreeEntry = { mode: "100644", sha, path: "sample" };
   for (const answer of [
-    "blob -1\n", "blob \n\n", "blob +1\nx\n", "blob 1.0\nx\n",
+    "blob \n\n", "blob +1\nx\n", "blob 1.0\nx\n",
     "blob 1e0\nx\n", "blob 0x1\nx\n",
     "blob 1 extra\nx\n", "blob 1\nx!", "blob 1\nx\nextra",
   ]) {
     assert.throws(() => parseBatchResponse(Buffer.from(`${sha} ${answer}`), [entry]), /git cat-file/, answer);
   }
-  assert.throws(
-    () => parseBatchResponse(Buffer.from(`${sha} blob 9007199254740992\n`), [entry]),
-    /invalid header/,
-  );
+  for (const size of ["-1", "9007199254740992"]) {
+    assert.throws(() => parseBatchResponse(Buffer.from(`${sha} blob ${size}\n`), [entry]), /invalid header/, size);
+  }
   assert.deepEqual(parseBatchResponse(Buffer.from(`${sha} blob 0\n\n`), [entry]).get(entry.path), Buffer.alloc(0));
 });
 
@@ -2786,6 +2785,52 @@ test("working writer handles converted bytes before publishing a bundle", async 
     await assertCheckPasses(f.root);
   } finally {
     f.cleanup();
+  }
+});
+
+test("working writer accepts line-ending conversion of excluded configuration", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const path = join(f.root, "self-host.json");
+  const bundle = join(f.root, "selfhost.bundle");
+  writeFileSync(join(f.root, ".gitattributes"), "self-host.json text eol=lf\n");
+  writeFileSync(path, readFileSync(path, "utf8") + "\r\n");
+  f.git(["add", "--", ".gitattributes"]);
+  await assert.rejects(() => main(f.root, ["--write"]), /Git converts self-host.json.*--staged/);
+  assert.equal(lstatSync(bundle, { throwIfNoEntry: false }), undefined);
+
+  const config = { bundle: "selfhost.bundle", ref, exclude: ["selfhost.bundle", "self-host.json"] };
+  const lf = JSON.stringify(config, null, 2) + "\n";
+  writeFileSync(path, lf.replaceAll("\n", "\r\n"));
+  f.git(["add", "--", "self-host.json"]);
+  assert.equal(f.git(["show", ":self-host.json"]), lf.trimEnd());
+
+  await main(f.root, ["--write"]);
+  const archive = readFileSync(bundle);
+  assert.equal(bundledFiles(archive).has("self-host.json"), false);
+  f.git(["add", "--", "selfhost.bundle"]);
+  f.git(["commit", "-qm", "normalize excluded configuration"]);
+  await assertCheckPasses(f.root);
+});
+
+test("working writer rejects settings changes or invalid JSON when cleaning excluded configuration", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const config = { bundle: "selfhost.bundle", ref, exclude: ["selfhost.bundle", "self-host.json"] };
+  const archive = join(f.root, "selfhost.bundle");
+  writeFileSync(join(f.root, "self-host.json"), JSON.stringify(config));
+  writeFileSync(join(f.root, ".gitattributes"), "self-host.json filter=settings\n");
+  f.git(["add", "--", ".gitattributes"]);
+  f.git(["config", "filter.settings.required", "true"]);
+
+  for (const [cleaned, error] of [
+    [JSON.stringify({ ...config, exclude: [...config.exclude, "README.md"] }), /Git converts self-host.json.*--staged/],
+    ["invalid config", /configuration is not valid JSON/],
+  ] as const) {
+    const object = f.git(["hash-object", "-w", "--stdin"], Buffer.from(cleaned));
+    f.git(["config", "filter.settings.clean", `git cat-file blob ${object}`]);
+    await assert.rejects(() => main(f.root, ["--write"]), error);
+    assert.equal(lstatSync(archive, { throwIfNoEntry: false }), undefined);
   }
 });
 
