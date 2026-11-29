@@ -984,6 +984,27 @@ test("readSourceFiles throws when a tracked non-excluded path is missing", () =>
   }
 });
 
+test("working self-host writer gives a remedy for an included gitlink", async () => {
+  const f = fixture();
+  try {
+    const path = "vendor/sub";
+    f.git(["update-index", "--add", "--cacheinfo", `160000,${f.git(["rev-parse", "HEAD"])},${path}`]);
+    mkdirSync(join(f.root, path), { recursive: true });
+    await assert.rejects(
+      () => main(f.root, ["--write"]),
+      /tracked path vendor\/sub .*add it to exclude in self-host\.json or remove the gitlink/,
+    );
+    const config = { bundle: "selfhost.bundle", ref, exclude: ["selfhost.bundle", path] };
+    writeFileSync(join(f.root, "self-host.json"), JSON.stringify(config));
+    await main(f.root, ["--write"]);
+    f.git(["add", "--", "self-host.json", "selfhost.bundle"]);
+    f.git(["commit", "-qm", "exclude the gitlink from the working snapshot"]);
+    await assertCheckPasses(f.root);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("freshStore creates a usable object store and ref store", () => {
   const { store, refs, dir, cleanup } = freshStore();
   try {
@@ -2697,11 +2718,15 @@ test("batch framing requires an unsigned safe size, exact fields, separators and
   const entry: TreeEntry = { mode: "100644", sha, path: "sample" };
   for (const answer of [
     "blob -1\n", "blob \n\n", "blob +1\nx\n", "blob 1.0\nx\n",
-    "blob 1e0\nx\n", "blob 0x1\nx\n", "blob 9007199254740992\n",
+    "blob 1e0\nx\n", "blob 0x1\nx\n",
     "blob 1 extra\nx\n", "blob 1\nx!", "blob 1\nx\nextra",
   ]) {
     assert.throws(() => parseBatchResponse(Buffer.from(`${sha} ${answer}`), [entry]), /git cat-file/, answer);
   }
+  assert.throws(
+    () => parseBatchResponse(Buffer.from(`${sha} blob 9007199254740992\n`), [entry]),
+    /invalid header/,
+  );
   assert.deepEqual(parseBatchResponse(Buffer.from(`${sha} blob 0\n\n`), [entry]).get(entry.path), Buffer.alloc(0));
 });
 

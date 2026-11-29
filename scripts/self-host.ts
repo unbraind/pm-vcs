@@ -1017,13 +1017,20 @@ export function readSourceFiles(
     if (path !== SELF_HOST_CONFIG && isExcluded(path, exclude)) continue;
     const absolute = join(root, ...path.split("/"));
     let before: BigIntStats;
-    let content: Buffer | undefined;
+    let content: Buffer | null | undefined;
     try {
       before = fs.lstatSync(absolute, { bigint: true });
-      content = readStableSourceBytes(absolute, before);
+      content = before.isFile() || before.isSymbolicLink()
+        ? readStableSourceBytes(absolute, before)
+        : null;
     } catch (error) {
       throw new Error(
         `self-host: tracked path ${path} is absent from ${root} (deleted from the working tree?): ${errorMessage(error)}`,
+      );
+    }
+    if (content === null) {
+      throw new Error(
+        `self-host: tracked path ${path} is neither a regular file nor a symbolic link; add it to exclude in ${SELF_HOST_CONFIG} or remove the gitlink for a submodule.`,
       );
     }
     if (content === undefined) {
