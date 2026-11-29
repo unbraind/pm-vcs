@@ -17,7 +17,7 @@ permissions:
 jobs:
   gated-closeout:
     if: github.repository == 'unbraind/pm-vcs'
-    uses: unbraind/pm-github/.github/workflows/pm-github-closeout.yml@3e453a856a0327acf6cc241ad6a15179b5ee9c54 # pm-github 2026.11.25
+    uses: unbraind/pm-github/.github/workflows/pm-github-closeout.yml@e2935041a74e4b31938504a0e57d207aa1a427bb # pm-github 2026.11.28
     with:
       npm-project-dir: "." # Use tools/oracle or another contained npm project when needed.
       post-closeout-script: self-host:tracker-candidate
