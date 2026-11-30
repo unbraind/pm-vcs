@@ -1,6 +1,6 @@
 /** Semantic reuse of durable core assurance receipts on immutable native snapshots. */
+import { readRegularText } from "./regular-file.ts";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { listAssuranceVerdicts, type AssuranceGateVerdict } from "@unbrained/pm-cli/sdk";
 import { writePrivateJson } from "./composition.ts";
@@ -220,7 +220,7 @@ export function updateCheckpointPolicy(store: ObjectStore, control: string, raw:
 /** Read policy anew for each publication; absent policy preserves opt-in legacy operation. */
 export function readCheckpointPolicy(control: string): CheckpointRequirement[] {
   let raw: string;
-  try { raw = readFileSync(join(control, CHECKPOINT_POLICY_FILE), "utf8"); }
+  try { raw = readRegularText(join(control, CHECKPOINT_POLICY_FILE)); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw new CheckpointRefusal("invalid_checkpoint_policy", "Restore readable receiver checkpoint policy before publishing.");

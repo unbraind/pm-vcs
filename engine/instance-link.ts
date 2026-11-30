@@ -9,7 +9,8 @@
 // whose instance wrapper subclasses the store. Everything here is pure
 // validation and path resolution over the link file's documented shape.
 
-import { existsSync, readFileSync } from "node:fs";
+import { readRegularText } from "./regular-file.ts";
+import { existsSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { ObjectStoreError } from "./objects.ts";
 
@@ -58,7 +59,7 @@ export function resolveInstanceLink(
 ): { readonly hubRoot: string; readonly controlDirectory: string } | null {
   let contents: string;
   try {
-    contents = readFileSync(join(controlDirectory, INSTANCE_LINK_FILE), "utf8");
+    contents = readRegularText(join(controlDirectory, INSTANCE_LINK_FILE));
   } catch (error) {
     // ENOENT is the ordinary no-link case. ENOTDIR means the control
     // directory itself is not a directory, which `Repository.open` reports

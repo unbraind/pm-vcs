@@ -1,4 +1,5 @@
 import "./helpers/isolate-session.ts";
+import { watchReadPath } from "./helpers/read-path.ts";
 import { spawnSync } from "node:child_process";
 import { testEnvironment } from "./helpers/test-environment.ts";
 import { discardChildCoverage } from "./helpers/sandbox.ts";
@@ -341,7 +342,8 @@ test("unrecognized native operation records refuse ownership before deletion and
 
 test("native log I/O faults remain operational refusals without denial or payload deletion", async () => {
   const { repo, bytes, entry } = await fixture(); const path = join(repo.controlDirectory, "oplog.jsonl"); const read = fs.readFileSync;
-  mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => { if (args[0] === path) throw Object.assign(new Error("native log I/O"), { code: "EIO" }); return Reflect.apply(read, fs, args); }); syncBuiltinESMExports();
+  const selected = watchReadPath(path);
+  mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => { if (selected(args[0])) throw Object.assign(new Error("native log I/O"), { code: "EIO" }); return Reflect.apply(read, fs, args); }); syncBuiltinESMExports();
   assert.throws(() => repo.operations.read(), { code: "EIO" });
   assert.throws(() => repo.obliterate(entry.fileId!, "erase-fixture", "provenance", new Date(1)), { code: "EIO" });
   assert.equal(repo.objects.denials().length, 0); assert.deepEqual(readFileSync(join(repo.root, "asset")), bytes);

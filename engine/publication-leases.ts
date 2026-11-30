@@ -1,7 +1,8 @@
+import { readRegularText } from "./regular-file.ts";
 import { durability } from "./durability.ts";
 /** Receiver-owned stable FileId leases, fenced generations and durable audit. */
 import { randomBytes } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type ClosureMetadata } from "./closure.ts";
 import { syncDirectory } from "./composition.ts";
@@ -153,7 +154,7 @@ export class PublicationLeases {
   inspect(fileId: FileId): FileLease | null {
     assertFileId(fileId);
     let text: string;
-    try { text = readFileSync(join(this.directory, `${fileId}.jsonl`), "utf8"); } catch (error) {
+    try { text = readRegularText(join(this.directory, `${fileId}.jsonl`)); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
     }

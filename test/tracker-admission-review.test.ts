@@ -17,6 +17,7 @@ import { parseWorkingRecord } from "../engine/record-format.ts";
 import { ObjectStoreError } from "../engine/objects.ts";
 import { Repository } from "../engine/repo.ts";
 import { trackerAdmissionDigest } from "./helpers/tracker-admission-digest.ts";
+import { observeReadPaths } from "./helpers/read-path.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
 
 const owned: ReturnType<typeof makeTempDir>[] = [];
@@ -46,8 +47,10 @@ test("working schema cache reuses resolved roots and invalidates every configure
   const raw = Buffer.from(encodeToon({ front_matter: { ...f.item, status: "active_alias", ticket_code: "ABC" }, body: "" }));
   const sources = new Set([settingsPath, statusesPath, fieldsPath]); const reads: string[] = [];
   const read = fs.readFileSync;
+  const observed = observeReadPaths();
   mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
-    if (typeof args[0] === "string" && sources.has(args[0])) reads.push(args[0]);
+    const path = observed(args[0]);
+    if (path && sources.has(path)) reads.push(path);
     return Reflect.apply(read, fs, args);
   }); syncBuiltinESMExports();
   const parse = (pmRoot = f.pmRoot) => parseWorkingRecord("item.toon", raw, pmRoot);
