@@ -1,6 +1,7 @@
 /** Ed25519 attestations of stable change identity and explicitly versioned content. */
+import { readRegularFile } from "./regular-file.ts";
 import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import { effectiveChangeId, encodeRecord, compareByteOrder, type Commit } from "./model.ts";
 import { ObjectStoreError, type ObjectId } from "./objects.ts";
@@ -68,9 +69,10 @@ export function parsePublicKey(text: string): KeyObject {
 /** Load a private signing key only from outside the working tree, sanitizing every failure. */
 export function readSigningKey(path: string, root: string): KeyObject {
   try {
-    const offset = relative(realpathSync(root), realpathSync(path));
+    const selected = realpathSync(path);
+    const offset = relative(realpathSync(root), selected);
     if (offset === "" || (!(offset === ".." || offset.startsWith(`..${sep}`)) && !isAbsolute(offset))) throw new Error("Internal key.");
-    const key = createPrivateKey(readFileSync(path));
+    const key = createPrivateKey(readRegularFile(selected).content);
     if (key.asymmetricKeyType !== "ed25519") throw new Error("Wrong algorithm.");
     return key;
   } catch {

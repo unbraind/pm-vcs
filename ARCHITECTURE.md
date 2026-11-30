@@ -208,6 +208,13 @@ therefore `lstat` every indexed path but read and hash content only when that id
 changed. Legacy unversioned and version 2 indexes remain readable and are upgraded by the
 next stage; an unknown future version is refused loudly.
 
+Buffered and streaming reads validate the opened file descriptor before consuming bytes.
+Staging takes the executable bit from the same file as the payload and caches its metadata
+only while the selected working file still matches. A staged symbolic link contributes its
+target text. Native storage and recovery readers validate regular files before decoding
+them. Only an absent control record selects a missing-file default. Caller-supplied fragment
+descriptors keep their ownership and cursor throughout the read.
+
 Metadata is an optimisation, never an authority. An indexed observation must be at least
 two seconds newer than the file metadata it verified, and the current observation must be
 another two seconds newer than that cached observation, before a cache hit is possible.

@@ -28,7 +28,7 @@ test("credential repair tolerates EPERM and EROFS only for private real files", 
       realChmod(path, mode);
       for (const code of ["EPERM", "EROFS", "EACCES"]) {
         const failure = Object.assign(new Error("permission repair failed"), { code });
-        context.mock.method(fs, "chmodSync", () => { throw failure; });
+        context.mock.method(fs, "fchmodSync", () => { throw failure; });
         syncBuiltinESMExports();
         try {
           if ((mode & 0o077) === 0 && code !== "EACCES") {
@@ -45,6 +45,33 @@ test("credential repair tolerates EPERM and EROFS only for private real files", 
     }
   } finally {
     realChmod(fixture.root, 0o700);
+    fixture.cleanup();
+  }
+});
+
+test("permission repair and credential bytes use the same open regular file", (context) => {
+  const fixture = makeTempDir();
+  const path = join(fixture.root, "credentials.json");
+  try {
+    writeFileSync(path, JSON.stringify({ origin: token }), { mode: 0o600 });
+    const chmod = fs.fchmodSync;
+    const read = fs.readFileSync;
+    let repaired: number | undefined;
+    let readRepairedFile = false;
+    context.mock.method(fs, "fchmodSync", (fd: number, mode: number) => {
+      repaired = fd;
+      return chmod(fd, mode);
+    });
+    context.mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
+      if (args[0] === repaired) readRepairedFile = true;
+      return read(...args);
+    });
+    syncBuiltinESMExports();
+    assert.deepEqual(readCredentials(path), { origin: token });
+    assert.ok(readRepairedFile);
+  } finally {
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
     fixture.cleanup();
   }
 });

@@ -22,18 +22,18 @@ const consumer = `
 import { testEnvironment } from ${JSON.stringify(new URL("./helpers/test-environment.ts", import.meta.url).href)};
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { PmClient } from "@unbrained/pm-cli/sdk";
-import { createExtensionTestHarness } from "@unbrained/pm-cli/sdk/testing";
+import { createExtensionTestHarness, decodeToon } from "@unbrained/pm-cli/sdk/testing";
 import extension from "pm-vcs";
 import { Repository } from "pm-vcs/dist/engine/repo.js";
-import { writeFragmented, writeFragmentedFile, writeFragmentsFromFd, writeCdcFragmented, writeCdcFragmentedFile, writeCdcFragmentsFromFd, readFragmented } from "pm-vcs/dist/engine/fragments.js";
+import { writeFragmented, writeFragmentedFile, writeFragmentsFromFd, writeCdcFragmented, writeCdcFragmentedFile, writeCdcFragmentsFromFd, readFragmented, matchesFragmentedFile } from "pm-vcs/dist/engine/fragments.js";
 import { writeManifest, encodeRecord, migratedFileId } from "pm-vcs/dist/engine/model.js";
 import { mergeTrees } from "pm-vcs/dist/engine/rewrite.js";
-import { buildTree, flattenTree } from "pm-vcs/dist/engine/worktree.js";
+import { buildTree, flattenTree, readWorkingStat } from "pm-vcs/dist/engine/worktree.js";
 import { authorize, encodeLink } from "pm-vcs/dist/engine/composition.js";
 import { cloneFrom, fetchFrom } from "pm-vcs/dist/engine/sync.js";
 import { FileTransport } from "pm-vcs/dist/engine/transport.js";
@@ -141,6 +141,18 @@ try{
  const packed=packs.compact(store);assert.equal(packed.objects,1);assert.equal(packed.packs,1);assert.equal(packed.destruction.status,"completed");assert.deepEqual(shared.read(id).payload,bytes);packs.unpack(store);assert.equal(store.compact().destruction.status,"completed");assert.equal(collectGarbage(captured,true).destruction.status,"completed");assert.deepEqual(store.read(id).payload,bytes);assert.equal(existsSync(join(shadow,".pmvcs")),false);
  if(process.argv[2]==="node-project-cli"){
   const install=spawnSync(process.execPath,[cliExecutable,"package","install",process.argv[3],"--project"],{env:testEnvironment(),cwd:pathRoot,encoding:"utf8"});assert.equal(install.status,0,install.stderr);
+  const selectedPath = "descriptor-fixture.txt";
+  writeFileSync(join(pathRoot, selectedPath), "staged bytes");
+  captured.stage([selectedPath]);
+  writeFileSync(join(pathRoot, selectedPath), "changed after staging");
+  const expected = captured.status().unstaged;
+  assert.ok(expected.some(change => change.path === selectedPath));
+  for (const format of [[], ["--json"]]) {
+    const status = spawnSync(process.execPath, [cliExecutable, ...format, "vcs", "status"], { cwd: pathRoot, env: testEnvironment(), encoding: "utf8" });
+    assert.equal(status.status, 0, status.stdout + status.stderr);
+    const report = format.length ? JSON.parse(status.stdout) : decodeToon(status.stdout);
+    assert.deepEqual(report.status.unstaged, expected);
+  }
   const recoveryName="refs/metadata/cli-recovery";const recoveryB=store.write("blob",Buffer.from("CLI retained pending root"));captured.refs.compareAndSwap(recoveryName,null,id);
   const recoveryTarget=join(captured.controlDirectory,recoveryName);const recoverySource=join(captured.controlDirectory,"refs/metadata/ref-"+process.pid+"-654321fedcba.lock");writeFileSync(recoverySource,recoveryB+"\\n");const interruption=Object.assign(new Error("CLI prepared interruption"),{code:"EINJECTED"});destructionBoundary.visit=(step,path)=>{if(step==="before-delete"&&resolve(captured.controlDirectory,path)===recoverySource)throw interruption;};try{assert.throws(()=>durability.rename(recoverySource,recoveryTarget),error=>error===interruption);}finally{destructionBoundary.visit=()=>{};}
   for(const format of [[],["--json"]]){const preview=spawnSync(process.execPath,[cliExecutable,...format,"vcs","gc"],{env:testEnvironment(),cwd:pathRoot,encoding:"utf8"});assert.equal(preview.status,0,preview.stderr+preview.stdout);if(format.length){assert.equal(JSON.parse(preview.stdout).gc.publications.pending,1);assert.ok(!JSON.parse(preview.stdout).gc.candidates.includes(recoveryB));}else assert.match(preview.stdout,/publications/);assert.equal(captured.refs.read(recoveryName),id);}
@@ -303,6 +315,10 @@ for (const cdc of [false, true]) {
   } finally { closeSync(fd); }
 }
 for (const result of fragmentResults) assert.deepEqual(readFragmented(repaired.objects, result.manifestId), fragmentBytes);
+const fragmentObservation = readWorkingStat(process.cwd(), process.argv[2] + ".fragment-source").stat;
+renameSync(fragmentSource, fragmentSource + ".original"); writeFileSync(fragmentSource, fragmentBytes);
+assert.throws(() => matchesFragmentedFile(repaired.objects, fragmentResults[0].manifestId, fragmentSource, fragmentObservation), { code: "worktree_path_changed" });
+renameSync(fragmentSource + ".original", fragmentSource);
 assert.throws(() => writeFragmented(repaired.objects, fragmentBytes, 64, selectedOwner.fileId), { code: "file_obliterated" });
 assert.throws(() => writeCdcFragmented(repaired.objects, selectedBytes, fragmentParams, owner.fileId), { code: "object_obliterated" });
 assert.throws(() => writeFragmented(repaired.objects, fragmentBytes, 64), { code: "unattributed_arrival" });

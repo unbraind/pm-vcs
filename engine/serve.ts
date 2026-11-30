@@ -1,3 +1,4 @@
+import { readRegularText } from "./regular-file.ts";
 import { ChangeSignatureError } from "./signatures.ts";
 import { createHash } from "node:crypto";
 import { PublicationLeaseError, parseLeaseProofs, parseLeaseRequest, type ReceiverPrincipal } from "./publication-leases.ts";
@@ -15,7 +16,7 @@ import { PublicationLeaseError, parseLeaseProofs, parseLeaseRequest, type Receiv
 
 import { isIP } from "node:net";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 
@@ -155,7 +156,7 @@ export class TokenGrants {
 export function readTokenFile(path: string): TokenGrants {
   let text: string;
   try {
-    text = readFileSync(path, "utf8");
+    text = readRegularText(realpathSync(path));
   } catch {
     throw new ObjectStoreError(
       "bad_auth_file",

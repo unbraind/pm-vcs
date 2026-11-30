@@ -10,7 +10,8 @@
 // contents are another tool's internal state, and no project has a legitimate
 // reason to ask this system to own them.
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readRegularText } from "./regular-file.ts";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
 
 import { join, relative, resolve, sep } from "node:path";
 import { getPmGitignoreBlock, getSettingsPath, resolveImplicitPmRoot, resolvePmRoot } from "@unbrained/pm-cli/sdk";
@@ -182,7 +183,7 @@ export function readIgnoreRules(root: string, recordPaths: readonly string[] = [
   });
   let rules: IgnoreRules;
   try {
-    rules = parseIgnore(readFileSync(`${root}/${IGNORE_FILE}`, "utf8"));
+    rules = parseIgnore(readRegularText(realpathSync(`${root}/${IGNORE_FILE}`)));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     rules = { patterns: [], negations: [] };
