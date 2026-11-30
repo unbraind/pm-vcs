@@ -889,6 +889,7 @@ test("readTreeBlobs refuses a directory without a repository", () => {
   const refusal = childProcess.spawnSync("git", ["cat-file", "--batch"], {
     cwd: dir,
     encoding: "utf8",
+    env: testEnvironment(),
     stdio: ["ignore", "pipe", "pipe"],
   });
   assert.equal(refusal.status, 128);
