@@ -1,13 +1,12 @@
 id: pm-vcs-github-c1741e698b48-239
 title: "Self-host snapshot reader: seven defects found in the post-merge review of the object-database reader"
-description: "GH issue #239: https://github.com/unbraind/pm-vcs/issues/239 · author @unbraind · created 2026-11-26T10:16:11Z · updated 2026-11-26T10:16:36Z"
+description: "GH issue #239: https://github.com/unbraind/pm-vcs/issues/239 · author @unbraind · created 2026-11-26T10:16:11Z · updated 2026-11-26T11:50:51Z"
 type: Issue
-pm_format_version: 2
-status: in_progress
+status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#239","github_author:unbraind"
 created_at: "2026-11-26T10:16:11Z"
-updated_at: "2026-11-29T08:01:16.562Z"
+updated_at: "2026-11-30T15:15:30.858Z"
 author: pm-github
 comments[134]{created_at,author,text}:
   "2026-11-26T10:19:50.183Z",codex-agent,PR #236 links the #228 tracker item. Its merge commit 1504164 is the base of this work. Checking each reader contract on this base before changing the implementation.
@@ -171,84 +170,84 @@ tests[21]:
     timeout_seconds: 1200
     provenance:
       author: codex-agent
-      created_at: "2026-11-26T10:30:07.647Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-name-pattern='single durability policy' test/durability.test.ts
     scope: project
     provenance:
-      author: pi-glm
-      created_at: "2026-11-26T14:52:22.567Z"
+      author: codex-agent
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='pathspec|mid-read replacement|rewritten over|different opened leaf|captured bytes across|one configuration observation|shared-base sibling|shared base cannot|unreadable siblings|Git-readable shared base|staged index discovery' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-26T19:09:07.646Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='working capture preserves raw link' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-26T19:41:08.338Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='staged self-host publication honors intent-to-add|bundle regeneration preserves its existing mode' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-26T20:49:17.805Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='pathspec isolation matches Windows|regeneration preserves its group|administrative paths reject|beside the selected index symlink' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-26T21:47:49.972Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=2 --test-name-pattern='owner before applying the mode|retirement without a move|pending bootstrap publication|recovered stale candidate|quoted paths|control characters and reject|tree lookups keep tool-pinned' test/self-host.test.ts
     scope: project
     provenance:
-      author: pi-glm
-      created_at: "2026-11-27T14:45:35.170Z"
+      author: codex-agent
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='silently altered permissions|appears during recovery|pending bootstrap publication|recovered stale candidate|was a gitlink in HEAD|honor excluded configuration|raw-byte source symlinks|raw link text' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-27T22:28:00.567Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='bootstrap recovery|appears during recovery|pending bootstrap publication|recovered stale candidate|spawn returns without pipes|path that contains a newline|configuration must be a regular file in' test/self-host.test.ts test/audit-git-identities.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-28T06:12:00.192Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=2 --test-name-pattern='bootstrap retry|publication ledger|alternate split index|shared-base symlink|across index formats' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-28T07:31:44.777Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=2 --test-name-pattern='was a gitlink in HEAD|control characters and reject|tree lookups keep tool-pinned|mid-read replacement|unchanged bundle replaced|Git administrative paths' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-28T09:25:17.593Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='linked parent|ENOSPC during replacement|completed bootstrap receipt' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-28T10:58:27.420Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='batch framing bounds|failed Git encoding conversion|bootstrap retry checks ledger ownership|fixture cleanup removes|first publication writes inside|main --write generates a bundle|journal changed during capture|unchanged bundle replaced mid-check|preserves Git history' test/self-host.test.ts
@@ -256,49 +255,49 @@ tests[21]:
     timeout_seconds: 240
     provenance:
       author: codex-agent
-      created_at: "2026-11-28T14:54:09.533Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='tracked bundle retry|bootstrap replacement has a pending intent|resolveBundleTarget|checkout opened through a linked parent' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-28T20:37:37.522Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='bootstrap refuses a journal for a hard-linked candidate' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-28T22:26:15.352Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='bootstrap (refuses a journal|retries a failed first write)' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-28T23:23:29.947Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-name-pattern='snapshot paths (preserve|keep)' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-29T00:53:40.134Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='working self-host writer gives a remedy|batch framing' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-29T00:53:40.134Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=2 --test-name-pattern='batch framing requires|batch framing bounds|working writer .*excluded configuration|working writer handles converted|working writer refuses failed Git encoding' test/self-host.test.ts
     scope: project
     provenance:
       author: codex-agent
-      created_at: "2026-11-29T04:25:56.603Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='snapshot paths preserve|working writer|working conversion' test/self-host.test.ts
@@ -306,7 +305,7 @@ tests[21]:
     timeout_seconds: 240
     provenance:
       author: codex-agent
-      created_at: "2026-11-29T06:01:16.335Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
   - command: node --test --test-concurrency=1 --test-name-pattern='every filtered EOL record|dangling primary shared-base|tree lookups keep|across index formats|requires staging for filters' test/self-host.test.ts
@@ -314,7 +313,7 @@ tests[21]:
     timeout_seconds: 240
     provenance:
       author: codex-agent
-      created_at: "2026-11-29T07:57:21.603Z"
+      created_at: "2026-11-30T15:15:30.783Z"
       source_kind: local_mutation
       source_ref: fix/self-host-reader-post-merge-review
 docs[5]:
@@ -339,6 +338,6 @@ github_number: 239
 github_release: ""
 github_state: open
 github_state_reason: unspecified
-github_updated_at: "2026-11-26T10:16:36Z"
+github_updated_at: "2026-11-26T11:50:51Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/239"
-body: "## Why this exists\n\nPull request 236 (\"Keep self-host bundles current in tracker automation\", squash commit 1504164) merged while the automated review of its last three commits (b6c7b3b, 1df3b53, bbabb7c: the object-database snapshot reader in `scripts/self-host.ts`) was still running. Those commits were reviewed after the merge. `accept:self-host` and `test/self-host.test.ts` (79 of 79) pass on main for this repository's own content; the findings below are inputs the reader mishandles.\n\n## Findings\n\nBlocking:\n\n1. **`scripts/self-host.ts:756`: lossy path decoding can hide a file from the gate.** Git paths ending in the raw bytes `0x80` and `0x81` both decode to the replacement character; the second entry overwrites the first, and the gate accepted a commit that changed the omitted file. Parse the listing as bytes and reject paths the bundle cannot represent losslessly.\n2. **`scripts/self-host.ts:845`: excluded large files exhaust the shared buffer.** Two excluded 33 MiB paths exceeded the 64 MiB buffer and failed both staged writing and verification. Read the configuration first, fetch only the required blobs, and stream their payloads.\n3. **`scripts/self-host.ts:807`: the batch parser accepts malformed answers.** Negative or blank sizes, a payload ending in `!` where a newline is required, and trailing output are accepted. Require exactly three header fields, an unsigned safe decimal size, a newline after each payload and exact exhaustion of the stream.\n4. **`scripts/self-host.ts:1050`: plain `--write` under `core.autocrlf=true` bundles CRLF files.** After committing the bundle, `--check` rejects it against the LF blobs. Generate the working-tree bundle from Git-cleaned bytes, or refuse converted inputs before writing and direct the caller to `--staged`.\n\nNon-blocking:\n\n5. **`scripts/self-host.ts:770`:** a `160000` entry is rejected even when the configuration explicitly excludes its path. Apply exclusions before rejecting unsupported modes.\n6. **`scripts/self-host.ts:1039`:** with a tracked edit staged, `git write-tree` rewrites the caller's index bytes (cache tree). Run against a temporary copy of the index and assert byte equality on the original.\n7. **`scripts/self-host.ts:886`:** plain `--write` follows a tracked `self-host.json` symlink, but the staged writer and the gate parse the link target text as JSON and fail. Enforce a regular configuration file consistently, or resolve tracked in-tree targets from the selected snapshot.\n\n## Acceptance\n\n- One regression test per finding that fails on main and passes with the fix; the gate stays fail-closed for every reader error.\n- `accept:self-host` passes at the final commit with a regenerated bundle.\n- Works on Node 22, Node 26 and Bun as the existing suite does."
+body: "## Why this exists\n\nPull request 236 (\"Keep self-host bundles current in tracker automation\", squash commit 1504164) merged while the automated review of its last three commits (b6c7b3b, 1df3b53, bbabb7c: the object-database snapshot reader in `scripts/self-host.ts`) was still running. Those commits were reviewed after the merge. `accept:self-host` and `test/self-host.test.ts` (79 of 79) pass on main for this repository's own content; the findings below are inputs the reader mishandles.\n\n## Findings\n\nBlocking:\n\n1. **`scripts/self-host.ts:756`: lossy path decoding can hide a file from the gate.** Git paths ending in the raw bytes `0x80` and `0x81` both decode to the replacement character; the second entry overwrites the first, and the gate accepted a commit that changed the omitted file. Parse the listing as bytes and reject paths the bundle cannot represent losslessly.\n2. **`scripts/self-host.ts:845`: excluded large files exhaust the shared buffer.** Two excluded 33 MiB paths exceeded the 64 MiB buffer and failed both staged writing and verification. Read the configuration first, fetch only the required blobs, and stream their payloads.\n3. **`scripts/self-host.ts:807`: the batch parser accepts malformed answers.** Negative or blank sizes, a payload ending in `!` where a newline is required, and trailing output are accepted. Require exactly three header fields, an unsigned safe decimal size, a newline after each payload and exact exhaustion of the stream.\n4. **`scripts/self-host.ts:1050`: plain `--write` under `core.autocrlf=true` bundles CRLF files.** After committing the bundle, `--check` rejects it against the LF blobs. Generate the working-tree bundle from Git-cleaned bytes, or refuse converted inputs before writing and direct the caller to `--staged`.\n\nNon-blocking:\n\n5. **`scripts/self-host.ts:770`:** a `160000` entry is rejected even when the configuration explicitly excludes its path. Apply exclusions before rejecting unsupported modes.\n6. **`scripts/self-host.ts:1039`:** with a tracked edit staged, `git write-tree` rewrites the caller's index bytes (cache tree). Run against a temporary copy of the index and assert byte equality on the original.\n7. **`scripts/self-host.ts:886`:** plain `--write` follows a tracked `self-host.json` symlink, but the staged writer and the gate parse the link target text as JSON and fail. Enforce a regular configuration file consistently, or resolve tracked in-tree targets from the selected snapshot.\n\n## Acceptance\n\n- One regression test per finding that fails on main and passes with the fix; the gate stays fail-closed for every reader error.\n- `accept:self-host` passes at the final commit with a regenerated bundle.\n- Works on Node 22, Node 26 and Bun as the existing suite does.\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-11-26T10:16:36Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-vcs#236 - Keep self-host bundles current in tracker automation [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"
