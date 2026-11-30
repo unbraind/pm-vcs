@@ -877,7 +877,7 @@ class BlobBatch {
         const fields = header.split(" ");
         const [sha, type, sizeText] = fields;
         const size = Number(sizeText);
-        if (fields.length !== 3 || sha !== entry.sha || type !== "blob" || !/^[0-9]+$/u.test(sizeText)
+        if (fields.length !== 3 || sha !== entry.sha || type !== "blob" || !/^(?:0|[1-9][0-9]*)$/u.test(sizeText)
           || !Number.isSafeInteger(size)) {
           throw new Error(`self-host: git cat-file returned an invalid header for ${entry.path} (${entry.sha}).`);
         }
@@ -1074,6 +1074,11 @@ function copyWorkingAttributes(root: string, worktree: string, paths: readonly s
   return copied;
 }
 
+/** Quote a directory as one Git alternate even when it contains the list separator. */
+function quoteGitAlternate(path: string): string {
+  return '"' + path.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"';
+}
+
 /** Require staging to preserve archived bytes and excluded configuration settings. */
 function assertUnconvertedFiles(
   root: string,
@@ -1083,9 +1088,8 @@ function assertUnconvertedFiles(
 ): void {
   const algorithm = runGit(root, ["rev-parse", "--show-object-format"]);
   const originalObjects = gitPath(root, "--path-format=absolute", "--git-path", "objects");
-  // Quote the path as one Git alternate even when it contains the list separator.
-  const originalAlternate = '"' + originalObjects.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"';
-  const alternates = [originalAlternate, process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES].filter(Boolean).join(delimiter);
+  const callerAlternates = process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES;
+  const alternates = [quoteGitAlternate(originalObjects), callerAlternates].filter(Boolean).join(delimiter);
   const scratch = mkdtempSync(join(tmpdir(), "pm-vcs-self-host-git-conversion-"));
   try {
     const objects = join(scratch, "objects");
@@ -1102,7 +1106,6 @@ function assertUnconvertedFiles(
           GIT_ALTERNATE_OBJECT_DIRECTORIES: alternates,
         },
       } as const;
-      const staged = { ...options, cwd: worktree, env: { ...options.env, GIT_DIR: gitPath(root, "--absolute-git-dir"), GIT_WORK_TREE: worktree } };
       const attributeCommand = ["check-attr", "-z", "--all", "--stdin"];
       const input = paths.join("\0") + "\0";
       const attributeListing = childProcess.execFileSync("git", attributeCommand, { ...options, input });
@@ -1131,6 +1134,25 @@ function assertUnconvertedFiles(
       const unfiltered = paths.filter(path => !filtered.has(path));
       const hashes = new Map<string, string>();
       if (unfiltered.length > 0) {
+        // Git resolves caller alternates at the original cwd and emits their
+        // absolute paths with its own C-style quoting. Retain quoted paths
+        // and quote the rest for the alternate list used from the probe.
+        const prefix = "alternate: ";
+        const stagedAlternates = callerAlternates
+          ? decodeGitListing(childProcess.execFileSync("git", ["-c", "core.quotePath=true", "count-objects", "-v"], options))
+            .split(/\r?\n/u).filter(line => line.startsWith(prefix)).map(line => {
+              const path = line.slice(prefix.length);
+              return path.startsWith('"') ? path : quoteGitAlternate(path);
+            }).join(delimiter)
+          : alternates;
+        const staged = {
+          ...options, cwd: worktree, env: {
+            ...options.env,
+            GIT_DIR: gitPath(root, "--absolute-git-dir"),
+            GIT_WORK_TREE: worktree,
+            GIT_ALTERNATE_OBJECT_DIRECTORIES: stagedAlternates,
+          },
+        };
         for (const path of unfiltered) {
           const target = join(worktree, path);
           mkdirSync(dirname(target), { recursive: true });

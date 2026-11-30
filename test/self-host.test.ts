@@ -2730,6 +2730,21 @@ test("batch framing requires an unsigned safe size, exact fields, separators and
   assert.deepEqual(parseBatchResponse(Buffer.from(`${sha} blob 0\n\n`), [entry]).get(entry.path), Buffer.alloc(0));
 });
 
+test("batch framing rejects zero-padded sizes with complete payloads", () => {
+  for (const width of [40, 64]) {
+    const sha = "a".repeat(width);
+    const entry: TreeEntry = { mode: "100644", sha, path: "sample" };
+    for (const payload of [Buffer.alloc(0), Buffer.from("x"), Buffer.alloc(10, 0xff)]) {
+      const prefix = Buffer.from(`${sha} blob `);
+      const body = Buffer.concat([payload, Buffer.from("\n")]);
+      const canonical = [prefix, Buffer.from(`${payload.length}\n`), body];
+      const padded = [prefix, Buffer.from("0"), canonical[1]!, body];
+      assert.deepEqual(parseBatchResponse(canonical, [entry]).get(entry.path), payload);
+      assert.throws(() => parseBatchResponse(padded, [entry]), /invalid header/);
+    }
+  }
+});
+
 test("batch framing bounds a split header before buffering excess bytes", () => {
   for (const width of [40, 64]) {
     const sha = "a".repeat(width);
@@ -2882,6 +2897,37 @@ test("working writer sees filtered CRLF index blobs in relative Git alternates",
     await assert.rejects(() => main(f.root, ["--write"]), /cannot verify Git's filter for README.md.*--staged/);
     assert.equal(lstatSync(join(f.root, "selfhost.bundle"), { throwIfNoEntry: false }), undefined);
     runGit(f.root, ["add", "--", path]);
+    assert.equal(runGit(f.root, ["rev-parse", `:${path}`]), object);
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  }
+});
+
+test("working writer preserves unfiltered CRLF index blobs in relative Git alternates", async t => {
+  const f = fixture();
+  const alternate = fixture();
+  t.after(f.cleanup);
+  t.after(alternate.cleanup);
+  const path = "README.md";
+  const content = Buffer.from("legacy indexed bytes\r\n");
+  const object = alternate.git(["hash-object", "-w", "--stdin"], content);
+  // Git C-quotes the non-ASCII path in its alternate listing and the
+  // environment entry must be quoted to protect the list delimiter.
+  const relativeObjects = `objects${delimiter}café`;
+  renameSync(join(alternate.root, ".git", "objects"), join(f.root, relativeObjects));
+  f.git(["config", "core.autocrlf", "true"]);
+  writeFileSync(join(f.root, path), content);
+  assert.throws(() => f.git(["cat-file", "-e", object]), /Command failed/);
+
+  const key = "GIT_ALTERNATE_OBJECT_DIRECTORIES";
+  const previous = process.env[key];
+  process.env[key] = `"${relativeObjects}"`;
+  try {
+    runGit(f.root, ["update-index", "--cacheinfo", `100644,${object},${path}`]);
+    await main(f.root, ["--write"]);
+    const bundle = bundledFiles(readFileSync(join(f.root, "selfhost.bundle")));
+    assert.deepEqual(bundle.get(path)?.content, content);
     assert.equal(runGit(f.root, ["rev-parse", `:${path}`]), object);
   } finally {
     if (previous === undefined) delete process.env[key];
@@ -3556,25 +3602,26 @@ for (const name of ["self-host.json", "README.md", "selfhost.bundle"]) {
       f.git(["add", "--", "selfhost.bundle"]);
       const target = join(f.root, name);
       const expected = readFileSync(target);
-      const lstat = fs.lstatSync;
+      const replacement = join(f.root, "replacement");
+      writeFileSync(replacement, "replacement");
       const open = fs.openSync;
       const close = fs.closeSync;
       const read = fs.readFileSync;
       let swapped = false;
+      let openedReplacement = false;
       let descriptor: number | undefined;
       let unsafeReads = 0;
-      mock.method(fs, "lstatSync", (...args: Parameters<typeof fs.lstatSync>) => {
-        const stat = lstat(...args);
-        if (args[0] === target && args[1]?.bigint && !swapped) {
+      mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
+        // Swap only after the reader has selected the original file and is
+        // about to open it, including after the bundle's unchanged-size check.
+        if (args[0] === target && !swapped) {
           renameSync(target, join(f.root, "parked"));
-          writeFileSync(target, "replacement");
+          renameSync(replacement, target);
           swapped = true;
         }
-        return stat;
-      });
-      mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
         const fd = open(...args);
         if (args[0] === target && swapped) {
+          openedReplacement = true;
           descriptor = fd;
           const flags = Number(args[1]);
           assert.equal(flags & (fs.constants.O_NONBLOCK ?? 0), fs.constants.O_NONBLOCK ?? 0);
@@ -3598,7 +3645,7 @@ for (const name of ["self-host.json", "README.md", "selfhost.bundle"]) {
         mock.restoreAll();
         syncBuiltinESMExports();
       }
-      assert.ok(swapped, name);
+      assert.ok(openedReplacement, `opened the replacement descriptor for ${name}`);
       assert.equal(unsafeReads, 0, name);
       if (name === "selfhost.bundle") assert.deepEqual(readFileSync(target), expected);
     } finally {

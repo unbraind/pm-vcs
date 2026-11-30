@@ -221,7 +221,7 @@ export class IdentityBatchParser {
       if (this.#expectedSize === undefined) {
         const headerEnd = this.#pending.indexOf(0x0a);
         if (headerEnd < 0) return;
-        const match = /^([0-9a-f]+) (commit|tag) (\d+)$/.exec(this.#pending.subarray(0, headerEnd).toString("utf8"));
+        const match = /^([0-9a-f]+) (commit|tag) (0|[1-9][0-9]*)$/u.exec(this.#pending.subarray(0, headerEnd).toString("utf8"));
         if (!match || match[1] !== object.id || match[2] !== object.type) {
           throw new Error(`git cat-file returned an invalid header for ${object.id}.`);
         }

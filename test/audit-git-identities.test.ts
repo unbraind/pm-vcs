@@ -279,6 +279,21 @@ test("batch parser rejects malformed protocol headers", () => {
   );
 });
 
+test("identity batch parser rejects zero-padded sizes with complete payloads", () => {
+  const entries = [
+    { id: "a".repeat(40), type: "commit", body: "author A <a@example.test> 0 +0000\ncommitter A <a@example.test> 0 +0000\n\nmessage" },
+    { id: "b".repeat(40), type: "tag", body: "tagger A <a@example.test> 0 +0000\n\nmessage" },
+  ] as const;
+  for (const object of entries) {
+    const parser = new IdentityBatchParser([object]);
+    parser.consume(Buffer.from(`${object.id} ${object.type} 0`));
+    assert.throws(
+      () => parser.consume(Buffer.from(`${Buffer.byteLength(object.body)}\n${object.body}\n`)),
+      /invalid header/,
+    );
+  }
+});
+
 test("batch parser rejects malformed tag identities and oversized tag headers", () => {
   const object = { id: "b".repeat(40), type: "tag" } as const;
   const malformed = new IdentityBatchParser([object]);
