@@ -844,10 +844,10 @@ export function readTreeBlobs(root: string, entries: readonly TreeEntry[]): Map<
     input: entries.map((entry) => `${entry.sha}\n`).join(""),
     maxBuffer: 64 * 1024 * 1024,
   });
-  // `spawnSync` reports a failure to *launch* in `error`, leaving `status` null.
-  // Treating that as an absent object would turn a missing `git` into a clean
-  // verdict about the repository, so it stays a distinct failure.
-  if (result.error) {
+  // Git can exit before reading the batch request. An EPIPE with a confirmed
+  // nonzero exit still carries Git's refusal in stderr.
+  if (result.error && !((result.error as NodeJS.ErrnoException).code === "EPIPE"
+    && result.status !== null && result.status !== 0)) {
     throw new Error(`self-host: could not run git: ${result.error.message}`);
   }
   if (result.status !== 0) {
