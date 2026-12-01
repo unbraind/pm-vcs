@@ -63,7 +63,7 @@ contract tests and dependency refresh use the same storage launcher. It
 requires 20 GiB and 1,200,000 free inodes on both the checkout and runner scratch
 filesystems before running a gate. It owns new `dist` and `coverage`
 directories and a fresh test scratch root. It refuses pre-existing output
-paths and removes its own outputs when the command exits. Each full deep gate
+paths and removes its own outputs after the command group exits. Each full deep gate
 still has a separate job. The native Bun contract gate builds its own extension
 before the tests pack it with lifecycle scripts disabled.
 
@@ -79,8 +79,10 @@ the command finishes, and after cleanup. A preflight refusal goes directly
 to the after-cleanup report. Each step uses `exec` so runner cancellation
 signals reach the launcher directly. It forwards SIGINT and SIGTERM to
 the command group and waits for the entire group before retiring paths.
-It limits the graceful stop period, escalates to SIGKILL when needed and
-retains owned paths if the kernel still reports the group present.
+It limits the graceful stop period and escalates to SIGKILL when needed.
+If the launcher cannot verify that the process group has exited, it retains
+owned paths, exits nonzero even when the command succeeds, and logs
+`gate storage cleanup-deferred` as the final storage report.
 The report also measures build files, coverage, raw V8 data
 and test scratch, and counts native namespace roots in owned scratch. Only
 merge hits from successful quick coverage shards, compact diagnostics from

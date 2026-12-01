@@ -56,6 +56,13 @@ fsPromises.rm = (path, options) => {
   }
   return remove(path, options);
 };
+if (process.env.GATE_GROUP_UNVERIFIABLE === "1") {
+  const kill = process.kill;
+  process.kill = (pid, signal) => {
+    if (pid < 0) throw Object.assign(new Error("process group cannot be inspected"), { code: "EPERM" });
+    return kill(pid, signal);
+  };
+}
 syncBuiltinESMExports();`;
 
 const gateProbe = `import assert from "node:assert/strict";
@@ -405,6 +412,30 @@ exit 0
       assert.deepEqual(readdirSync(fixture.runner), ["foreign"], `${signal} during ${phase}`);
       assert.match(result.stdout, /gate storage after-cleanup/u);
       assert.equal(result.status, status, `${signal} during ${phase}\n${result.stdout}${result.stderr}`);
+    }
+  }
+});
+
+test("release gate documents a failing result and retains outputs when group exit cannot be verified", { skip: process.platform !== "linux" }, t => {
+  const root = mkdtempSync(join(tmpdir(), "pm-vcs-gate-deferred-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const fixture = gateFixture(root);
+  const step = gateStep("ci.yml", "coverage-shard", "Collect coverage shard");
+  const docs = readFileSync(new URL("../docs/ci-tiers.md", import.meta.url), "utf8");
+  for (const status of [0, 7]) {
+    const result = executeGate(step, fixture, { GATE_FAILURE: String(status), GATE_GROUP_UNVERIFIABLE: "1" });
+    assert.equal(result.status, status || 1, result.stderr);
+    const report = result.stdout.match(/^gate storage [^\n]+/gmu)?.at(-1);
+    assert.equal(report, "gate storage cleanup-deferred");
+    assert.ok(docs.includes(`\`${report}\` as the final storage report`));
+    assert.match(docs, /retains\s+owned paths, exits nonzero even when the command succeeds/u);
+    const { scratch } = JSON.parse(readFileSync(fixture.witness, "utf8")) as { scratch: string };
+    assert.equal(readFileSync(join(fixture.workspace, "dist/build"), "utf8"), "generated build");
+    assert.equal(readFileSync(join(fixture.workspace, "coverage/tmp/raw.json"), "utf8"), "raw coverage");
+    assert.equal(readFileSync(join(scratch, "crash-fixture"), "utf8"), "owned");
+    assert.equal(existsSync(fixture.output), false);
+    for (const path of [join(fixture.workspace, "dist"), join(fixture.workspace, "coverage"), scratch]) {
+      rmSync(path, { recursive: true });
     }
   }
 });

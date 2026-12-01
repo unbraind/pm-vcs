@@ -6,12 +6,12 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#154","github_author:unbraind"
 created_at: "2026-10-26T22:36:32Z"
-updated_at: "2026-12-01T10:56:09.368Z"
+updated_at: "2026-12-01T11:23:02.793Z"
 author: pm-github
 dependencies[2]{id,kind,created_at,author,source_kind,author_source}:
   pm-vcs-ci-disk-reserve,related,"2026-11-30T09:52:46.648Z",pm-github,"cli:update:dep",detected
   pm-vcs-phase6packs,related,"2026-11-30T09:52:46.648Z",pm-github,"cli:update:dep",detected
-comments[18]{created_at,author,text}:
+comments[21]{created_at,author,text}:
   "2026-12-01T06:34:44.978Z",codex-agent,"Reproduced before edits: the archived Node 22 job had 2,070/2,070 npm tests and 100% in all four coverage dimensions, then 1,311/2,061 Bun tests and 750 failures after the first native receipt-link ENOSPC. Current main already isolates scratch and runs deep npm and Bun in separate jobs. A bounded replay of its real shell step retired the native namespace receipt but left dist and coverage/tmp in place; a second invocation under a synthetic one-gate budget refused those leftovers. Keep the existing per-gate isolation and thresholds, add owned workspace output cleanup and scoped byte/inode inventory, and preserve the coverage evidence explicitly consumed by CI. The original host byte-versus-inode limit was not logged."
   "2026-12-01T06:51:54.691Z",codex-agent,"Eight isolated behavioral revert controls each failed one named regression with exit 1: retain dist and coverage on exit; omit the raw V8 measurement; remove the byte floor; remove the inode floor; drop report handoff; accept pre-existing output directories; follow a shard directory symlink; omit the deep PR-head checkout. The real workflow-step fixtures model consecutive invocations, normal and exit-7 runs, native namespace receipts, and disposable V8/raw/build output. The archived later diagnostic attempt allocated 4,083,204 KiB of owned scratch and filesystem inode usage increased by 974,900. The bounded baseline left 2,060 KiB and five workspace inodes after cleanup. The original host's exhausted resource remains unknown."
   "2026-12-01T06:51:57.543Z",codex-agent,"The repository CI launcher covers quick tests, coverage shards and non-coverage checks, the deep npm and Bun matrix and Bun contracts, and dependency refresh. Deep checks run automatically for storage-launcher or deep-workflow changes on the exact PR head using GitHub-hosted Ubuntu. The shared pm-ops Daily Release preparation job has the same sequential lifetime pattern by inspection. Its follow-up is https://github.com/unbraind/pm-ops/issues/355 and local item pm-vcs-50s7."
@@ -30,6 +30,9 @@ comments[18]{created_at,author,text}:
   "2026-12-01T10:36:47.416Z",codex-agent,"Round 2 reproduction at the existing PR head: signals sent to the Bash script entry left the detached group and scratch running. With direct TERM to the launcher, the immediate command exited 143 and the worker recreated owned scratch after launcher exit. The two rules are that every workflow must hand its step PID to the launcher, and cleanup ownership must follow the entire spawned process group until it drains. Main is current, and both tracker items were open before reclaiming this one."
   "2026-12-01T10:47:42.422Z",codex-agent,"Round 2 fixes cover all six launcher calls across Quick CI, CI Deep and dependency refresh. Runner entry uses exec. Process-group ownership persists after the immediate child exits, including normal completion, TERM, an INT-only cooperative worker, and the runner's INT-to-TERM sequence. Bounded escalation sends TERM and then KILL when necessary. Cleanup stays deferred if the kernel still sees the group, and cancellation aborts optional disk probes. Six isolated single-change revert controls failed their named tests: remove exec in each of the three workflow files, forget the group on child close, omit the TERM fallback, or let a disk probe finish after cancellation. The structural process-environment audit passed after checking 152 entrypoints, 236 launches and 10 embedded workers."
   "2026-12-01T10:55:55.146Z",codex-agent,"Final round 2 six-file linked Node 22 run passed 113/114, including both new process-group regressions and the slow-measurement cancellation witness. The existing direct audit entry-point case again timed out at its 60-second self-host deadline, as independently reproduced on the pre-review commit in round 1. Its source and deadline are outside the changed files. Source, test and launcher typechecks and lint passed. Pack privacy scanned 365 files with zero findings. No matching GitHub thread IDs were exposed for the two round 2 orchestrator findings, so the review mapping uses their supplied locations."
+  "2026-12-01T11:08:07.253Z",codex-agent,"Round 2 commit 3cb122488d716170724eaadab6c60b67f175e1f8 is pushed to https://github.com/unbraind/pm-vcs/pull/256 after checking the shared-runner hold. The committed bundle matched and the exact-candidate identity audit approved five identities. Exact-head pull request runs started: Quick CI https://github.com/unbraind/pm-vcs/actions/runs/46633185712, CI Deep https://github.com/unbraind/pm-vcs/actions/runs/46633185603, and CodeQL https://github.com/unbraind/pm-vcs/actions/runs/46633185771."
+  "2026-12-01T11:19:42.770Z",codex-agent,The tracker handoff at 103a09e documented what had been kept local at that checkpoint. The next implementation push carried that append-only history forward and started new runs for 3cb1224. The older checks are historical evidence for 103a09e. A new review identified the missing label and exit status for deferred cleanup. The scope remains the existing CI guide and launcher regression file.
+  "2026-12-01T11:22:51.196Z",codex-agent,"Additional review proof for PRRT_kwDOToJT7M6-At_4: the named regression passed 1/1 directly and through pinned pm test. It executes the coverage shard with a group whose exit cannot be verified, checks exit 1 after command success and 7 after command failure, checks that build, coverage and scratch remain and no reports are handed off, and compares the final log label with the CI guide. Restoring only the old guide in an isolated snapshot produced 0/1 and failed on the missing final label. PRRT_kwDOToJT7M69_9zk was covered by the abortable diagnostics change and its slow-du revert control. At 3cb1224 CodeQL and the quick release gate passed, and the quick gate reclaimed 45,707,264 bytes and 8,335 inodes. The four deep lanes were still running as this documentation correction was prepared. Historical runs are evidence for their recorded heads."
 files[7]{path,scope,note}:
   .github/scripts/run-storage-gate.ts,project,Measure both preflight volumes and retain cancellation handlers through cleanup; Track group through worker exit and abort optional measurements on cancellation
   .github/workflows/ci-deep.yml,project,Native Bun builds inside its disposable gate before npm packing; Exec gives the launcher the workflow step entry PID
@@ -38,10 +41,38 @@ files[7]{path,scope,note}:
   test/ci-codeql.test.ts,project,Engines-floor test verifies the shard consumer inside the gate shell
   test/ci-shards.test.ts,project,Reject builds relocated outside either shard storage gate
   test/dependency-refresh-workflow.test.ts,project,Real Bun pack witness and SIGINT/SIGTERM cleanups during command diagnostics and removal
-tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
-  node --test --test-concurrency=2 test/dependency-refresh-workflow.test.ts test/ci-shards.test.ts test/ci-routing.test.ts test/ci-codeql.test.ts test/exact-gates.test.ts test/self-host.test.ts,project,1200,codex-agent,"2026-12-01T06:45:30.488Z",local_mutation,fix/release-gate-runner-storage
-  "node --test --test-concurrency=2 --test-name-pattern=\"Bun CI gate executes|both cancellation signals|free-space guards|quick and coverage matrices\" test/dependency-refresh-workflow.test.ts test/ci-shards.test.ts",project,600,codex-agent,"2026-12-01T08:50:59.023Z",local_mutation,fix/release-gate-runner-storage
-  "node --test --test-concurrency=2 --test-name-pattern=\"runner cancellation|lingering workers|both cancellation signals\" test/dependency-refresh-workflow.test.ts",project,600,codex-agent,"2026-12-01T10:46:09.392Z",local_mutation,fix/release-gate-runner-storage
+tests[4]:
+  - command: node --test --test-concurrency=2 test/dependency-refresh-workflow.test.ts test/ci-shards.test.ts test/ci-routing.test.ts test/ci-codeql.test.ts test/exact-gates.test.ts test/self-host.test.ts
+    scope: project
+    timeout_seconds: 1200
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-01T06:45:30.488Z"
+      source_kind: local_mutation
+      source_ref: fix/release-gate-runner-storage
+  - command: "node --test --test-concurrency=2 --test-name-pattern=\"Bun CI gate executes|both cancellation signals|free-space guards|quick and coverage matrices\" test/dependency-refresh-workflow.test.ts test/ci-shards.test.ts"
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-01T08:50:59.023Z"
+      source_kind: local_mutation
+      source_ref: fix/release-gate-runner-storage
+  - command: "node --test --test-concurrency=2 --test-name-pattern=\"runner cancellation|lingering workers|both cancellation signals\" test/dependency-refresh-workflow.test.ts"
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-01T10:46:09.392Z"
+      source_kind: local_mutation
+      source_ref: fix/release-gate-runner-storage
+  - command: "node --test --test-name-pattern=\"group exit cannot be verified\" test/dependency-refresh-workflow.test.ts"
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-01T11:20:42.964Z"
+      source_kind: local_mutation
+      source_ref: fix/release-gate-runner-storage
 docs[2]{path,scope}:
   docs/ci-tiers.md,project
   "https://github.com/unbraind/pm-ops/issues/355",project
