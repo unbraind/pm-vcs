@@ -76,8 +76,12 @@ refuses the gate with both readings in the log.
 
 The launcher logs again before starting the command, before cleanup after
 the command finishes, and after cleanup. A preflight refusal goes directly
-to the after-cleanup report. SIGINT and SIGTERM cancel the running command
-group and allow owned-path cleanup to finish. The report also measures build files, coverage, raw V8 data
+to the after-cleanup report. Each step uses `exec` so runner cancellation
+signals reach the launcher directly. It forwards SIGINT and SIGTERM to
+the command group and waits for the entire group before retiring paths.
+It limits the graceful stop period, escalates to SIGKILL when needed and
+retains owned paths if the kernel still reports the group present.
+The report also measures build files, coverage, raw V8 data
 and test scratch, and counts native namespace roots in owned scratch. Only
 merge hits from successful quick coverage shards, compact diagnostics from
 failed shards, and lcov from failed deep gates are kept for upload. Raw V8

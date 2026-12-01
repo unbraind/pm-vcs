@@ -1,6 +1,5 @@
 /** Run one Linux CI gate in a clean checkout and retire its disposable output. */
-import { spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   accessSync, appendFileSync, constants, copyFileSync, lstatSync, mkdirSync,
   mkdtempSync, readdirSync, renameSync, statfsSync,
@@ -8,12 +7,17 @@ import {
 import { rm } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { join } from "node:path";
-import { setTimeout as afterPendingSignals } from "node:timers/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 
 const minimumBytes = 20 * 1024 ** 3;
 // The measured isolated Node 22 jobs used up to about 975,000 inodes.
 const minimumInodes = 1_200_000;
 const sharedMemory = "/dev/shm";
+const interruptGraceMs = 2_000;
+const groupGraceMs = 3_000;
+const forcedExitMs = 1_500;
+const measureUsage = promisify(execFile);
 
 /** Read the space available to the job user and the available inode count. */
 function available(path: string) {
@@ -22,7 +26,7 @@ function available(path: string) {
 }
 
 /** Print a fixed number of measurements and allow cleanup even if a probe fails. */
-function report(phase: string, volumes: Map<string, string>, owned: Map<string, string>) {
+async function report(phase: string, volumes: Map<string, string>, owned: Map<string, string>, signal: AbortSignal) {
   console.log(`gate storage ${phase}`);
   const capacity = new Map<string, ReturnType<typeof available>>();
   for (const [label, path] of volumes) {
@@ -34,10 +38,16 @@ function report(phase: string, volumes: Map<string, string>, owned: Map<string, 
     } catch { console.warn(`  ${label} free: unavailable`); }
   }
   for (const [label, path] of owned) {
-    const counts = ["--block-size=1", "--inodes"].map(flag => {
-      const result = spawnSync("du", ["-sx", flag, "--", path], { encoding: "utf8", timeout: 30_000 });
-      return result.status === 0 ? (/^\d+/u.exec(result.stdout)?.[0] ?? "unavailable") : "unavailable";
-    });
+    if (signal.aborted) break;
+    const counts = [];
+    for (const flag of ["--block-size=1", "--inodes"]) {
+      try {
+        const { stdout } = await measureUsage("du", ["-sx", flag, "--", path], { signal, timeout: 30_000 });
+        counts.push(/^\d+/u.exec(stdout)?.[0] ?? "unavailable");
+      } catch {
+        counts.push("unavailable");
+      }
+    }
     console.log(`  ${label} allocated: ${counts[0]} bytes, ${counts[1]} inodes`);
   }
   return capacity;
@@ -97,23 +107,79 @@ async function main(args: string[]): Promise<number> {
   const owned = new Map<string, string>();
   const directories = new Map([["build", "dist"], ["coverage", "coverage"]]);
   let status = 1;
-  let active: ChildProcess | undefined;
   let interrupted: NodeJS.Signals | undefined;
-  /** Latch the first cancellation and forward signals while the command owns a live group. */
-  const cancel = (signal: NodeJS.Signals): void => {
-    interrupted ??= signal;
-    if (active?.pid === undefined) return;
-    try { process.kill(-active.pid, signal); }
+  let groupId: number | undefined;
+  let escalation: NodeJS.Timeout | undefined;
+  let forcedAt: number | undefined;
+  let termSent = false;
+  const diagnostics = new AbortController();
+
+  /** Keep ownership of the process group until the kernel reports it gone. */
+  const signalGroup = (signal: NodeJS.Signals | 0): boolean => {
+    if (groupId === undefined) return false;
+    try { return process.kill(-groupId, signal); }
     catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-        console.error(`release gate could not forward ${signal}: ${(error as NodeJS.ErrnoException).code}`);
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      groupId = undefined;
+      return false;
+    }
+  };
+  /** Signal the group while keeping cleanup alive if the signal cannot be sent. */
+  const forward = (signal: NodeJS.Signals): boolean => {
+    if (signal === "SIGTERM") termSent = true;
+    try { return signalGroup(signal); }
+    catch (error) {
+      console.error(`release gate could not forward ${signal}: ${(error as Error).message}`);
+      return false;
+    }
+  };
+  /** Give workers a TERM grace period before forcibly stopping the group. */
+  const scheduleKill = (): void => {
+    escalation = setTimeout(() => {
+      forcedAt = performance.now();
+      forward("SIGKILL");
+    }, groupGraceMs);
+  };
+  /** Complete the cancellation sequence within the runner's outer grace period. */
+  const stopGroup = (signal: NodeJS.Signals): void => {
+    if (forward(signal) && escalation === undefined) {
+      if (signal === "SIGINT") {
+        escalation = setTimeout(() => {
+          if (!termSent) forward("SIGTERM");
+          scheduleKill();
+        }, interruptGraceMs);
+      } else {
+        scheduleKill();
       }
     }
+  };
+  /** Wait for all group members, including workers that outlive the immediate child. */
+  const drainGroup = async (): Promise<void> => {
+    const naturalExit = performance.now() + groupGraceMs;
+    while (signalGroup(0)) {
+      const now = performance.now();
+      if (forcedAt !== undefined && now >= forcedAt + forcedExitMs) {
+        throw new Error("command group still present after SIGKILL");
+      }
+      if (escalation === undefined && now >= naturalExit) {
+        console.error("release gate command left workers running");
+        status ||= 1;
+        stopGroup("SIGTERM");
+        if (groupId !== undefined && escalation === undefined) throw new Error("command group could not be stopped");
+      }
+      await delay(50);
+    }
+  };
+  /** Latch the first cancellation while forwarding later signals in the runner's escalation. */
+  const cancel = (signal: NodeJS.Signals): void => {
+    interrupted ??= signal;
+    diagnostics.abort();
+    stopGroup(signal);
   };
   process.on("SIGINT", cancel);
   process.on("SIGTERM", cancel);
   try {
-    const capacity = report("preflight", volumes, owned);
+    const capacity = await report("preflight", volumes, owned, diagnostics.signal);
     for (const label of volumes.keys()) {
       const space = capacity.get(label);
       if (!space) throw new Error(`${label} free space could not be measured`);
@@ -139,21 +205,21 @@ async function main(args: string[]): Promise<number> {
       TMPDIR: scratch, TMP: scratch, TEMP: scratch,
       PM_VCS_CRASH_TMPDIR: memory ?? scratch,
     };
-    report("before-gate", volumes, owned);
-    await afterPendingSignals(0);
+    await report("before-gate", volumes, owned, diagnostics.signal);
+    await delay(0);
     if (interrupted) return 128 + osConstants.signals[interrupted];
     const child = spawn(command, commandArgs, { env, stdio: "inherit", detached: true });
-    active = child;
-    status = await new Promise<number>((resolve, reject) => {
-      child.once("error", error => {
-        active = undefined;
-        reject(error);
+    groupId = child.pid;
+    try {
+      status = await new Promise<number>((resolve, reject) => {
+        child.once("error", reject);
+        child.once("close", (code, signal) => {
+          resolve(signal ? 128 + osConstants.signals[signal] : (code ?? 1));
+        });
       });
-      child.once("close", (code, signal) => {
-        active = undefined;
-        resolve(signal ? 128 + osConstants.signals[signal] : (code ?? 1));
-      });
-    });
+    } finally {
+      await drainGroup();
+    }
     if (interrupted) status = 128 + osConstants.signals[interrupted];
     const measured = new Map(owned);
     const coverage = coverageDirectory(mode);
@@ -161,7 +227,7 @@ async function main(args: string[]): Promise<number> {
       const rawCoverage = join(coverage, "tmp");
       if (lstatSync(rawCoverage, { throwIfNoEntry: false })?.isDirectory()) measured.set("raw V8 coverage", rawCoverage);
     }
-    report("before-cleanup", volumes, measured);
+    await report("before-cleanup", volumes, measured, diagnostics.signal);
     try {
       const receipts = readdirSync(scratch).filter(name => name.startsWith("pm-vcs-namespace-")).length;
       console.log(`  test scratch namespace roots: ${receipts}`);
@@ -171,16 +237,22 @@ async function main(args: string[]): Promise<number> {
     console.error(`release gate storage: ${(error as Error).message}`);
     status ||= 1;
   } finally {
-    for (const [label, path] of owned) {
-      try { await rm(path, { recursive: true, force: true, maxRetries: 3 }); }
-      catch (error) {
-        console.error(`release gate cleanup failed for ${label}: ${(error as NodeJS.ErrnoException).code}`);
-        status ||= 1;
+    clearTimeout(escalation);
+    if (groupId === undefined) {
+      for (const [label, path] of owned) {
+        try { await rm(path, { recursive: true, force: true, maxRetries: 3 }); }
+        catch (error) {
+          console.error(`release gate cleanup failed for ${label}: ${(error as NodeJS.ErrnoException).code}`);
+          status ||= 1;
+        }
       }
+    } else {
+      console.error("release gate retained owned paths because the command group is still present");
+      status ||= 1;
     }
-    report("after-cleanup", volumes, new Map());
+    await report(groupId === undefined ? "after-cleanup" : "cleanup-deferred", volumes, new Map(), diagnostics.signal);
     // A signal sent during a synchronous probe or removal is delivered on the event loop.
-    await afterPendingSignals(0);
+    await delay(0);
     process.off("SIGINT", cancel);
     process.off("SIGTERM", cancel);
   }

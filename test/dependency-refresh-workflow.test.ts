@@ -1,13 +1,14 @@
 import "./helpers/isolate-session.ts";
 import { testEnvironment } from "./helpers/test-environment.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import test from "node:test";
 import { parseDocument } from "yaml";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { discardChildCoverage } from "./helpers/sandbox.ts";
 
 type GateStep = { run: string; env?: Record<string, string> };
@@ -115,6 +116,7 @@ function gateFixture(root: string) {
 case "$1" in
   .github/scripts/run-storage-gate.ts)
     shift
+    printf '%s\\n' "$$" > "$GATE_WITNESS.launcher"
     exec "$GATE_NODE" --import "$GATE_METRICS" "$GATE_LAUNCHER" "$@";;
   scripts/coverage-gate.ts|test/helpers/ci-shards.ts)
     exec "$GATE_NODE" --input-type=module -e "$GATE_PROBE";;
@@ -124,7 +126,7 @@ exit 93
   writeFileSync(join(bin, "npm"), `#!/bin/bash
 if [[ "$TMPDIR" != "$RUNNER_TEMP"/pm-vcs-gate-* || ! -d dist || ! -d coverage ]]; then exit 92; fi
 printf '%s %s %s\\n' "\${0##*/}" "$*" "\${NPM_CONFIG_USERCONFIG:-}" >> "$GATE_CALLS"
-if [[ "$2" == typecheck || "$2" == release:check ]]; then
+if [[ "$2" == typecheck || "$2" == release:check || "$1" == test ]]; then
   exec "$GATE_NODE" --input-type=module -e "$GATE_PROBE"
 fi
 `, { mode: 0o755 });
@@ -251,7 +253,7 @@ test("dependency refresh provisions the CI-pinned Bun runtime before release che
   assert.ok(setup >= 0, "refresh must use the same pinned Bun action as CI");
   assert.equal(refreshSteps[setup].with?.["bun-version"], setupStep.with["bun-version"]);
   assert.ok(refreshSteps.findIndex(step=>step.name === "Run release checks") > setup, "Bun must be provisioned before the release gate");
-  assert.match(refresh.slice(gate), /run: node \.github\/scripts\/run-storage-gate\.ts npm run release:check/u);
+  assert.match(refresh.slice(gate), /run: exec node \.github\/scripts\/run-storage-gate\.ts npm run release:check/u);
 });
 
 test("Bun CI gate executes tracker lens tests in the Bun runtime", {
@@ -260,8 +262,6 @@ test("Bun CI gate executes tracker lens tests in the Bun runtime", {
   const workflow = parseDocument(readFileSync(new URL("../.github/workflows/ci-deep.yml", import.meta.url), "utf8")).toJS();
   const native = workflow.jobs.deep.steps.find((step: { name: string }) => step.name === "Native Bun contract tests").run as string;
   const deep = gateStep("ci-deep.yml", "deep", "Full release gate");
-  const script = [deep.run, "test ! -e dist", native, "test ! -e dist"].join("\n")
-    .replaceAll(".github/scripts/run-storage-gate.ts", '--import "$GATE_METRICS" "$GATE_LAUNCHER"');
   const root = mkdtempSync(join(tmpdir(), "pm-vcs-bun-workflow-"));
   try {
     const metrics = join(root, "statfs.mjs");
@@ -294,12 +294,16 @@ test("runtime witness", () => {
 });
 `);
     writeFileSync(join(root, "test/change-bundles.test.ts"), "");
-    const result = spawnSync("bash", ["--noprofile", "--norc", "-e", "-c", script], {
-      env: testEnvironment({ ...deep.env, ...discardChildCoverage(), PACKAGE_MANAGER: "bun",
-        GATE_LAUNCHER: launcher, GATE_METRICS: metrics, RUNNER_TEMP: root, PM_SENTRY_DISABLED: "1" }),
-      cwd: root, encoding: "utf8", timeout: 120_000,
-    });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
+    for (const step of [deep.run, native]) {
+      const script = step.replaceAll(".github/scripts/run-storage-gate.ts", '--import "$GATE_METRICS" "$GATE_LAUNCHER"');
+      const result = spawnSync("bash", ["--noprofile", "--norc", "-e", "-c", script], {
+        env: testEnvironment({ ...deep.env, ...discardChildCoverage(), PACKAGE_MANAGER: "bun",
+          GATE_LAUNCHER: launcher, GATE_METRICS: metrics, RUNNER_TEMP: root, PM_SENTRY_DISABLED: "1" }),
+        cwd: root, encoding: "utf8", timeout: 120_000,
+      });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(existsSync(join(root, "dist")), false, "each step retires its build");
+    }
     assert.equal(readFileSync(join(root, "gate-ran"), "utf8"), "yes");
     assert.ok(readFileSync(join(root, "bun-ran"), "utf8"), "workflow must execute tests under Bun");
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -388,6 +392,7 @@ test("release gate honors both cancellation signals through command, measurement
 if [[ "$GATE_CANCEL_PHASE" == measure && -f "$GATE_WITNESS" && ! -f "$GATE_WITNESS.signal" ]]; then
   printf measure > "$GATE_WITNESS.signal"
   kill -s "$GATE_SIGNAL" "$PPID"
+  exec "$GATE_NODE" -e 'setTimeout(() => require("node:fs").writeFileSync(process.env.GATE_WITNESS + ".metrics-finished", "late"), 15_000)'
 fi
 exit 0
 `, { mode: 0o755 });
@@ -395,12 +400,151 @@ exit 0
     for (const phase of ["child", "measure", "remove"]) {
       const result = executeGate(step, fixture, { GATE_CANCEL_PHASE: phase, GATE_SIGNAL: signal, GATE_FAILURE: "7" });
       assert.equal(readFileSync(fixture.witness + ".signal", "utf8"), phase);
+      assert.equal(existsSync(fixture.witness + ".metrics-finished"), false, "cancellation must interrupt slow diagnostics");
       assert.deepEqual(readdirSync(fixture.workspace), ["foreign"], `${signal} during ${phase}`);
       assert.deepEqual(readdirSync(fixture.runner), ["foreign"], `${signal} during ${phase}`);
       assert.match(result.stdout, /gate storage after-cleanup/u);
       assert.equal(result.status, status, `${signal} during ${phase}\n${result.stdout}${result.stderr}`);
     }
   }
+});
+
+const groupProgram = `import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+const GATE_WITNESS = process.env.GATE_WITNESS;
+const GATE_MODE = process.env.GATE_MODE;
+const GATE_PARENT = process.env.GATE_PARENT;
+const TMPDIR = process.env.TMPDIR;
+if (process.argv[2] === "worker") {
+  const writeLast = () => {
+    mkdirSync(TMPDIR, { recursive: true });
+    writeFileSync(join(TMPDIR, "last-worker-write"), "owned");
+    writeFileSync(GATE_WITNESS + ".finished", "wrote");
+    process.exit(0);
+  };
+  process.on("SIGINT", () => {});
+  process.on("SIGTERM", () => {
+    if (GATE_MODE !== "stubborn") setTimeout(writeLast, 400);
+  });
+  if (GATE_MODE === "normal") setInterval(() => {
+    try { process.kill(Number(GATE_PARENT), 0); }
+    catch (error) {
+      if (error.code !== "ESRCH") throw error;
+      writeLast();
+    }
+  }, 50);
+  writeFileSync(GATE_WITNESS + ".ready", "ready");
+  setInterval(() => {}, 1000);
+} else {
+  process.on("SIGINT", () => {
+    writeFileSync(GATE_WITNESS + ".interrupted", "received");
+    process.exit(0);
+  });
+  process.on("SIGTERM", () => process.exit(143));
+  const worker = spawn(process.execPath, [fileURLToPath(import.meta.url), "worker"], {
+    env: { GATE_WITNESS, GATE_MODE, GATE_PARENT: String(process.pid), TMPDIR }, stdio: "ignore",
+  });
+  const identity = readFileSync("/proc/self/stat", "utf8");
+  const group = Number(identity.slice(identity.lastIndexOf(") ") + 2).split(" ")[2]);
+  writeFileSync(GATE_WITNESS, JSON.stringify({ group, worker: worker.pid, scratch: TMPDIR }));
+  if (GATE_MODE === "normal") {
+    const timer = setInterval(() => {
+      try { readFileSync(GATE_WITNESS + ".ready"); }
+      catch (error) { if (error.code === "ENOENT") return; throw error; }
+      clearInterval(timer);
+      process.exit(0);
+    }, 20);
+  } else setInterval(() => {}, 1000);
+}`;
+
+/** Poll a bounded fixture handshake without assuming a worker starts immediately. */
+async function waitForGateWitness(predicate: () => boolean, message: string, limit = 12_000): Promise<void> {
+  const deadline = performance.now() + limit;
+  while (!predicate()) {
+    assert.ok(performance.now() < deadline, message);
+    await delay(20);
+  }
+}
+
+/** Ask Linux whether a fixture process or process group still has members. */
+function gateProcessPresent(id: number): boolean {
+  try { return process.kill(id, 0); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    throw error;
+  }
+}
+
+/** Exercise a real Actions-style Bash script with a group whose worker outlives its leader. */
+async function runGroupWitness(step: GateStep, mode: "cascade" | "term" | "normal" | "interrupt" | "stubborn"): Promise<void> {
+  const root = mkdtempSync(join(tmpdir(), "pm-vcs-gate-group-"));
+  const fixture = gateFixture(root);
+  const script = join(root, "workflow.sh");
+  const program = join(root, "group.mjs");
+  writeFileSync(script, "export NODE_OPTIONS=--network-family-autoselection-attempt-timeout=5000\n" + step.run);
+  writeFileSync(program, groupProgram);
+  const runner = spawn("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", script], {
+    cwd: fixture.workspace, stdio: "ignore",
+    env: testEnvironment({ ...step.env, ...discardChildCoverage(),
+      PATH: `${fixture.bin}${delimiter}${process.env.PATH ?? ""}`, RUNNER_TEMP: fixture.runner, PACKAGE_MANAGER: "npm",
+      TMPDIR: fixture.outside, GATE_NODE: process.execPath, GATE_METRICS: fixture.metrics,
+      GATE_LAUNCHER: launcher, GATE_MODE: mode, GATE_WITNESS: fixture.witness,
+      GATE_CALLS: fixture.calls, GATE_PROBE: `await import(${JSON.stringify(program)})`, PM_SENTRY_DISABLED: "1",
+    }),
+  });
+  let spawnError: Error | undefined;
+  runner.once("error", error => { spawnError = error; });
+  const exited = () => spawnError !== undefined || runner.exitCode !== null || runner.signalCode !== null;
+  let owned: { group: number; worker: number; scratch: string } | undefined;
+  let launcherPid: number | undefined;
+  try {
+    await waitForGateWitness(() => exited() || (
+      existsSync(fixture.witness) && existsSync(fixture.witness + ".ready")
+    ), "command group never became ready");
+    assert.ifError(spawnError);
+    assert.ok(existsSync(fixture.witness), "step failed before it started the command group");
+    owned = JSON.parse(readFileSync(fixture.witness, "utf8")) as NonNullable<typeof owned>;
+    assert.ok(Number.isSafeInteger(owned.group) && owned.group > 1);
+    launcherPid = Number(readFileSync(fixture.witness + ".launcher", "utf8"));
+    assert.equal(launcherPid, runner.pid, "runner signals must reach the launcher directly");
+    if (mode === "cascade" || mode === "interrupt" || mode === "stubborn") {
+      assert.equal(runner.kill("SIGINT"), true);
+      await waitForGateWitness(() => !gateProcessPresent(owned!.group), "command leader did not exit on SIGINT");
+      if (mode === "cascade") assert.equal(runner.kill("SIGTERM"), true, "launcher exited before forwarding SIGTERM");
+    } else if (mode === "term") assert.equal(runner.kill("SIGTERM"), true);
+    await waitForGateWitness(exited, "launcher did not finish within the cancellation bound");
+    assert.equal(runner.exitCode, mode === "normal" ? 0 : mode === "term" ? 143 : 130);
+    if (mode !== "stubborn") assert.ok(existsSync(fixture.witness + ".finished"), "launcher exited before the worker's final write");
+    assert.equal(gateProcessPresent(-owned.group), false, "launcher left group members behind");
+    assert.equal(gateProcessPresent(owned.worker), false, "worker remained after launcher exit");
+    assert.equal(existsSync(owned.scratch), false, "worker scratch survived cleanup");
+    assert.deepEqual(readdirSync(fixture.workspace), ["foreign"]);
+    assert.deepEqual(readdirSync(fixture.runner), ["foreign"]);
+  } finally {
+    if (owned && gateProcessPresent(-owned.group)) process.kill(-owned.group, "SIGKILL");
+    if (launcherPid && launcherPid !== runner.pid && gateProcessPresent(launcherPid)) process.kill(launcherPid, "SIGTERM");
+    if (!exited()) runner.kill("SIGKILL");
+    await waitForGateWitness(exited, "fixture runner did not exit");
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("every storage step receives runner cancellation and forwards escalation after its leader exits", { skip: process.platform !== "linux" }, async () => {
+  for (const file of ["ci.yml", "ci-deep.yml", "dependency-refresh.yml"]) {
+    const workflow = parseDocument(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"), { uniqueKeys: true });
+    assert.deepEqual(workflow.errors, []);
+    const jobs = Object.values(workflow.toJS().jobs) as { steps?: GateStep[] }[];
+    const steps = jobs.flatMap(job => job.steps ?? []).filter(step => step.run?.includes(".github/scripts/run-storage-gate.ts"));
+    assert.ok(steps.length > 0);
+    for (const step of steps) await runGroupWitness(step, "cascade");
+  }
+});
+
+test("storage cleanup waits for lingering workers after clean exit, SIGTERM and forced cancellation", { skip: process.platform !== "linux" }, async () => {
+  const step = gateStep("ci-deep.yml", "deep", "Full release gate");
+  for (const mode of ["normal", "term", "interrupt", "stubborn"] as const) await runGroupWitness(step, mode);
 });
 
 test("release gate refuses an output directory or symlink it did not create", { skip: process.platform !== "linux" }, t => {

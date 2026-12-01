@@ -83,7 +83,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}/8
         run: |
-          node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
+          exec node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
             npm run build
             npm run build:test
             node test/helpers/ci-shards.ts "$SHARD"
@@ -135,7 +135,7 @@ jobs:
           NPM_CONFIG_USERCONFIG: /dev/null
           SHARD: ${{ matrix.shard }}/8
         run: |
-          node .github/scripts/run-storage-gate.ts --shard bash --noprofile --norc -e -o pipefail -c '
+          exec node .github/scripts/run-storage-gate.ts --shard bash --noprofile --norc -e -o pipefail -c '
             npm run build
             npm run build:test
             node scripts/coverage-gate.ts --shard "$SHARD" --output coverage/shard
@@ -211,7 +211,7 @@ jobs:
         env:
           NPM_CONFIG_USERCONFIG: /dev/null
         run: |
-          node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
+          exec node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
             npm run typecheck && npm run build && npm run lint && npm run duplicates && npm run docstring && npm run accept:native-toon && npm run accept:stat-cache && npm run accept:self-host && npm run audit:prod && npm run audit:identities && npm run pack:dry-run && npm run pack:check && npm run changelog:check && npm run verify:release-changelog-date && npm run verify:release-publish-attestation
           '
       - name: Bun and bunx install smoke

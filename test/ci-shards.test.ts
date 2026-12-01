@@ -16,7 +16,7 @@ const jobs=document.toJS().jobs;
 
 /** Require the build and its consumer to be inside a single storage-gate shell. */
 function assertShardBuildScope(run: string, consumer: string): void {
-  const shell = /^node \.github\/scripts\/run-storage-gate\.ts (?:--shard )?bash --noprofile --norc -e -o pipefail -c '\n([^']+)\n'\n?$/u.exec(run);
+  const shell = /^exec node \.github\/scripts\/run-storage-gate\.ts (?:--shard )?bash --noprofile --norc -e -o pipefail -c '\n([^']+)\n'\n?$/u.exec(run);
   assert.ok(shell, "the only shell command must be the storage gate");
   assert.deepEqual(shell[1].split("\n").map(line => line.trim()), ["npm run build", "npm run build:test", consumer]);
 }

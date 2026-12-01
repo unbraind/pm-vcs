@@ -100,7 +100,7 @@ jobs:
         env:
           NPM_CONFIG_USERCONFIG: /dev/null
           PACKAGE_MANAGER: ${{ matrix.package-manager }}
-        run: node .github/scripts/run-storage-gate.ts --lcov "$PACKAGE_MANAGER" run release:check
+        run: exec node .github/scripts/run-storage-gate.ts --lcov "$PACKAGE_MANAGER" run release:check
 
       - name: Keep the coverage report when the gate fails
         if: failure() && steps.gate.outputs.reports != ''
@@ -116,7 +116,7 @@ jobs:
         env:
           NPM_CONFIG_USERCONFIG: /dev/null
         run: |
-          node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
+          exec node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
             npm run build
             bun test --timeout 360000 ./test/tracker-lenses.test.ts ./test/change-bundles.test.ts
           '

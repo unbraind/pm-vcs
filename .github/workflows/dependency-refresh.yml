@@ -59,7 +59,7 @@ jobs:
         if: steps.refresh.outputs.changed == 'true'
         env:
           NPM_CONFIG_USERCONFIG: /dev/null
-        run: node .github/scripts/run-storage-gate.ts npm run release:check
+        run: exec node .github/scripts/run-storage-gate.ts npm run release:check
 
       - name: Create dependency refresh PR
         if: steps.refresh.outputs.changed == 'true'
