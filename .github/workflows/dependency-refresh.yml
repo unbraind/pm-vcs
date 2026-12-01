@@ -46,7 +46,6 @@ jobs:
         run: |
           set -euo pipefail
           npm update --save
-          npm run build
           git add -- package.json package-lock.json
           npm run self-host:write -- --staged
           if git diff --quiet HEAD -- package.json package-lock.json selfhost.bundle; then
@@ -58,7 +57,9 @@ jobs:
 
       - name: Run release checks
         if: steps.refresh.outputs.changed == 'true'
-        run: npm run release:check
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: node .github/scripts/run-storage-gate.ts npm run release:check
 
       - name: Create dependency refresh PR
         if: steps.refresh.outputs.changed == 'true'

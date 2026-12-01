@@ -42,9 +42,14 @@ test("the coverage merge download selects only successful shard artifacts", () =
 test("quick and coverage matrices retain all files and unchanged deep gates",()=>{
   assert.deepEqual(jobs["quick-shard"].strategy.matrix,{"node-version":[22],shard:Array.from({length:8},(_,i)=>i+1)});
   assert.deepEqual(jobs["coverage-shard"].strategy.matrix,{"node-version":[26],shard:Array.from({length:8},(_,i)=>i+1)});
-  assert.match(jobs["quick-shard"].steps.at(-1).run,/test\/helpers\/ci-shards\.ts .*\/8/);
-  assert.match(jobs["coverage-shard"].steps.find((s:{name:string})=>s.name==="Collect coverage shard").run,/scripts\/coverage-gate.ts --shard/);
-  assert.match(jobs["coverage-shard"].steps.find((s:{name:string})=>s.name==="Collect coverage shard").run,/matrix.shard.*\/8/);
+  const quick = jobs["quick-shard"].steps.at(-1);
+  const coverage = jobs["coverage-shard"].steps.find((s: { name: string }) => s.name === "Collect coverage shard");
+  assert.match(quick.run, /test\/helpers\/ci-shards\.ts "\$SHARD"/u);
+  assert.match(coverage.run, /scripts\/coverage-gate\.ts --shard "\$SHARD"/u);
+  for (const step of [quick, coverage]) {
+    assert.equal(step.env.SHARD, "${{ matrix.shard }}/8");
+    assert.match(step.run, /run-storage-gate\.ts[\s\S]*npm run build\s+npm run build:test/u);
+  }
   assert.match(jobs["coverage-merge"].steps.find((s:{name:string})=>s.name==="Merge exact hits and enforce thresholds").run,/--merge 8 /);
   assert.deepEqual(jobs["coverage-merge"].needs,["changes","coverage-shard"]);
   assert.deepEqual(jobs.test.needs,["changes","quick-shard","release-gate","coverage-merge"]);

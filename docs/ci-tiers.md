@@ -53,18 +53,40 @@ run `npm run self-host:write -- --staged`, stage `selfhost.bundle` and commit
 it with those changes.
 Verification never regenerates it.
 
-Deep runs on main pushes, daily at 02:53 UTC and manual dispatch. Release cron
-remains 03:23 UTC; weekly CodeQL remains Monday 06:17 UTC. Distinct checks are
-`deep (22, npm)`, `deep (22, bun)`, `deep (26, npm)` and `deep (26, bun)`.
-Every gate has its own job and scratch namespace, with the original 20 GiB
-preflight, byte/inode reporting and owned-directory cleanup. One gate per job
-removes the sequential npm/Bun accumulation implicated in [#154](https://github.com/unbraind/pm-vcs/issues/154);
-this is a structural fix, not a measurement proving every storage failure gone.
+Deep runs on main pushes, daily at 02:53 UTC and manual dispatch. Changes to
+the storage launcher or deep workflow also run the deep matrix on the exact
+PR head on GitHub-hosted Ubuntu. Distinct checks are `deep (22, npm)`,
+`deep (22, bun)`, `deep (26, npm)` and `deep (26, bun)`.
+
+Quick Linux shards, the quick release gate, deep npm and Bun, the native Bun
+contract tests and dependency refresh use the same storage launcher. It
+requires 20 GiB and 1,200,000 free inodes on both the checkout and runner scratch
+filesystems before running a gate. It owns new `dist` and `coverage`
+directories and a fresh test scratch root. It refuses pre-existing output
+paths and removes its own outputs when the command exits. Each full deep gate
+still has a separate job.
+
+The launcher logs free bytes and inodes before the gate, before cleanup and
+after cleanup. The report also measures build files, coverage, raw V8 data
+and test scratch, and counts native namespace roots in owned scratch. Only
+merge hits from successful quick coverage shards, compact diagnostics from
+failed shards, and lcov from failed deep gates are kept for upload. Raw V8
+records and native fixture receipts leave the runner with their gate.
+
+The [historical Node 22 failure](https://github.com/unbraind/pm-vcs/actions/runs/40407198356/job/121867905402)
+first surfaced while linking a native fixture receipt after the npm gate.
+Later, a measured isolated attempt used 4,083,204 KiB of owned scratch and
+consumed 974,900 filesystem inodes across the gate. The original failing
+runner's limiting resource remains unknown. A bounded replay against the
+previous launcher retired scratch but left 2,060 KiB and five inodes of
+synthetic build and coverage files across invocations. The workflow regression
+exercises consecutive gates with real native fixture receipts and probes
+both preflight limits independently. [#154](https://github.com/unbraind/pm-vcs/issues/154)
 
 Deep uses `PM_TEST_DEPTH=full`, `PM_TEST_TIME_SCALE=3`, a 120-minute job timeout,
-and cancellation per ref. It queues on `[self-hosted, pm-local]` unless the
-controller sets `PM_LOCAL_DEEP=off`, which selects GitHub-hosted Ubuntu. No
-repository variables are changed by this rollout. Setup Node restores npm's
+and cancellation per ref. Main, scheduled and manual runs queue on
+`[self-hosted, pm-local]` unless the controller sets `PM_LOCAL_DEEP=off`, which
+selects GitHub-hosted Ubuntu. Setup Node restores npm's
 GitHub cache only on hosted runners; local runners retain their persistent npm
 cache. Setup Bun runs only on hosted runners; local images supply Bun on PATH,
 and every deep job logs `bun --version`.

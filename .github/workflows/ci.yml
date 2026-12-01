@@ -79,12 +79,15 @@ jobs:
         run: npm ci
       - name: Expose local test commands
         run: echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Build shard
-        run: |-
-          npm run build
-          npm run build:test
       - name: Run quick shard
-        run: node test/helpers/ci-shards.ts ${{ matrix.shard }}/8
+        env:
+          SHARD: ${{ matrix.shard }}/8
+        run: |
+          node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
+            npm run build
+            npm run build:test
+            node test/helpers/ci-shards.ts "$SHARD"
+          '
   coverage-shard:
     needs:
       - changes
@@ -126,54 +129,30 @@ jobs:
         run: npm ci
       - name: Expose local test commands
         run: echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Build coverage shard
-        run: |-
-          npm run build
-          npm run build:test
       - name: Collect coverage shard
+        id: coverage
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+          SHARD: ${{ matrix.shard }}/8
         run: |
-          set -euo pipefail
-          df -BG /
-          available_kb="$(df -Pk / | awk 'NR == 2 { print $4 }')"
-          if (( available_kb < 20971520 )); then
-            printf 'Release gate stopped: fewer than 20 GiB free on root (%s KiB available).\n' "${available_kb}" >&2
-            exit 1
-          fi
-          gate_tmp="$(mktemp -d "${RUNNER_TEMP}/pm-vcs-npm.XXXXXXXX")"
-          gate_memory=""
-          # Every crash cut still uses native syscalls. Bound memory-backed
-          # storage to this matrix; other acceptance fixtures stay on disk.
-          if [ -d /dev/shm ] && [ -w /dev/shm ]; then
-            if memory_kb="$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 { print $4 }')" && [[ "${memory_kb}" =~ ^[0-9]+$ ]] && (( memory_kb >= 2097152 )); then
-              gate_memory="$(mktemp -d /dev/shm/pm-vcs-crashes.XXXXXXXX)"
-              export PM_VCS_CRASH_TMPDIR="${gate_memory}"
-            fi
-          fi
-          storage_report() {
-            printf 'gate storage %s\n' "$1"
-            df -Pk "${gate_tmp}"
-            df -Pi "${gate_tmp}"
-            du -sk -- "${gate_tmp}"
-            if [ -n "${gate_memory}" ]; then du -sk -- "${gate_memory}"; fi
-            if [ -d coverage ]; then du -sk -- coverage; fi
-          }
-          trap 'gate_status=$?; storage_report before-cleanup || true; rm -rf -- "${gate_tmp}"; if [ -n "${gate_memory}" ]; then rm -rf -- "${gate_memory}"; fi; df -Pk "${RUNNER_TEMP}" || true; df -Pi "${RUNNER_TEMP}" || true; exit "${gate_status}"' EXIT
-          export TMPDIR="${gate_tmp}"
-          storage_report before-gate || true
-          NPM_CONFIG_USERCONFIG=/dev/null node scripts/coverage-gate.ts --shard ${{ matrix.shard }}/8 --output coverage/shard-${{ matrix.shard }}
+          node .github/scripts/run-storage-gate.ts --shard bash --noprofile --norc -e -o pipefail -c '
+            npm run build
+            npm run build:test
+            node scripts/coverage-gate.ts --shard "$SHARD" --output coverage/shard
+          '
       - name: Upload raw hits
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: coverage-shard-${{ matrix.shard }}
-          path: coverage/shard-${{ matrix.shard }}/hits.json
+          path: ${{ steps.coverage.outputs.reports }}/hits.json
           if-no-files-found: error
           retention-days: 7
       - name: Upload failed shard coverage output
-        if: failure()
+        if: failure() && steps.coverage.outputs.reports != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: coverage-failure-shard-${{ matrix.shard }}
-          path: coverage/shard-${{ matrix.shard }}/
+          path: ${{ steps.coverage.outputs.reports }}
           if-no-files-found: warn
           retention-days: 7
   release-gate:
@@ -232,35 +211,9 @@ jobs:
         env:
           NPM_CONFIG_USERCONFIG: /dev/null
         run: |
-          set -euo pipefail
-          df -BG /
-          available_kb="$(df -Pk / | awk 'NR == 2 { print $4 }')"
-          if (( available_kb < 20971520 )); then
-            printf 'Release gate stopped: fewer than 20 GiB free on root (%s KiB available).\n' "${available_kb}" >&2
-            exit 1
-          fi
-          gate_tmp="$(mktemp -d "${RUNNER_TEMP}/pm-vcs-npm.XXXXXXXX")"
-          gate_memory=""
-          # Every crash cut still uses native syscalls. Bound memory-backed
-          # storage to this matrix; other acceptance fixtures stay on disk.
-          if [ -d /dev/shm ] && [ -w /dev/shm ]; then
-            if memory_kb="$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 { print $4 }')" && [[ "${memory_kb}" =~ ^[0-9]+$ ]] && (( memory_kb >= 2097152 )); then
-              gate_memory="$(mktemp -d /dev/shm/pm-vcs-crashes.XXXXXXXX)"
-              export PM_VCS_CRASH_TMPDIR="${gate_memory}"
-            fi
-          fi
-          storage_report() {
-            printf 'gate storage %s\n' "$1"
-            df -Pk "${gate_tmp}"
-            df -Pi "${gate_tmp}"
-            du -sk -- "${gate_tmp}"
-            if [ -n "${gate_memory}" ]; then du -sk -- "${gate_memory}"; fi
-            if [ -d coverage ]; then du -sk -- coverage; fi
-          }
-          trap 'gate_status=$?; storage_report before-cleanup || true; rm -rf -- "${gate_tmp}"; if [ -n "${gate_memory}" ]; then rm -rf -- "${gate_memory}"; fi; df -Pk "${RUNNER_TEMP}" || true; df -Pi "${RUNNER_TEMP}" || true; exit "${gate_status}"' EXIT
-          export TMPDIR="${gate_tmp}"
-          storage_report before-gate || true
-          npm run typecheck && npm run build && npm run lint && npm run duplicates && npm run docstring && npm run accept:native-toon && npm run accept:stat-cache && npm run accept:self-host && npm run audit:prod && npm run audit:identities && npm run pack:dry-run && npm run pack:check && npm run changelog:check && npm run verify:release-changelog-date && npm run verify:release-publish-attestation
+          node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
+            npm run typecheck && npm run build && npm run lint && npm run duplicates && npm run docstring && npm run accept:native-toon && npm run accept:stat-cache && npm run accept:self-host && npm run audit:prod && npm run audit:identities && npm run pack:dry-run && npm run pack:check && npm run changelog:check && npm run verify:release-changelog-date && npm run verify:release-publish-attestation
+          '
       - name: Bun and bunx install smoke
         run: |
           bun install --no-save
