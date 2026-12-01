@@ -6,9 +6,9 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#239","github_author:unbraind"
 created_at: "2026-11-26T10:16:11Z"
-updated_at: "2026-12-01T19:28:35.546Z"
+updated_at: "2026-12-01T20:20:39.309Z"
 author: pm-github
-comments[144]{created_at,author,text}:
+comments[145]{created_at,author,text}:
   "2026-11-26T10:19:50.183Z",codex-agent,PR #236 links the #228 tracker item. Its merge commit 1504164 is the base of this work. Checking each reader contract on this base before changing the implementation.
   "2026-11-26T10:21:49.569Z",codex-agent,"Baseline 1504164 failed all seven new contract tests (0/7). First isolated reverts: restoring listTreeEntries accepted an unrepresentable name and failed its rejection assertion. Restoring parseBatchResponse accepted a signed size and failed its framing assertion. Restoring the fixes passed both regressions (2/2). Valid Unicode, the literal replacement character, and zero-byte objects remain supported."
   "2026-11-26T10:29:01.212Z",codex-agent,"The separate #228 tracker-link repair, PR #238, is now on origin/main at ebf9157. Fast-forwarded to it before bundle regeneration. PR #236 was the reader implementation used for the initial reproductions."
@@ -153,6 +153,7 @@ comments[144]{created_at,author,text}:
   "2026-12-01T18:51:21.912Z",pi-glm,"PRRT_kwDOToJT7M69roR6 fixed: the conversion probe's staged child runs from the scratch worktree but inherited the caller's GIT_COMMON_DIR; a relative value like .git resolves against that scratch directory, so Git rejected the repository and even an unconverted file could not be bundled. The staged child now pins GIT_COMMON_DIR to the absolute common directory resolved from the checkout root, mirroring the split-index path. The regression exports a relative GIT_COMMON_DIR and reads an untracked-attributes source through the working writer; it fails without the pin and passes with it."
   "2026-12-01T19:03:42.400Z",pi-glm,"The first push of this round failed one coverage shard at the test typecheck: the new EPIPE decision table assigned plain event emitters to the mocked child's stdio slots. The mock now uses real Readable and Writable instances; the test typecheck, lint and both named test files pass again (198/198)."
   "2026-12-01T19:28:31.854Z",pi-glm,"The merged coverage gate reported the batch refusal mapping's timeout fallback and its launch branch as uncovered. The streamed-outcome decision table now also drives a launch failure and the stream deadline with mocked timers, so every refusal mapping branch is exercised. Both named test files pass again (198/198); the coverage shards certify the rest."
+  "2026-12-01T20:20:39.307Z",pi-glm,"The merged coverage gate's second report left one branch of the batch refusal mapping uncovered: the pass-through for a framing error from the batch consumer, which is not a transport failure and must reach the caller unchanged. The streamed-outcome decision table now also feeds a malformed batch answer, so every branch of the refusal mapping is exercised together with the transport outcomes. Typecheck of the test build, lint and both named test files pass (198/198)."
 files[9]:
   - path: git.ts
     scope: project

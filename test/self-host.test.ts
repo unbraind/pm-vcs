@@ -933,14 +933,15 @@ test("readTreeBlobs refuses a directory without a repository", async () => {
 test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", async (t: TestContext) => {
   const entries: readonly TreeEntry[] = [{ mode: "100644", sha: "a".repeat(40), path: "x" }];
   const cases = [
-    { stdin: "EPIPE" as const, launch: null, timeout: false, status: 128, signal: null, message: "self-host: git cat-file --batch failed: Git refused the request" },
-    { stdin: "EPIPE" as const, launch: null, timeout: false, status: 0, signal: null, message: "self-host: could not run git: EPIPE" },
-    { stdin: "EPIPE" as const, launch: null, timeout: false, status: null, signal: "SIGTERM" as const, message: "self-host: could not run git: EPIPE" },
-    { stdin: "ENOBUFS" as const, launch: null, timeout: false, status: 128, signal: null, message: "self-host: could not run git: ENOBUFS" },
-    { stdin: null, launch: "spawn git ENOENT" as const, timeout: false, status: null, signal: null, message: "self-host: could not run git: spawn git ENOENT" },
-    { stdin: null, launch: null, timeout: true, status: null, signal: null, message: "self-host: git cat-file --batch timed out after 120000ms." },
+    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, status: 128, signal: null, message: "self-host: git cat-file --batch failed: Git refused the request" },
+    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, status: 0, signal: null, message: "self-host: could not run git: EPIPE" },
+    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, status: null, signal: "SIGTERM" as const, message: "self-host: could not run git: EPIPE" },
+    { stdin: "ENOBUFS" as const, launch: null, timeout: false, malformed: false, status: 128, signal: null, message: "self-host: could not run git: ENOBUFS" },
+    { stdin: null, launch: "spawn git ENOENT" as const, timeout: false, malformed: false, status: null, signal: null, message: "self-host: could not run git: spawn git ENOENT" },
+    { stdin: null, launch: null, timeout: true, malformed: false, status: null, signal: null, message: "self-host: git cat-file --batch timed out after 120000ms." },
+    { stdin: null, launch: null, timeout: false, malformed: true, status: null, signal: null, message: `self-host: git cat-file returned an invalid header for x (${"a".repeat(40)}).` },
   ];
-  for (const { stdin, launch, timeout, status, signal, message } of cases) {
+  for (const { stdin, launch, timeout, malformed, status, signal, message } of cases) {
     const child = new EventEmitter() as unknown as childProcess.ChildProcess;
     child.stdout = new Readable({ read: () => {} });
     child.stderr = new Readable({ read: () => {} });
@@ -953,6 +954,12 @@ test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", asyn
           return;
         }
         if (timeout) return;
+        // A framing refusal from the batch consumer is not a transport
+        // failure and must pass through unchanged.
+        if (malformed) {
+          child.stdout?.emit("data", Buffer.from(`${"b".repeat(40)} blob 0\n`));
+          return;
+        }
         child.stderr?.emit("data", Buffer.from("Git refused the request\n"));
         if (stdin !== null) child.stdin?.emit("error", Object.assign(new Error(stdin), { code: stdin }));
         child.emit("close", status, signal);
