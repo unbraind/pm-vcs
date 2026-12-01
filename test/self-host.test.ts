@@ -933,12 +933,14 @@ test("readTreeBlobs refuses a directory without a repository", async () => {
 test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", async (t: TestContext) => {
   const entries: readonly TreeEntry[] = [{ mode: "100644", sha: "a".repeat(40), path: "x" }];
   const cases = [
-    { code: "EPIPE", status: 128, signal: null, message: "self-host: git cat-file --batch failed: Git refused the request" },
-    { code: "EPIPE", status: 0, signal: null, message: "self-host: could not run git: EPIPE" },
-    { code: "EPIPE", status: null, signal: "SIGTERM", message: "self-host: could not run git: EPIPE" },
-    { code: "ENOBUFS", status: 128, signal: null, message: "self-host: could not run git: ENOBUFS" },
-  ] as const;
-  for (const { code, status, signal, message } of cases) {
+    { stdin: "EPIPE" as const, launch: null, timeout: false, status: 128, signal: null, message: "self-host: git cat-file --batch failed: Git refused the request" },
+    { stdin: "EPIPE" as const, launch: null, timeout: false, status: 0, signal: null, message: "self-host: could not run git: EPIPE" },
+    { stdin: "EPIPE" as const, launch: null, timeout: false, status: null, signal: "SIGTERM" as const, message: "self-host: could not run git: EPIPE" },
+    { stdin: "ENOBUFS" as const, launch: null, timeout: false, status: 128, signal: null, message: "self-host: could not run git: ENOBUFS" },
+    { stdin: null, launch: "spawn git ENOENT" as const, timeout: false, status: null, signal: null, message: "self-host: could not run git: spawn git ENOENT" },
+    { stdin: null, launch: null, timeout: true, status: null, signal: null, message: "self-host: git cat-file --batch timed out after 120000ms." },
+  ];
+  for (const { stdin, launch, timeout, status, signal, message } of cases) {
     const child = new EventEmitter() as unknown as childProcess.ChildProcess;
     child.stdout = new Readable({ read: () => {} });
     child.stderr = new Readable({ read: () => {} });
@@ -946,15 +948,28 @@ test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", asyn
     child.kill = () => false;
     t.mock.method(childProcess, "spawn", () => {
       process.nextTick(() => {
+        if (launch !== null) {
+          child.emit("error", Object.assign(new Error(launch), { code: "ENOENT" }));
+          return;
+        }
+        if (timeout) return;
         child.stderr?.emit("data", Buffer.from("Git refused the request\n"));
-        child.stdin?.emit("error", Object.assign(new Error(code), { code }));
+        if (stdin !== null) child.stdin?.emit("error", Object.assign(new Error(stdin), { code: stdin }));
         child.emit("close", status, signal);
       });
       return child;
     });
+    if (timeout) t.mock.timers.enable({ apis: ["setTimeout"] });
     syncBuiltinESMExports();
     try {
-      await assert.rejects(() => readTreeBlobs(".", entries), { message });
+      if (timeout) {
+        // Nothing exits; only the mocked stream deadline ends the run.
+        const pending = readTreeBlobs(".", entries);
+        t.mock.timers.tick(120_000);
+        await assert.rejects(async () => pending, { message });
+      } else {
+        await assert.rejects(() => readTreeBlobs(".", entries), { message });
+      }
     } finally {
       t.mock.restoreAll();
       syncBuiltinESMExports();
