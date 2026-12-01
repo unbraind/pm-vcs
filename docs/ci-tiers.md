@@ -64,10 +64,20 @@ requires 20 GiB and 1,200,000 free inodes on both the checkout and runner scratc
 filesystems before running a gate. It owns new `dist` and `coverage`
 directories and a fresh test scratch root. It refuses pre-existing output
 paths and removes its own outputs when the command exits. Each full deep gate
-still has a separate job.
+still has a separate job. The native Bun contract gate builds its own extension
+before the tests pack it with lifecycle scripts disabled.
 
-The launcher logs free bytes and inodes before the gate, before cleanup and
-after cleanup. The report also measures build files, coverage, raw V8 data
+Preflight reports free bytes and inodes on both mounted volumes. GitHub lists
+14 GB for standard public Linux runners. The hosted Node 22 Bun job for
+PR #256 measured about 96 GB free at full gate entry. A runner below the floor
+refuses the gate with both readings in the log.
+[Runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) ·
+[Hosted job](https://github.com/unbraind/pm-vcs/actions/runs/46594944381/job/142461607260)
+
+The launcher logs again before starting the command, before cleanup after
+the command finishes, and after cleanup. A preflight refusal goes directly
+to the after-cleanup report. SIGINT and SIGTERM cancel the running command
+group and allow owned-path cleanup to finish. The report also measures build files, coverage, raw V8 data
 and test scratch, and counts native namespace roots in owned scratch. Only
 merge hits from successful quick coverage shards, compact diagnostics from
 failed shards, and lcov from failed deep gates are kept for upload. Raw V8

@@ -113,7 +113,13 @@ jobs:
 
       - name: Native Bun contract tests
         if: matrix.package-manager == 'bun'
-        run: node .github/scripts/run-storage-gate.ts bun test --timeout 360000 ./test/tracker-lenses.test.ts ./test/change-bundles.test.ts
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: |
+          node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
+            npm run build
+            bun test --timeout 360000 ./test/tracker-lenses.test.ts ./test/change-bundles.test.ts
+          '
 
       - name: Verify Bun can install the package graph
         run: bun install --no-save

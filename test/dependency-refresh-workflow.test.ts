@@ -37,6 +37,7 @@ function gateScripts(): GateStep[] {
 }
 
 const gateSpaceProbe = `import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 const real = fs.statfsSync;
 fs.statfsSync = path => {
@@ -45,6 +46,14 @@ fs.statfsSync = path => {
   const target = path === process.env.GATE_LIMIT_TARGET;
   return { bsize: 1024, bavail: Number(target ? process.env.GATE_FREE_KIB : 20971520),
     ffree: Number(target ? process.env.GATE_FREE_INODES : 1200000) };
+};
+const remove = fsPromises.rm;
+fsPromises.rm = (path, options) => {
+  if (path === "dist" && process.env.GATE_CANCEL_PHASE === "remove") {
+    fs.writeFileSync(process.env.GATE_WITNESS + ".signal", "remove");
+    process.kill(process.pid, process.env.GATE_SIGNAL);
+  }
+  return remove(path, options);
 };
 syncBuiltinESMExports();`;
 
@@ -77,7 +86,17 @@ if (process.env.GATE_COVERAGE_SYMLINK) {
   symlinkSync(process.env.GATE_COVERAGE_SYMLINK, "coverage/shard");
 }
 writeFileSync(process.env.GATE_WITNESS, JSON.stringify({ scratch: tmpdir(), memory }));
-process.exit(Number(process.env.GATE_FAILURE));`;
+if (process.env.GATE_CANCEL_PHASE === "child") {
+  const signal = process.env.GATE_SIGNAL;
+  process.on(signal, () => {
+    writeFileSync(process.env.GATE_WITNESS + ".signal", "child");
+    process.exit(0);
+  });
+  process.kill(process.ppid, signal);
+  setTimeout(() => process.exit(45), 5000);
+} else {
+  process.exit(Number(process.env.GATE_FAILURE));
+}`;
 
 /** Prepare command witnesses plus deterministic statfs limits for Linux workflow tests. */
 function gateFixture(root: string) {
@@ -103,6 +122,7 @@ esac
 exit 93
 `, { mode: 0o755 });
   writeFileSync(join(bin, "npm"), `#!/bin/bash
+if [[ "$TMPDIR" != "$RUNNER_TEMP"/pm-vcs-gate-* || ! -d dist || ! -d coverage ]]; then exit 92; fi
 printf '%s %s %s\\n' "\${0##*/}" "$*" "\${NPM_CONFIG_USERCONFIG:-}" >> "$GATE_CALLS"
 if [[ "$2" == typecheck || "$2" == release:check ]]; then
   exec "$GATE_NODE" --input-type=module -e "$GATE_PROBE"
@@ -115,7 +135,7 @@ fi
 /** Run a workflow step with gate commands replaced only at the process boundary. */
 function executeGate(step: GateStep, fixture: ReturnType<typeof gateFixture>, options: NodeJS.ProcessEnv = {}) {
   const { workspace, runner, outside, bin, output, witness, calls, metrics } = fixture;
-  for (const path of [output, witness, calls]) rmSync(path, { force: true });
+  for (const path of [output, witness, calls, witness + ".signal"]) rmSync(path, { force: true });
   return spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", step.run], {
     cwd: workspace, encoding: "utf8", timeout: 60_000,
     env: testEnvironment({
@@ -240,17 +260,38 @@ test("Bun CI gate executes tracker lens tests in the Bun runtime", {
   const workflow = parseDocument(readFileSync(new URL("../.github/workflows/ci-deep.yml", import.meta.url), "utf8")).toJS();
   const native = workflow.jobs.deep.steps.find((step: { name: string }) => step.name === "Native Bun contract tests").run as string;
   const deep = gateStep("ci-deep.yml", "deep", "Full release gate");
-  const script = (deep.run + "\n" + native).replaceAll(".github/scripts/run-storage-gate.ts", '--import "$GATE_METRICS" "$GATE_LAUNCHER"');
+  const script = [deep.run, "test ! -e dist", native, "test ! -e dist"].join("\n")
+    .replaceAll(".github/scripts/run-storage-gate.ts", '--import "$GATE_METRICS" "$GATE_LAUNCHER"');
   const root = mkdtempSync(join(tmpdir(), "pm-vcs-bun-workflow-"));
   try {
     const metrics = join(root, "statfs.mjs");
     writeFileSync(metrics, gateSpaceProbe);
     mkdirSync(join(root, "test"));
-    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { "release:check": "node -e \"require('node:fs').writeFileSync('gate-ran', 'yes')\"" } }));
+    writeFileSync(join(root, "package.json"), JSON.stringify({
+      name: "packed-gate-fixture", version: "1.0.0", files: ["dist"],
+      scripts: { "release:check": "node build.cjs release", build: "node build.cjs native", prepack: "node build.cjs forbidden" },
+    }));
+    writeFileSync(join(root, "build.cjs"), `
+const fs = require("node:fs");
+const mode = process.argv[2];
+if (mode === "forbidden") process.exit(84);
+if (!fs.statSync("dist").isDirectory()) process.exit(85);
+fs.writeFileSync("dist/index.js", mode);
+if (mode === "release") fs.writeFileSync("gate-ran", "yes");
+`);
     writeFileSync(join(root, "test/tracker-lenses.test.ts"), `import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
-test("runtime witness", () => { assert.ok(process.versions.bun); writeFileSync("bun-ran", process.versions.bun); });
+test("runtime witness", () => {
+  assert.ok(process.versions.bun);
+  const raw = execFileSync("npm", ["pack", "--ignore-scripts", "--dry-run", "--json"], {
+    encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, NPM_CONFIG_USERCONFIG: "/dev/null" },
+  });
+  assert.ok(JSON.parse(raw)[0].files.some(file => file.path === "dist/index.js"), "archive needs the gate-owned build");
+  assert.equal(readFileSync("dist/index.js", "utf8"), "native");
+  writeFileSync("bun-ran", process.versions.bun);
+});
 `);
     writeFileSync(join(root, "test/change-bundles.test.ts"), "");
     const result = spawnSync("bash", ["--noprofile", "--norc", "-e", "-c", script], {
@@ -258,7 +299,7 @@ test("runtime witness", () => { assert.ok(process.versions.bun); writeFileSync("
         GATE_LAUNCHER: launcher, GATE_METRICS: metrics, RUNNER_TEMP: root, PM_SENTRY_DISABLED: "1" }),
       cwd: root, encoding: "utf8", timeout: 120_000,
     });
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(readFileSync(join(root, "gate-ran"), "utf8"), "yes");
     assert.ok(readFileSync(join(root, "bun-ran"), "utf8"), "workflow must execute tests under Bun");
   } finally { rmSync(root, { recursive: true, force: true }); }
@@ -323,13 +364,41 @@ test("release gate free-space guards enforce both resources on the workspace and
       const pass = kib === 20_971_520 && inodes === 1_200_000;
       assert.equal(result.status, pass ? 0 : 1, result.stderr);
       assert.equal(existsSync(fixture.witness), pass);
-      if (!pass) assert.match(result.stderr, /(?:workspace|runner scratch) has \d+ bytes and \d+ inodes free; release gate requires 20 GiB and 1200000 inodes/u);
+      if (!pass) {
+        assert.match(result.stderr, /(?:workspace|runner scratch) has \d+ bytes and \d+ inodes free; release gate requires 20 GiB and 1200000 inodes/u);
+        assert.match(result.stdout, /^gate storage preflight\n  workspace free: \d+ bytes, \d+ inodes\n  runner scratch free: \d+ bytes, \d+ inodes\n/u);
+        assert.deepEqual(result.stdout.match(/^gate storage [^\n]+/gmu), ["gate storage preflight", "gate storage after-cleanup"]);
+      }
       if (existsSync(fixture.output)) {
         const reports = readFileSync(fixture.output, "utf8").trimEnd().slice("reports=".length);
         rmSync(reports, { recursive: true });
       }
       assert.deepEqual(readdirSync(fixture.runner), ["foreign"]);
       assert.deepEqual(readdirSync(fixture.workspace), ["foreign"]);
+    }
+  }
+});
+
+test("release gate honors both cancellation signals through command, measurement and removal", { skip: process.platform !== "linux" }, t => {
+  const step = gateStep("dependency-refresh.yml", "refresh", "Run release checks");
+  const root = mkdtempSync(join(tmpdir(), "pm-vcs-gate-cancel-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const fixture = gateFixture(root);
+  writeFileSync(join(fixture.bin, "du"), `#!/bin/bash
+if [[ "$GATE_CANCEL_PHASE" == measure && -f "$GATE_WITNESS" && ! -f "$GATE_WITNESS.signal" ]]; then
+  printf measure > "$GATE_WITNESS.signal"
+  kill -s "$GATE_SIGNAL" "$PPID"
+fi
+exit 0
+`, { mode: 0o755 });
+  for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
+    for (const phase of ["child", "measure", "remove"]) {
+      const result = executeGate(step, fixture, { GATE_CANCEL_PHASE: phase, GATE_SIGNAL: signal, GATE_FAILURE: "7" });
+      assert.equal(readFileSync(fixture.witness + ".signal", "utf8"), phase);
+      assert.deepEqual(readdirSync(fixture.workspace), ["foreign"], `${signal} during ${phase}`);
+      assert.deepEqual(readdirSync(fixture.runner), ["foreign"], `${signal} during ${phase}`);
+      assert.match(result.stdout, /gate storage after-cleanup/u);
+      assert.equal(result.status, status, `${signal} during ${phase}\n${result.stdout}${result.stderr}`);
     }
   }
 });

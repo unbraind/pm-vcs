@@ -14,6 +14,13 @@ const document=parseDocument(readFileSync(".github/workflows/ci.yml","utf8"),{st
 assert.deepEqual(document.errors,[]);
 const jobs=document.toJS().jobs;
 
+/** Require the build and its consumer to be inside a single storage-gate shell. */
+function assertShardBuildScope(run: string, consumer: string): void {
+  const shell = /^node \.github\/scripts\/run-storage-gate\.ts (?:--shard )?bash --noprofile --norc -e -o pipefail -c '\n([^']+)\n'\n?$/u.exec(run);
+  assert.ok(shell, "the only shell command must be the storage gate");
+  assert.deepEqual(shell[1].split("\n").map(line => line.trim()), ["npm run build", "npm run build:test", consumer]);
+}
+
 test("the coverage merge download selects only successful shard artifacts", () => {
   type Step = { uses?: string; with?: { name?: string; pattern?: string } };
   const shardJob = jobs["coverage-shard"];
@@ -46,9 +53,18 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
   const coverage = jobs["coverage-shard"].steps.find((s: { name: string }) => s.name === "Collect coverage shard");
   assert.match(quick.run, /test\/helpers\/ci-shards\.ts "\$SHARD"/u);
   assert.match(coverage.run, /scripts\/coverage-gate\.ts --shard "\$SHARD"/u);
-  for (const step of [quick, coverage]) {
+  for (const [step, consumer] of [
+    [quick, 'node test/helpers/ci-shards.ts "$SHARD"'],
+    [coverage, 'node scripts/coverage-gate.ts --shard "$SHARD" --output coverage/shard'],
+  ] as const) {
     assert.equal(step.env.SHARD, "${{ matrix.shard }}/8");
-    assert.match(step.run, /run-storage-gate\.ts[\s\S]*npm run build\s+npm run build:test/u);
+    assertShardBuildScope(step.run, consumer);
+    for (const commands of ["npm run build", "npm run build:test", "npm run build\n  npm run build:test"]) {
+      const without = step.run.replace("  " + commands + "\n", "");
+      assert.notEqual(without, step.run);
+      assert.throws(() => assertShardBuildScope(commands + "\n" + without, consumer));
+      assert.throws(() => assertShardBuildScope(without + commands + "\n", consumer));
+    }
   }
   assert.match(jobs["coverage-merge"].steps.find((s:{name:string})=>s.name==="Merge exact hits and enforce thresholds").run,/--merge 8 /);
   assert.deepEqual(jobs["coverage-merge"].needs,["changes","coverage-shard"]);

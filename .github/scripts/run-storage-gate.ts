@@ -1,11 +1,14 @@
 /** Run one Linux CI gate in a clean checkout and retire its disposable output. */
 import { spawn, spawnSync } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import {
   accessSync, appendFileSync, constants, copyFileSync, lstatSync, mkdirSync,
-  mkdtempSync, readdirSync, renameSync, rmSync, statfsSync,
+  mkdtempSync, readdirSync, renameSync, statfsSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { constants as osConstants } from "node:os";
 import { join } from "node:path";
+import { setTimeout as afterPendingSignals } from "node:timers/promises";
 
 const minimumBytes = 20 * 1024 ** 3;
 // The measured isolated Node 22 jobs used up to about 975,000 inodes.
@@ -21,9 +24,12 @@ function available(path: string) {
 /** Print a fixed number of measurements and allow cleanup even if a probe fails. */
 function report(phase: string, volumes: Map<string, string>, owned: Map<string, string>) {
   console.log(`gate storage ${phase}`);
+  const capacity = new Map<string, ReturnType<typeof available>>();
   for (const [label, path] of volumes) {
     try {
-      const { bytes, inodes } = available(path);
+      const space = available(path);
+      capacity.set(label, space);
+      const { bytes, inodes } = space;
       console.log(`  ${label} free: ${bytes} bytes, ${inodes} inodes`);
     } catch { console.warn(`  ${label} free: unavailable`); }
   }
@@ -34,6 +40,7 @@ function report(phase: string, volumes: Map<string, string>, owned: Map<string, 
     });
     console.log(`  ${label} allocated: ${counts[0]} bytes, ${counts[1]} inodes`);
   }
+  return capacity;
 }
 
 /** Keep crash probes on job-owned shared memory when at least 2 GiB is available. */
@@ -77,31 +84,6 @@ function coverageDirectory(mode: string): string | undefined {
   return lstatSync(shard, { throwIfNoEntry: false })?.isDirectory() ? shard : undefined;
 }
 
-/** Forward job cancellation to the command group and wait for it before cleanup. */
-function runCommand(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<number> {
-  const child = spawn(command, args, { env, stdio: "inherit", detached: true });
-  let interrupted: NodeJS.Signals | undefined;
-  const forward = (signal: NodeJS.Signals) => {
-    interrupted = signal;
-    if (child.pid !== undefined) {
-      try { process.kill(-child.pid, signal); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
-    }
-  };
-  process.on("SIGINT", forward);
-  process.on("SIGTERM", forward);
-  return new Promise<number>((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", (status, signal) => {
-      const termination = interrupted ?? signal;
-      resolve(termination ? 128 + osConstants.signals[termination] : (status ?? 1));
-    });
-  }).finally(() => {
-    process.off("SIGINT", forward);
-    process.off("SIGTERM", forward);
-  });
-}
-
 /** Claim clean output paths, measure this invocation and always release its paths. */
 async function main(args: string[]): Promise<number> {
   const mode = args[0]?.startsWith("--") ? args.shift()! : "";
@@ -115,9 +97,27 @@ async function main(args: string[]): Promise<number> {
   const owned = new Map<string, string>();
   const directories = new Map([["build", "dist"], ["coverage", "coverage"]]);
   let status = 1;
+  let active: ChildProcess | undefined;
+  let interrupted: NodeJS.Signals | undefined;
+  /** Latch the first cancellation and forward signals while the command owns a live group. */
+  const cancel = (signal: NodeJS.Signals): void => {
+    interrupted ??= signal;
+    if (active?.pid === undefined) return;
+    try { process.kill(-active.pid, signal); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+        console.error(`release gate could not forward ${signal}: ${(error as NodeJS.ErrnoException).code}`);
+      }
+    }
+  };
+  process.on("SIGINT", cancel);
+  process.on("SIGTERM", cancel);
   try {
-    for (const [label, path] of volumes) {
-      const { bytes, inodes } = available(path);
+    const capacity = report("preflight", volumes, owned);
+    for (const label of volumes.keys()) {
+      const space = capacity.get(label);
+      if (!space) throw new Error(`${label} free space could not be measured`);
+      const { bytes, inodes } = space;
       if (bytes < minimumBytes || inodes < minimumInodes) {
         throw new Error(`${label} has ${bytes} bytes and ${inodes} inodes free; release gate requires 20 GiB and ${minimumInodes} inodes`);
       }
@@ -140,7 +140,21 @@ async function main(args: string[]): Promise<number> {
       PM_VCS_CRASH_TMPDIR: memory ?? scratch,
     };
     report("before-gate", volumes, owned);
-    status = await runCommand(command, commandArgs, env);
+    await afterPendingSignals(0);
+    if (interrupted) return 128 + osConstants.signals[interrupted];
+    const child = spawn(command, commandArgs, { env, stdio: "inherit", detached: true });
+    active = child;
+    status = await new Promise<number>((resolve, reject) => {
+      child.once("error", error => {
+        active = undefined;
+        reject(error);
+      });
+      child.once("close", (code, signal) => {
+        active = undefined;
+        resolve(signal ? 128 + osConstants.signals[signal] : (code ?? 1));
+      });
+    });
+    if (interrupted) status = 128 + osConstants.signals[interrupted];
     const measured = new Map(owned);
     const coverage = coverageDirectory(mode);
     if (coverage) {
@@ -158,15 +172,19 @@ async function main(args: string[]): Promise<number> {
     status ||= 1;
   } finally {
     for (const [label, path] of owned) {
-      try { rmSync(path, { recursive: true, force: true, maxRetries: 3 }); }
+      try { await rm(path, { recursive: true, force: true, maxRetries: 3 }); }
       catch (error) {
         console.error(`release gate cleanup failed for ${label}: ${(error as NodeJS.ErrnoException).code}`);
         status ||= 1;
       }
     }
     report("after-cleanup", volumes, new Map());
+    // A signal sent during a synchronous probe or removal is delivered on the event loop.
+    await afterPendingSignals(0);
+    process.off("SIGINT", cancel);
+    process.off("SIGTERM", cancel);
   }
-  return status;
+  return interrupted ? 128 + osConstants.signals[interrupted] : status;
 }
 
 try {
