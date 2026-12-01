@@ -1033,6 +1033,24 @@ test("readSourceFiles throws when a tracked non-excluded path is missing", () =>
   }
 });
 
+test("conversion probe resolves a relative GIT_COMMON_DIR inherited from the caller", () => {
+  const f = fixture();
+  const original = process.env.GIT_COMMON_DIR;
+  try {
+    // A relative common-directory setting works for every child that runs in
+    // `root`; the probe's staged child runs from the scratch worktree, where
+    // the same relative value points Git at metadata the scratch tree does not
+    // carry, so even an unconverted file is refused.
+    process.env.GIT_COMMON_DIR = ".git";
+    const files = readSourceFiles(f.root, ["README.md"], []);
+    assert.equal(files.get("README.md")?.content.toString("utf8"), "hello\n");
+  } finally {
+    if (original === undefined) delete process.env.GIT_COMMON_DIR;
+    else process.env.GIT_COMMON_DIR = original;
+    f.cleanup();
+  }
+});
+
 test("working self-host writer gives a remedy for an included gitlink", async () => {
   const f = fixture();
   try {

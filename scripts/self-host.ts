@@ -1174,6 +1174,10 @@ function assertUnconvertedFiles(
           ...options, cwd: worktree, env: {
             ...options.env,
             GIT_DIR: gitPath(root, "--absolute-git-dir"),
+            // The scratch child runs outside `root`, where an inherited
+            // relative common-directory setting would point Git at the scratch
+            // worktree instead of the checkout it shares metadata with.
+            GIT_COMMON_DIR: gitPath(root, "--path-format=absolute", "--git-common-dir"),
             GIT_WORK_TREE: worktree,
             GIT_ALTERNATE_OBJECT_DIRECTORIES: stagedAlternates,
           },
