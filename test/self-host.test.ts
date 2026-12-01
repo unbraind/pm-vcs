@@ -3147,6 +3147,15 @@ test("working writer refuses attributes changed during capture", async t => {
   }
 });
 
+test("the audit suite documents its controlled-child exception to the no-mocks rule", () => {
+  const suite = readFileSync(new URL("./audit-git-identities.test.ts", import.meta.url), "utf8");
+  const start = suite.indexOf("documented exception:");
+  assert.ok(start >= 0, "the audit suite must document the controlled-child exception");
+  const guidance = suite.slice(start, suite.indexOf("*/", start)).replace(/\s+/gu, " ");
+  assert.match(guidance, /launch and stream-outcome failures/u);
+  assert.match(guidance, /cannot be produced deterministically/u);
+});
+
 test("working writer documents the excluded configuration exception", () => {
   const architecture = readFileSync(new URL("../ARCHITECTURE.md", import.meta.url), "utf8");
   const start = architecture.indexOf("**`npm run self-host:write`**");
