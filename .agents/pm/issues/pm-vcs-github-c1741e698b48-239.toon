@@ -6,9 +6,9 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#239","github_author:unbraind"
 created_at: "2026-11-26T10:16:11Z"
-updated_at: "2026-11-30T15:21:56.559Z"
+updated_at: "2026-11-30T15:59:59.012Z"
 author: pm-github
-comments[137]{created_at,author,text}:
+comments[138]{created_at,author,text}:
   "2026-11-26T10:19:50.183Z",codex-agent,PR #236 links the #228 tracker item. Its merge commit 1504164 is the base of this work. Checking each reader contract on this base before changing the implementation.
   "2026-11-26T10:21:49.569Z",codex-agent,"Baseline 1504164 failed all seven new contract tests (0/7). First isolated reverts: restoring listTreeEntries accepted an unrepresentable name and failed its rejection assertion. Restoring parseBatchResponse accepted a signed size and failed its framing assertion. Restoring the fixes passed both regressions (2/2). Valid Unicode, the literal replacement character, and zero-byte objects remain supported."
   "2026-11-26T10:29:01.212Z",codex-agent,"The separate #228 tracker-link repair, PR #238, is now on origin/main at ebf9157. Fast-forwarded to it before bundle regeneration. PR #236 was the reader implementation used for the initial reproductions."
@@ -146,6 +146,7 @@ comments[137]{created_at,author,text}:
   "2026-11-30T15:17:21.533Z",codex-agent,"Review round of 2026-11-30 after merging main at 09487a7. Main independently imported this issue. Its history remains the prefix, and the pinned CLI replayed the branch's 134 comments with their original authors and timestamps plus 9 files, 5 docs, and 21 test specifications. Test-link provenance reflects the replay. The earlier stream remains in the first merge parent. This round covers canonical batch sizes in both readers, Git's alternate paths in the private conversion probe, and the exact descriptor-open race."
   "2026-11-30T15:20:28.820Z",codex-agent,"Isolated revert proof for PRRT_kwDOToJT7M69Mmh_: both complete padded-frame tests fail with Missing expected exception with the two old batch readers. Canonical empty blobs and nonzero lengths still pass. PRRT_kwDOToJT7M69MmiB: reverting the scratch alternate change makes the quoted relative alternate resolve against the private worktree and the regression fail with Git converts README.md. The working-tree probe uses Git's absolute alternate listing from the repository root and retains its C-style quoting. PRRT_kwDOToJT7M69MmiD: removing only the opened device/inode guard in a disposable copy makes the strengthened bundle test observe one unsafe read instead of zero. The fixture now proves that the replacement descriptor opened, after the unchanged-size decision."
   "2026-11-30T15:21:47.408Z",codex-agent,"The eight focused cases passed through the linked PM test with telemetry and Sentry disabled. Typecheck, test build and lint passed. Local test scope is restricted to the named self-host and identity files and direct entry-point checks. Final CI is tracked at https://github.com/unbraind/pm-vcs/pull/240/checks."
+  "2026-11-30T15:59:59.001Z",codex-agent,"30-minute CI cutoff for ca8b7b6 on PR 240. The release gate, both Windows acceptance launchers, and CodeQL passed. The CI workflow had 6 successful, 2 running, and 12 queued jobs. The merged coverage result remains pending. Exact run: https://github.com/unbraind/pm-vcs/actions/runs/46451001935. CodeQL: https://github.com/unbraind/pm-vcs/actions/runs/46451001865. Cutoff receipt recorded locally after the push."
 files[9]:
   - path: git.ts
     scope: project
