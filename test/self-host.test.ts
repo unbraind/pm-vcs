@@ -464,6 +464,22 @@ test("writeSelfHostBundle stays bounded across repeated source changes", () => {
   }
 });
 
+test("writeSelfHostBundle refuses a snapshot whose bundle exceeds the reader's blob bound", () => {
+  const { store, refs, cleanup } = own();
+  try {
+    // 50 MiB of source inflates past the 64 MiB per-blob bound in the bundle's
+    // base64 serialization, so the writer refuses to publish a bundle its own
+    // verification could never re-read.
+    const tree = buildSourceTree(store, new Map([["large", { content: Buffer.alloc(50 * 1024 * 1024), mode: "100644" }]]));
+    assert.throws(
+      () => writeSelfHostBundle(store, refs, null, ref, tree, signature, "oversized snapshot\n"),
+      /buffers at most 67108864 bytes per blob/,
+    );
+  } finally {
+    cleanup();
+  }
+});
+
 test("writeSelfHostBundle regenerates a pre-bounding history bundle even when its tip tree matches", () => {
   // Migration: the committed artifact from before the bound could be a full
   // multi-commit history whose tip tree equals the source tree. Reusing it
@@ -941,6 +957,8 @@ test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", asyn
     { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, silent: true, status: 128, signal: null, message: "self-host: git cat-file --batch failed: EPIPE" },
     // A silent nonzero exit without a pipe break keeps its status, not a blank cause.
     { stdin: null, launch: null, timeout: false, malformed: false, silent: true, status: 128, signal: null, message: "self-host: git cat-file --batch failed with status 128." },
+    // An exit observed without a status or signal still names the failed run.
+    { stdin: null, launch: null, timeout: false, malformed: false, silent: true, status: null, signal: null, message: "self-host: git cat-file --batch failed." },
     { stdin: null, launch: "spawn git ENOENT" as const, timeout: false, malformed: false, silent: false, status: null, signal: null, message: "self-host: could not run git: spawn git ENOENT" },
     { stdin: null, launch: null, timeout: true, malformed: false, silent: false, status: null, signal: null, message: "self-host: git cat-file --batch timed out after 120000ms." },
     { stdin: null, launch: null, timeout: false, malformed: true, silent: false, status: null, signal: null, message: `self-host: git cat-file returned an invalid header for x (${"a".repeat(40)}).` },

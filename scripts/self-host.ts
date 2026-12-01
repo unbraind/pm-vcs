@@ -718,21 +718,15 @@ export function snapshotIsUnchanged(
  * @param message - Commit message.
  * @returns The new bundle bytes.
  */
-export function writeSelfHostBundle(
+/** Write the snapshot commit, publish it on the ref, and export the bundle bytes. */
+function exportFreshSnapshot(
   store: ObjectStore,
   refs: RefStore,
-  existingBundle: Buffer | null,
   ref: string,
   sourceTreeId: ObjectId,
   signature: Signature,
   message: string,
 ): Buffer {
-  // Reuse only a bundle that is shaped as this snapshot AND passes the gate's own isolated verification,
-  // so a snapshot missing any reachable object is rebuilt instead of being kept.
-  if (existingBundle !== null && snapshotIsUnchanged(existingBundle, ref, sourceTreeId)
-    && verifySelfHost(store, existingBundle, ref, sourceTreeId).ok) {
-    return existingBundle;
-  }
   const commit: Commit = {
     tree: sourceTreeId,
     parents: [],
@@ -748,6 +742,29 @@ export function writeSelfHostBundle(
   // published into this ref store first.
   refs.compareAndSwap(ref, refs.read(ref), tipId);
   return exportBundle(store, refs, [ref]);
+}
+
+export function writeSelfHostBundle(
+  store: ObjectStore,
+  refs: RefStore,
+  existingBundle: Buffer | null,
+  ref: string,
+  sourceTreeId: ObjectId,
+  signature: Signature,
+  message: string,
+): Buffer {
+  // Reuse only a bundle that is shaped as this snapshot AND passes the gate's own isolated verification,
+  // so a snapshot missing any reachable object is rebuilt instead of being kept.
+  const bytes = existingBundle !== null && snapshotIsUnchanged(existingBundle, ref, sourceTreeId)
+    && verifySelfHost(store, existingBundle, ref, sourceTreeId).ok
+    ? existingBundle
+    : exportFreshSnapshot(store, refs, ref, sourceTreeId, signature, message);
+  // The writer must never publish what its own reader refuses: verification and
+  // regeneration read the committed bundle through the same batch bound below.
+  if (bytes.length > maxBatchBlobBytes) {
+    throw new Error(`self-host: the generated snapshot bundle is ${bytes.length} bytes; the batch reader buffers at most ${maxBatchBlobBytes} bytes per blob, so committing it would produce a bundle its own gate could never re-read. Exclude more of the source or split the snapshot.`);
+  }
+  return bytes;
 }
 
 /**
