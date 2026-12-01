@@ -42,6 +42,39 @@ export interface StreamProcessOptions {
   readonly timeoutMs: number;
 }
 
+/** The stage of a streamed run that failed. */
+export type StreamFailureKind = "launch" | "stdin" | "exit" | "timeout";
+
+/**
+ * A streamed process failure that keeps the outcome facts a caller needs to
+ * honor its own refusal contract.
+ *
+ * The message stays the transport's own diagnosis. The fields carry what a
+ * caller needs instead of parsing that text: which stage failed (`kind`), the
+ * errno-style `code` of a launch or stdin failure, the child's final exit
+ * `status` (null when the failure preceded the exit), and the underlying
+ * `reason` — the failed error's message for launch, stdin and timeout
+ * failures, or the captured stderr detail for a nonzero exit.
+ */
+export class StreamFailure extends Error {
+  /** The stage of the streamed run that failed. */
+  readonly kind: StreamFailureKind;
+  /** The errno-style code of the stage's error, when it has one. */
+  readonly code: string | undefined;
+  /** The child's final exit status, or null when no status was observed. */
+  readonly status: number | null;
+  /** The underlying error message, or the child's trimmed stderr on a nonzero exit. */
+  readonly reason: string;
+
+  constructor(kind: StreamFailureKind, code: string | undefined, status: number | null, reason: string, message: string) {
+    super(message);
+    this.kind = kind;
+    this.code = code;
+    this.status = status;
+    this.reason = reason;
+  }
+}
+
 /** Runs a bounded subprocess while its stdout is consumed incrementally. */
 export async function streamProcess(
   command: string,
@@ -57,6 +90,7 @@ export async function streamProcess(
     });
     let settled = false;
     let stderr = "";
+    let stdinFailure: { code: string | undefined; reason: string } | undefined;
     /** Cancel the timer, terminate the child, and reject with actionable context. */
     const fail = (error: Error): void => {
       settled = true;
@@ -65,10 +99,13 @@ export async function streamProcess(
       reject(error);
     };
     const timer = setTimeout(() => {
-      fail(new Error(`${command} ${arguments_.join(" ")} timed out after ${options.timeoutMs}ms.`));
+      const message = `${command} ${arguments_.join(" ")} timed out after ${options.timeoutMs}ms.`;
+      fail(new StreamFailure("timeout", undefined, null, message, message));
     }, options.timeoutMs);
     child.on("error", (error) => {
-      fail(new Error(`could not run ${command} ${arguments_.join(" ")} (launch failed: ${error.message}).`));
+      const code = (error as NodeJS.ErrnoException).code;
+      fail(new StreamFailure("launch", code, null, error.message,
+        `could not run ${command} ${arguments_.join(" ")} (launch failed: ${error.message}).`));
     });
     child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
@@ -84,18 +121,34 @@ export async function streamProcess(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (status !== 0) {
+      // A child can exit before reading the whole request, breaking the
+      // stdin pipe while its refusal is already on stderr. The exit decides
+      // which failure to report: a confirmed nonzero exit carries the child's
+      // own, more specific refusal; only a clean exit or a signal surfaces
+      // the pipe break itself.
+      const pipeBreak = stdinFailure !== undefined && !(status !== null && status !== 0);
+      if (status !== 0 && !pipeBreak) {
         const detail = stderr.trim();
-        reject(new Error(
-          `${command} ${arguments_.join(" ")} failed${detail.length > 0 ? `: ${detail}` : signal ? ` with ${signal}` : "."}`,
-        ));
+        reject(new StreamFailure("exit", undefined, status, detail,
+          `${command} ${arguments_.join(" ")} failed${detail.length > 0 ? `: ${detail}` : signal ? ` with ${signal}` : "."}`));
+        return;
+      }
+      if (pipeBreak && stdinFailure !== undefined) {
+        reject(new StreamFailure("stdin", stdinFailure.code, status, stdinFailure.reason,
+          `${command} ${arguments_.join(" ")} stdin failed: ${stdinFailure.reason}`));
         return;
       }
       resolvePromise();
     });
     if (options.input !== undefined) {
       child.stdin?.on("error", (error) => {
-        fail(new Error(`${command} ${arguments_.join(" ")} stdin failed: ${error.message}`));
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "EPIPE" && stdinFailure === undefined) {
+          stdinFailure = { code, reason: error.message };
+          return;
+        }
+        fail(new StreamFailure("stdin", code, null, error.message,
+          `${command} ${arguments_.join(" ")} stdin failed: ${error.message}`));
       });
       child.stdin?.end(options.input);
     }

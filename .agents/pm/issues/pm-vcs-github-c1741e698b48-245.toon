@@ -1,21 +1,40 @@
 id: pm-vcs-github-c1741e698b48-245
 title: "Self-host no-repository diagnostic test races Git's exit: stdin EPIPE fails the assertion in about 4% of runs"
-description: "GH issue #245: https://github.com/unbraind/pm-vcs/issues/245 · author @unbraind · created 2026-11-29T03:50:02Z · updated 2026-11-29T03:50:02Z"
+description: "GH issue #245: https://github.com/unbraind/pm-vcs/issues/245 · author @unbraind · state reason completed · created 2026-11-29T03:50:02Z · updated 2026-11-30T21:06:00Z"
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#245","github_author:unbraind"
 created_at: "2026-11-29T03:50:02Z"
-updated_at: "2026-11-30T09:52:46.163Z"
+updated_at: "2026-12-01T17:25:05.164Z"
+closed_at: "2026-11-30T21:05:59Z"
+completed_at: "2026-11-30T21:05:59Z"
 author: pm-github
-github_close_reason: ""
-github_closed_at: ""
+comments[7]{created_at,author,text}:
+  "2026-11-30T19:46:50.726Z",codex-agent,"Reproduced on main at 09487a7: 15 of 800 single-entry readTreeBlobs calls and 10 of 10 pipe-filling calls threw the launch diagnostic for EPIPE. A direct Git sample confirmed that status 128 and Git's fatal no-repository stderr were still available. Scope is the self-host batch reader and its tests. The identity audit has a comparable stdin diagnostic precedence issue in a separate script."
+  "2026-11-30T19:48:50.041Z",codex-agent,Only readTreeBlobs sends data to Git stdin in the self-host script. Staged writing and committed verification share it. The working-tree writer and the other Git readers do not pipe requests. The scripts emit human-readable errors and have no JSON or TOON error formatter. The identity audit reproduced its streamed variant separately and is tracked in GitHub issue 249.
+  "2026-11-30T19:49:50.067Z",codex-agent,Exact-function revert against the new tests failed 2 of 2. The real Git stress test failed on its first pipe-filling request and the controlled spawn test failed for EPIPE plus status 128. A second mutation that ignored every spawn error after a nonzero exit failed the ENOBUFS assertion. After restoring the fix both tests passed and the real Git loop had 0 failures in 800 attempts.
+  "2026-11-30T19:57:20.794Z",codex-agent,"Pinned pm test reported 80 passed, zero failed, skipped or cancelled. Both counterfactual checks were repeated after the stress test began comparing the complete real Git stderr. The pack privacy gate scanned 365 entries with zero findings. The named reference batch passed 29 of 30; the real self-host child in exact-gates reached its existing 60-second timeout. The shared object database identity audit also reported one unapproved physical address, while reachable main author and committer addresses were all approved. Retrying with a disposable checkout and temporary in-memory test storage."
+  "2026-11-30T19:59:40.616Z",codex-agent,"All 30 named reference tests are accounted for: 29 passed at first and the timed-out operational entry point passed in 38.6 seconds with temporary in-memory test storage and a disposable checkout. Its identity audit approved 5 public addresses. Typecheck, build, test typecheck, lint and pack privacy passed. Local testing used only the self-host file and named references, with no full suite or release gate. Tracking is disabled for automatic test persistence, so these comments retain the counts."
+  "2026-11-30T20:17:47.235Z",codex-agent,"Exact head 501cd9d: CodeQL, Windows acceptance and the release gate passed. Quick shard 6 failed the child-environment policy because the new test-only reference Git invocation did not specify the sanitized environment. Adding the existing testEnvironment helper to that invocation, then checking the policy and native behavior before pushing."
+  "2026-11-30T20:25:59.442Z",codex-agent,"Both CI shards on 501cd9d independently identified the same test-only environment omission. The existing policy test failed 1 of 1 locally with the Git fixture invocation lacking env, then passed 1 of 1 once the invocation used testEnvironment. The pinned runner also passed all 80 self-host tests, including 800 real Git attempts, and the five named reference files passed 30 of 30 across the worktree and disposable checkout. Typecheck, test typecheck, lint and package privacy passed. Package privacy scanned 365 files with zero findings."
+files[2]{path,scope,note}:
+  scripts/self-host.ts,project,Prefer the Git refusal for EPIPE with a confirmed nonzero exit
+  test/self-host.test.ts,project,Real Git stress and deterministic subprocess outcomes
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 test/self-host.test.ts,project,codex-agent,"2026-11-30T19:48:47.271Z",local_mutation,fix/no-repository-diagnostic-epipe
+  PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='every child launch has an explicit nonambient environment' test/test-environment.test.ts,project,codex-agent,"2026-11-30T20:18:47.335Z",local_mutation,fix/no-repository-diagnostic-epipe
+docs[1]{path,scope,note}:
+  ARCHITECTURE.md,project,Documents the shared staged and committed self-host reader
+close_reason: "Closed on GitHub as completed on 2026-11-30T21:05:59Z; closing PR https://github.com/unbraind/pm-vcs/pull/250 (\"Preserve Git refusal when self-host stdin gets EPIPE\")"
+github_close_reason: "Closed on GitHub as completed on 2026-11-30T21:05:59Z; closing PR https://github.com/unbraind/pm-vcs/pull/250 (\"Preserve Git refusal when self-host stdin gets EPIPE\")"
+github_closed_at: "2026-11-30T21:05:59Z"
 github_created_at: "2026-11-29T03:50:02Z"
 github_link_only: false
 github_number: 245
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-11-29T03:50:02Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-11-30T21:06:00Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/245"
-body: "The no-repository fixture in the self-host tests can receive a stdin `EPIPE` diagnostic when Git exits before the parent process writes the `cat-file` request. The assertion accepts only the nonzero-exit diagnostic, so the test fails intermittently. It was measured at **29 failures in 800 attempts** on the snapshot-reader fix branch (head `fa1b68f`), and it reproduces on the previous head too, so it is a pre-existing race, not a regression. It shows up as the single failure in local `npm run release:check` runs; CI has passed so far.\n\n## Expected\n- The parent treats an `EPIPE` on the request write, followed by Git's nonzero exit, as the same refusal as the nonzero-exit path, and reports Git's diagnostic. Or the test makes the order deterministic, for example by waiting for Git's exit before asserting, without accepting arbitrary errors.\n- A loop or stress test (for example 800 iterations) passes with zero failures and fails if the handling is reverted.\n\nRecorded on a local tracker branch as `pm-vcs-selfhost-cat-file-epipe`. This issue is the durable record."
+body: "The no-repository fixture in the self-host tests can receive a stdin `EPIPE` diagnostic when Git exits before the parent process writes the `cat-file` request. The assertion accepts only the nonzero-exit diagnostic, so the test fails intermittently. It was measured at **29 failures in 800 attempts** on the snapshot-reader fix branch (head `fa1b68f`), and it reproduces on the previous head too, so it is a pre-existing race, not a regression. It shows up as the single failure in local `npm run release:check` runs; CI has passed so far.\n\n## Expected\n- The parent treats an `EPIPE` on the request write, followed by Git's nonzero exit, as the same refusal as the nonzero-exit path, and reports Git's diagnostic. Or the test makes the order deterministic, for example by waiting for Git's exit before asserting, without accepting arbitrary errors.\n- A loop or stress test (for example 800 iterations) passes with zero failures and fails if the handling is reverted.\n\nRecorded on a local tracker branch as `pm-vcs-selfhost-cat-file-epipe`. This issue is the durable record.\n\n---\n\n### GitHub comments (1)\n\n> **@unbraind** (2026-11-30T20:28:48Z)\n>\n> The fix in [#250](https://github.com/unbraind/pm-vcs/pull/250) at `501cd9db3b6def3a935b403d9b6c5a3dc5856f94` is currently blocked by a test-isolation check, not by a repeat of the original Git diagnostic failure. [Node 22 quick shard 6](https://github.com/unbraind/pm-vcs/actions/runs/46501737165/job/142141444556) and [Node 26 coverage shard 6](https://github.com/unbraind/pm-vcs/actions/runs/46501737165/job/142141444810) both report `test/self-host.test.ts omits or cannot prove nonambient child env`. The new direct `git cat-file --batch` fixture call has `cwd`, `encoding` and `stdio`, but no explicit `env`. Use the fixture's existing isolated child environment for that probe, preserve the stderr comparison, and require both shards green. This is separate from the streamed identity-audit behavior in #249."

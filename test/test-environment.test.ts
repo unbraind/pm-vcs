@@ -100,16 +100,16 @@ test("allowlisted runner instrumentation reaches a real production tool while se
   } finally { dir.cleanup(); }
 });
 
-test("the three real annotation and bisect provenance regressions have identical clean and contaminated results", () => {
-  const pattern = "fragmented PM history retains|native PM snapshots supply|tracked and root trackers keep";
+test("annotation and bisect provenance regressions have identical clean and contaminated results", () => {
+  const pattern = "fragmented PM history retains|native PM snapshots supply|PM provenance stays absent|tracked and root trackers keep";
   const receipts: { passed: number; failed: number }[] = [];
-  for (const overrides of [{}, session]) {
+  for (const overrides of [{ CI: undefined, GITHUB_ACTIONS: undefined }, { ...session, CI: "true", GITHUB_ACTIONS: "true" }]) {
     const result = spawnSync(process.execPath, ["--test", "--test-reporter=tap", `--test-name-pattern=${pattern}`, join(packageRoot, "test/annotate.test.ts"), join(packageRoot, "test/bisect.test.ts")], { cwd: packageRoot, env: testEnvironment(overrides), encoding: "utf8", timeout: 180_000, maxBuffer: 4 * 1024 * 1024 });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const passed = /(?:#|ℹ) pass (\d+)/.exec(result.stdout); const failed = /(?:#|ℹ) fail (\d+)/.exec(result.stdout); assert.ok(passed, result.stdout + result.stderr); assert.ok(failed, result.stdout + result.stderr);
     receipts.push({ passed: Number(passed[1]), failed: Number(failed[1]) });
   }
-  assert.deepEqual(receipts, [{ passed: 3, failed: 0 }, { passed: 3, failed: 0 }]);
+  assert.deepEqual(receipts, [{ passed: 4, failed: 0 }, { passed: 4, failed: 0 }]);
 });
 
 /** Enumerate only this package's bounded test tree, without requiring Git or external search tools. */

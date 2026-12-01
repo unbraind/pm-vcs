@@ -30,7 +30,7 @@ import { durability } from "../engine/durability.ts";
 // alone and the bundle is reproducible.
 
 import { createHash, randomUUID } from "node:crypto";
-import { streamProcess } from "./audit-git-identities.ts";
+import { streamProcess, StreamFailure } from "./audit-git-identities.ts";
 import childProcess, { execFileSync, spawnSync } from "node:child_process";
 import fs, { type BigIntStats, lstatSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -916,13 +916,38 @@ export function parseBatchResponse(output: Buffer | readonly Buffer[], entries: 
   return batch.finish();
 }
 
+/**
+ * Map one streamed transport failure onto the batch refusal contract.
+ *
+ * Git can exit before reading the whole batch request, breaking the stdin
+ * pipe while its refusal is already on stderr. A confirmed nonzero exit
+ * keeps Git's own, more specific diagnosis; every other transport failure —
+ * a launch failure, a broken pipe with a clean exit or a signal, any other
+ * stdin error — is reported as the run that could not happen. Framing errors
+ * from the batch consumer are not transport failures and pass through.
+ */
+function batchTransportRefusal(error: unknown): unknown {
+  if (!(error instanceof StreamFailure)) return error;
+  if (error.kind === "exit") {
+    return new Error(`self-host: git cat-file --batch failed: ${error.reason}`);
+  }
+  if (error.kind === "launch" || error.kind === "stdin") {
+    return new Error(`self-host: could not run git: ${error.reason}`);
+  }
+  return new Error(`self-host: ${error.message}`);
+}
+
 /** Stream the selected object ids through Git without a shared payload buffer or checkout filters. */
 export async function readTreeBlobs(root: string, entries: readonly TreeEntry[]): Promise<Map<string, Buffer>> {
   const batch = new BlobBatch(entries);
   if (entries.length > 0) {
-    await streamProcess("git", ["cat-file", "--batch"], {
-      cwd: root, env: { ...process.env }, input: entries.map(entry => entry.sha + "\n").join(""), timeoutMs: 120_000,
-    }, chunk => batch.consume(chunk));
+    try {
+      await streamProcess("git", ["cat-file", "--batch"], {
+        cwd: root, env: { ...process.env }, input: entries.map(entry => entry.sha + "\n").join(""), timeoutMs: 120_000,
+      }, chunk => batch.consume(chunk));
+    } catch (error) {
+      throw batchTransportRefusal(error);
+    }
   }
   return batch.finish();
 }
