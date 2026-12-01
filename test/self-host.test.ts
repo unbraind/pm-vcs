@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import childProcess, { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { Readable, Writable } from "node:stream";
 import fs, { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -939,9 +940,9 @@ test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", asyn
   ] as const;
   for (const { code, status, signal, message } of cases) {
     const child = new EventEmitter() as unknown as childProcess.ChildProcess;
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    child.stdin = Object.assign(new EventEmitter(), { end: (): void => {} });
+    child.stdout = new Readable({ read: () => {} });
+    child.stderr = new Readable({ read: () => {} });
+    child.stdin = new Writable({ write: (_chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void): void => { callback(); } });
     child.kill = () => false;
     t.mock.method(childProcess, "spawn", () => {
       process.nextTick(() => {
