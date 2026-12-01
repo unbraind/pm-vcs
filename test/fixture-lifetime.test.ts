@@ -5,7 +5,7 @@ import { testEnvironment } from "./helpers/test-environment.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import fs, { existsSync, mkdirSync, watch, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,51 @@ test("fixture cleanup retries an injected transient ENOTEMPTY without hiding per
   const failed = makeManagedTempDir(); fault.persistent = failed.root; fault.remaining = Infinity;
   await assert.rejects(failed.cleanup(), (error: unknown) => error instanceof AggregateError && error.errors.some((entry: NodeJS.ErrnoException) => entry.code === "ENOTEMPTY")); assert.ok(existsSync(failed.root));
   fault.remaining = 0; await failed.cleanup(); assert.equal(existsSync(failed.root), false);
+});
+
+test("annotation teardown retains a persistent PM lock failure and still disposes its other fixture", async () => {
+  const fixture = makeManagedTempDir();
+  const witness = join(fixture.root, "teardown-events");
+  const preload = join(fixture.root, "annotation-teardown-fault.mjs");
+  writeFileSync(preload, `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const roots = [];
+    const witness = ${JSON.stringify(witness)};
+    const create = fs.mkdtempSync;
+    fs.mkdtempSync = (prefix, ...args) => {
+      const root = create(prefix, ...args);
+      if (prefix.endsWith("pm-vcs-eng-")) roots.push(fs.realpathSync(root));
+      return root;
+    };
+    const remove = fs.rmdir;
+    fs.rmdir = (path, callback) => {
+      if (String(path) === roots[0]) {
+        fs.appendFileSync(witness, "lock refused\\n");
+        queueMicrotask(() => callback(Object.assign(new Error("injected PM lock ENOTEMPTY"), { code: "ENOTEMPTY" })));
+        return;
+      }
+      remove(path, error => {
+        if (String(path) === roots[1] && !error) fs.appendFileSync(witness, "second fixture removed\\n");
+        callback(error);
+      });
+    };
+    syncBuiltinESMExports();
+  `);
+  try {
+    const result = spawnSync(process.execPath, ["--import", preload, "--test", "--test-reporter=tap",
+      "--test-name-pattern=^--at accepts stable change identities", fileURLToPath(new URL("./annotate.test.ts", import.meta.url))], {
+      env: testEnvironment({ TMPDIR: fixture.root, TMP: fixture.root, TEMP: fixture.root, NODE_V8_COVERAGE: "",
+        PM_TELEMETRY_DISABLED: "1", PM_SENTRY_DISABLED: "1" }), encoding: "utf8", timeout: 120_000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /failureType: 'hookFailed'/u);
+    assert.match(result.stdout, /Fixture teardown failed after settling owned resources/u);
+    const events = readFileSync(witness, "utf8");
+    assert.match(events, /lock refused\nlock refused/u);
+    assert.match(events, /^second fixture removed$/mu);
+  } finally { await fixture.cleanup(); }
 });
 
 for (const finish of [true, false]) test(`fixture teardown joins child close, stops watchers and drains queued writers before removal (${finish ? "exit" : "termination"})`, async () => {
