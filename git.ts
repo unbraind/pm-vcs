@@ -73,11 +73,11 @@ export class VcsError extends Error {
   }
 }
 
-/** Decode a Git path listing only if every byte is representable in a JavaScript string. */
+/** Decode captured Git output only if every byte is representable in a JavaScript string. */
 export function decodeGitListing(bytes: Buffer): string {
   if (!isUtf8(bytes)) {
-    throw new VcsError("invalid_git_path", "Git returned a path listing containing invalid UTF-8.",
-      "Rename paths that cannot be represented losslessly before reading this snapshot.");
+    throw new VcsError("invalid_git_path", "Git returned output containing invalid UTF-8.",
+      "Rename paths, or relocate repository metadata, that cannot be represented losslessly before reading this snapshot.");
   }
   return bytes.toString("utf8");
 }

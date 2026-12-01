@@ -22,6 +22,16 @@ import { makeTempDir } from "./helpers/tmp.ts";
 import { ModuleMocks } from "./helpers/self-host-mocks.ts";
 
 /**
+ * The suite builds real repositories, real allowlists and real subprocesses,
+ * so the README's no-mocks rule holds for everything under test. One
+ * documented exception: launch and stream-outcome failures (EMFILE/ENFILE, a
+ * broken pipe paired with a chosen exit) cannot be produced deterministically
+ * by a real child, so those tests substitute a controlled child at the
+ * `child_process` boundary — the transport under test stays the production
+ * code path, and every observable outcome it reports is asserted.
+ */
+
+/**
  * The maintainer's approved public authoring identity, as checked in.
  *
  * The fixtures below build throwaway allowlists, so on their own they would

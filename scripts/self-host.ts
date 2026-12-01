@@ -843,6 +843,14 @@ export function listTreeEntries(root: string, treeish: string, paths: readonly s
   return entries;
 }
 
+/**
+ * The largest single blob the streaming reader buffers, matching the aggregate
+ * output ceiling the previous synchronous reader enforced. Aggregate batch output
+ * is deliberately unbounded — streaming is the point — but one declared blob
+ * beyond this bound is refused before any of its payload is buffered.
+ */
+const maxBatchBlobBytes = 64 * 1024 * 1024;
+
 /** Consume exactly one batch frame per request, retaining only the requested blob contents. */
 class BlobBatch {
   private readonly blobs = new Map<string, Buffer>();
@@ -880,6 +888,9 @@ class BlobBatch {
         if (fields.length !== 3 || sha !== entry.sha || type !== "blob" || !/^(?:0|[1-9][0-9]*)$/u.test(sizeText)
           || !Number.isSafeInteger(size)) {
           throw new Error(`self-host: git cat-file returned an invalid header for ${entry.path} (${entry.sha}).`);
+        }
+        if (size > maxBatchBlobBytes) {
+          throw new Error(`self-host: git cat-file declared ${size} bytes for ${entry.path} (${entry.sha}); the batch reader buffers at most ${maxBatchBlobBytes} bytes per blob.`);
         }
         this.remaining = size;
         this.header = Buffer.alloc(0);
@@ -921,15 +932,19 @@ export function parseBatchResponse(output: Buffer | readonly Buffer[], entries: 
  *
  * Git can exit before reading the whole batch request, breaking the stdin
  * pipe while its refusal is already on stderr. A confirmed nonzero exit
- * keeps Git's own, more specific diagnosis; every other transport failure —
- * a launch failure, a broken pipe with a clean exit or a signal, any other
+ * keeps Git's own, more specific diagnosis — or, when stderr stayed empty,
+ * the recorded pipe break; an exit with neither observable cause keeps its
+ * status instead of ending on a blank one. Every other transport failure — a
+ * launch failure, a broken pipe with a clean exit or a signal, any other
  * stdin error — is reported as the run that could not happen. Framing errors
  * from the batch consumer are not transport failures and pass through.
  */
 function batchTransportRefusal(error: unknown): unknown {
   if (!(error instanceof StreamFailure)) return error;
   if (error.kind === "exit") {
-    return new Error(`self-host: git cat-file --batch failed: ${error.reason}`);
+    return new Error(error.reason.length > 0
+      ? `self-host: git cat-file --batch failed: ${error.reason}`
+      : `self-host: git cat-file --batch failed${error.status !== null ? ` with status ${error.status}.` : "."}`);
   }
   if (error.kind === "launch" || error.kind === "stdin") {
     return new Error(`self-host: could not run git: ${error.reason}`);

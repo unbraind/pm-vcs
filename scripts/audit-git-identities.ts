@@ -129,8 +129,11 @@ export async function streamProcess(
       const pipeBreak = stdinFailure !== undefined && !(status !== null && status !== 0);
       if (status !== 0 && !pipeBreak) {
         const detail = stderr.trim();
-        reject(new StreamFailure("exit", undefined, status, detail,
-          `${command} ${arguments_.join(" ")} failed${detail.length > 0 ? `: ${detail}` : signal ? ` with ${signal}` : "."}`));
+        // An empty stderr leaves the child's own diagnosis unspoken; a recorded
+        // stdin failure is then the only observable cause worth reporting.
+        const cause = detail.length > 0 ? detail : stdinFailure?.reason ?? "";
+        reject(new StreamFailure("exit", undefined, status, cause,
+          `${command} ${arguments_.join(" ")} failed${cause.length > 0 ? `: ${cause}` : signal ? ` with ${signal}` : "."}`));
         return;
       }
       if (pipeBreak && stdinFailure !== undefined) {

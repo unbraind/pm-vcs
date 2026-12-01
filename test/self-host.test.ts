@@ -22,7 +22,7 @@ import { basename, delimiter, dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, test, type TestContext } from "node:test";
 import { ModuleMocks } from "./helpers/self-host-mocks.ts";
-import { isolatedPathspecEnvironment } from "../git.ts";
+import { decodeGitListing, isolatedPathspecEnvironment, VcsError } from "../git.ts";
 
 import { type ObjectArrival } from "../engine/lifecycle.ts";
 import { type ObjectId, ObjectStore } from "../engine/objects.ts";
@@ -933,15 +933,19 @@ test("readTreeBlobs refuses a directory without a repository", async () => {
 test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", async (t: TestContext) => {
   const entries: readonly TreeEntry[] = [{ mode: "100644", sha: "a".repeat(40), path: "x" }];
   const cases = [
-    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, status: 128, signal: null, message: "self-host: git cat-file --batch failed: Git refused the request" },
-    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, status: 0, signal: null, message: "self-host: could not run git: EPIPE" },
-    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, status: null, signal: "SIGTERM" as const, message: "self-host: could not run git: EPIPE" },
-    { stdin: "ENOBUFS" as const, launch: null, timeout: false, malformed: false, status: 128, signal: null, message: "self-host: could not run git: ENOBUFS" },
-    { stdin: null, launch: "spawn git ENOENT" as const, timeout: false, malformed: false, status: null, signal: null, message: "self-host: could not run git: spawn git ENOENT" },
-    { stdin: null, launch: null, timeout: true, malformed: false, status: null, signal: null, message: "self-host: git cat-file --batch timed out after 120000ms." },
-    { stdin: null, launch: null, timeout: false, malformed: true, status: null, signal: null, message: `self-host: git cat-file returned an invalid header for x (${"a".repeat(40)}).` },
+    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, silent: false, status: 128, signal: null, message: "self-host: git cat-file --batch failed: Git refused the request" },
+    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, silent: false, status: 0, signal: null, message: "self-host: could not run git: EPIPE" },
+    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, silent: false, status: null, signal: "SIGTERM" as const, message: "self-host: could not run git: EPIPE" },
+    { stdin: "ENOBUFS" as const, launch: null, timeout: false, malformed: false, silent: false, status: 128, signal: null, message: "self-host: could not run git: ENOBUFS" },
+    // A nonzero exit that stayed silent falls back to the recorded pipe break.
+    { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, silent: true, status: 128, signal: null, message: "self-host: git cat-file --batch failed: EPIPE" },
+    // A silent nonzero exit without a pipe break keeps its status, not a blank cause.
+    { stdin: null, launch: null, timeout: false, malformed: false, silent: true, status: 128, signal: null, message: "self-host: git cat-file --batch failed with status 128." },
+    { stdin: null, launch: "spawn git ENOENT" as const, timeout: false, malformed: false, silent: false, status: null, signal: null, message: "self-host: could not run git: spawn git ENOENT" },
+    { stdin: null, launch: null, timeout: true, malformed: false, silent: false, status: null, signal: null, message: "self-host: git cat-file --batch timed out after 120000ms." },
+    { stdin: null, launch: null, timeout: false, malformed: true, silent: false, status: null, signal: null, message: `self-host: git cat-file returned an invalid header for x (${"a".repeat(40)}).` },
   ];
-  for (const { stdin, launch, timeout, malformed, status, signal, message } of cases) {
+  for (const { stdin, launch, timeout, malformed, silent, status, signal, message } of cases) {
     const child = new EventEmitter() as unknown as childProcess.ChildProcess;
     child.stdout = new Readable({ read: () => {} });
     child.stderr = new Readable({ read: () => {} });
@@ -960,7 +964,7 @@ test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", asyn
           child.stdout?.emit("data", Buffer.from(`${"b".repeat(40)} blob 0\n`));
           return;
         }
-        child.stderr?.emit("data", Buffer.from("Git refused the request\n"));
+        if (!silent) child.stderr?.emit("data", Buffer.from("Git refused the request\n"));
         if (stdin !== null) child.stdin?.emit("error", Object.assign(new Error(stdin), { code: stdin }));
         child.emit("close", status, signal);
       });
@@ -2840,14 +2844,46 @@ test("batch framing bounds a split header before buffering excess bytes", () => 
     const sha = "a".repeat(width);
     const entry: TreeEntry = { mode: "100644", sha, path: "sample" };
     const prefix = Buffer.from(`${sha} blob 9007199254740991`);
-    assert.throws(() => parseBatchResponse([prefix, Buffer.from("\n")], [entry]), /ended before answering/);
+    // The declared size exceeds the per-blob bound and is refused at the header,
+    // before any payload byte is buffered.
+    assert.throws(() => parseBatchResponse([prefix, Buffer.from("\n")], [entry]), /buffers at most/);
     for (const excess of [Buffer.from("0"), Buffer.from("0\n")]) {
       assert.throws(() => parseBatchResponse([prefix, excess], [entry]), /oversized header/);
     }
+    // A below-bound declaration that never arrives still waits for its payload.
+    assert.throws(() => parseBatchResponse([Buffer.from(`${sha} blob 256\n`)], [entry]), /ended before answering/);
     const payload = Buffer.alloc(256, 0x61);
     const frame = Buffer.concat([Buffer.from(`${sha} blob ${payload.length}\n`), payload, Buffer.from("\n")]);
     assert.deepEqual(parseBatchResponse([frame.subarray(0, width), frame.subarray(width)], [entry]).get(entry.path), payload);
   }
+});
+
+test("batch framing refuses a declared blob beyond the reader's per-blob bound", () => {
+  for (const width of [40, 64]) {
+    const sha = "a".repeat(width);
+    const entry: TreeEntry = { mode: "100644", sha, path: "sample" };
+    // The declaration alone is refused, without buffering any payload bytes.
+    assert.throws(
+      () => parseBatchResponse(Buffer.from(`${sha} blob ${64 * 1024 * 1024 + 1}\n`), [entry]),
+      /buffers at most 67108864 bytes per blob/,
+    );
+    // A blob exactly at the bound is not refused for its size.
+    const exact = Buffer.concat([Buffer.from(`${sha} blob 256\n`), Buffer.alloc(256), Buffer.from("\n")]);
+    assert.equal(parseBatchResponse(exact, [entry]).get(entry.path)?.length, 256);
+  }
+});
+
+test("decodeGitListing refuses any Git output containing invalid UTF-8", () => {
+  const invalid = Buffer.concat([Buffer.from("count: "), Buffer.from([0xff, 0xfe, 0xfd])]);
+  assert.throws(() => decodeGitListing(invalid), (error: unknown) => {
+    assert.ok(error instanceof VcsError);
+    assert.equal(error.code, "invalid_git_path");
+    // The refusal is general: it covers path listings, single-path output and
+    // repository locations such as an alternates inventory alike.
+    assert.match(error.message, /Git returned output containing invalid UTF-8/);
+    return true;
+  });
+  assert.equal(decodeGitListing(Buffer.from("plain output")), "plain output");
 });
 
 test("tree snapshots fetch only configuration, included source and the verification bundle", async () => {
