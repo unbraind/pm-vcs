@@ -6,11 +6,31 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#151","github_author:unbraind"
 created_at: "2026-10-25T06:41:50Z"
-updated_at: "2026-11-30T09:52:46.562Z"
+updated_at: "2026-12-01T00:54:13.439Z"
 author: pm-github
 dependencies[2]{id,kind,created_at,author,source_kind,author_source}:
   pm-vcs-annotationteardown,related,"2026-11-30T09:52:46.539Z",pm-github,"cli:update:dep",detected
   pm-vcs-ci-disk-reserve,related,"2026-11-30T09:52:46.539Z",pm-github,"cli:update:dep",detected
+comments[10]{created_at,author,text}:
+  "2026-12-01T00:02:05.205Z",codex-agent,"Verified the original Node 22 failure in CI run 40168402212 attempt 1 (1,922/1,923 passed, annotation afterEach ENOTEMPTY). PR 150 already landed foreground SDK refresh, managed ownership and bounded native retries; its final head 4100aa1 passed full Node 22 npm and Bun release gates plus Bun install in CI run 41690417720. Current investigation targets the remaining annotation hook behavior when one of several fixture roots fails disposal."
+  "2026-12-01T00:04:26.089Z",codex-agent,"The accepted fix is already on main. The new targeted control exercises the real multi-root annotation hook with an injected persistent native ENOTEMPTY on its first owned root. The current hook reports a cleanup failure, but its loop stops at that root. The managed helper already bounds transient retries and retains persistent errors. The class review found the same fail-fast fixture loops in bisect, composition, and tracker-admission/capture test components; the package-wide temp helper also still uses synchronous removal without explicit retry. Keep those changes outside annotation."
+  "2026-12-01T00:07:03.196Z",codex-agent,"Node 22.23.1 behavioral revert: node --test --test-concurrency=1 --test-name-pattern=\"^annotation teardown retains\" test/fixture-lifetime.test.ts. Replacing only the new annotation afterEach callback with the original fail-fast loop caused 0/1 to pass: repeated injected ENOTEMPTY reached the hook report but the second root was never removed. Restoring the callback passed 1/1 and retained the cleanup failure. Foreground refresh, managed retry options and all provenance assertions remain intact. Out-of-scope fixture cleanup is tracked in GitHub issue 254."
+  "2026-12-01T00:11:09.102Z",codex-agent,Reverified the retained managed-cleanup acceptance controls on Node 22.23.1 in a disposable copy. Removing only native retries failed 0/1 on injected transient ENOTEMPTY. Suppressing only the persistent removal error failed 0/1 on missing expected rejection. Omitting only the resource join failed 0/1 on missing child close. Each restored selection passed 1/1. This branch changes only annotation fixture ownership and its focused regression. The separate scope is pm-vcs-jxe5 (GitHub issue 254).
+  "2026-12-01T00:12:41.297Z",codex-agent,"The new regression passes 1/1 directly on Node 26.13.0 and 1/1 through Bun 1.3.5 launching Node 22.23.1. On current main, pull requests run the sharded CI workflow. Full npm/Bun release gates run in CI Deep on main pushes, schedule or explicit dispatch. This task does not dispatch workflows, so the PR references issue 151 and leaves its new-head deep acceptance open."
+  "2026-12-01T00:15:10.729Z",codex-agent,"Pack privacy scanned 365 archive files with zero findings. Node 22 typecheck, test compilation and lint passed. The shared Git object store identity audit found one pre-existing non-public address before this branch had any commits. A clean clone of the same base passed with five approved identities. An optional local strict tracker health probe found a pre-existing pm-github host-version skew in this environment, outside the fixture change."
+  "2026-12-01T00:29:40.896Z",codex-agent,"Full-depth Node 22.23.1 linked selection passed 41/41 with zero failures, cancellations or skips: node --test --test-concurrency=1 --test-reporter=tap test/annotate.test.ts test/fixture-lifetime.test.ts test/test-environment.test.ts. This includes the reported no-provenance/unsafe-link case and the packed JSON and TOON command. The first run was stopped under shared filesystem contention during the 2,000-change case. The completed run used memory-backed fixture storage and one worker. Coverage and full release gates are reserved for CI."
+  "2026-12-01T00:44:34.202Z",codex-agent,Exact-head CI run 46546256013 Node 22 quick shard 2 failed the original no-provenance assertion with actual agentHarness ci. The new child environment builder forwarded the CI and GITHUB_ACTIONS markers that the original narrow fixture environment omitted. Restore that fixture boundary while keeping both telemetry opt-outs. Add the no-provenance test to the clean and contaminated subprocess corpus with explicit CI markers.
+  "2026-12-01T00:45:54.229Z",codex-agent,"CI provenance control on Node 22.23.1: CI=true GITHUB_ACTIONS=true node --test --test-concurrency=1 --test-name-pattern=\"^PM provenance stays absent\" test/annotate.test.ts. Removing only the narrowed child environment source made the assertion fail 0/1 with ci versus undefined, matching GitHub job 142297766809. Restoring it passed 1/1. The clean and contaminated subprocess test now selects the case in both configurations and uses explicit CI markers in the contaminated configuration."
+  "2026-12-01T00:54:08.641Z",codex-agent,"The correction passed the full-depth Node 22.23.1 linked selection with CI=true and GITHUB_ACTIONS=true: 41/41, zero failures, cancellations or skips. The first-head Node 26 coverage shard (job 142297766869) had the same ci versus undefined assertion as Node 22. The corrected test-environment corpus exercises four provenance cases in each of the clean and contaminated subprocess settings. Typecheck, test compilation and lint pass."
+files[4]{path,scope}:
+  test/annotate.test.ts,project
+  test/fixture-lifetime.test.ts,project
+  test/helpers/managed-temp.ts,project
+  test/test-environment.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=1 --test-reporter=tap test/annotate.test.ts test/fixture-lifetime.test.ts test/test-environment.test.ts,project,900,codex-agent,"2026-12-01T00:07:00.781Z",local_mutation,fix/node22-annotation-cleanup-enotempty
+docs[1]{path,scope,note}:
+  docs/validation/pr150-cubic-triage.md,project,Prior fixture ownership and native retry revert controls
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-10-25T06:41:50Z"

@@ -1,0 +1,19 @@
+id: pm-vcs-jxe5
+title: Settle and dispose all owned PM fixtures outside annotation
+description: "The fixture collections in test/bisect.test.ts, test/composition.test.ts, test/tracker-admission.test.ts and test/tracker-capture-races.test.ts stop at the first fixture disposal failure. test/helpers/tmp.ts supplies synchronous recursive removal without an explicit retry policy for fixture roots or the process-owned temporary namespace. Follow-up to issue 151."
+type: Issue
+status: open
+priority: 2
+tags[3]: follow-up,"gh:unbraind/pm-vcs#254",testing
+created_at: "2026-12-01T00:07:05.647Z"
+updated_at: "2026-12-01T00:08:59.765Z"
+author: codex-agent
+acceptance_criteria: Settle owned work and retry transient removal failures within a bound. Attempt all owned roots and retain persistent errors. Verify with focused Node 22 controls without changing lock assertions.
+files[5]{path,scope}:
+  test/bisect.test.ts,project
+  test/composition.test.ts,project
+  test/helpers/tmp.ts,project
+  test/tracker-admission.test.ts,project
+  test/tracker-capture-races.test.ts,project
+github_url: "https://github.com/unbraind/pm-vcs/issues/254"
+body: ""
