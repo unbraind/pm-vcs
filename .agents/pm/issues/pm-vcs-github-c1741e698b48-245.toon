@@ -1,12 +1,14 @@
 id: pm-vcs-github-c1741e698b48-245
 title: "Self-host no-repository diagnostic test races Git's exit: stdin EPIPE fails the assertion in about 4% of runs"
-description: "GH issue #245: https://github.com/unbraind/pm-vcs/issues/245 · author @unbraind · created 2026-11-29T03:50:02Z · updated 2026-11-29T03:50:02Z"
+description: "GH issue #245: https://github.com/unbraind/pm-vcs/issues/245 · author @unbraind · state reason completed · created 2026-11-29T03:50:02Z · updated 2026-11-30T21:06:00Z"
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#245","github_author:unbraind"
 created_at: "2026-11-29T03:50:02Z"
-updated_at: "2026-11-30T20:26:05.490Z"
+updated_at: "2026-12-01T17:25:05.164Z"
+closed_at: "2026-11-30T21:05:59Z"
+completed_at: "2026-11-30T21:05:59Z"
 author: pm-github
 comments[7]{created_at,author,text}:
   "2026-11-30T19:46:50.726Z",codex-agent,"Reproduced on main at 09487a7: 15 of 800 single-entry readTreeBlobs calls and 10 of 10 pipe-filling calls threw the launch diagnostic for EPIPE. A direct Git sample confirmed that status 128 and Git's fatal no-repository stderr were still available. Scope is the self-host batch reader and its tests. The identity audit has a comparable stdin diagnostic precedence issue in a separate script."
@@ -24,14 +26,15 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TELEMETRY_DISABLED=1 PM_SENTRY_DISABLED=1 node --test --test-concurrency=2 --test-name-pattern='every child launch has an explicit nonambient environment' test/test-environment.test.ts,project,codex-agent,"2026-11-30T20:18:47.335Z",local_mutation,fix/no-repository-diagnostic-epipe
 docs[1]{path,scope,note}:
   ARCHITECTURE.md,project,Documents the shared staged and committed self-host reader
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-11-30T21:05:59Z; closing PR https://github.com/unbraind/pm-vcs/pull/250 (\"Preserve Git refusal when self-host stdin gets EPIPE\")"
+github_close_reason: "Closed on GitHub as completed on 2026-11-30T21:05:59Z; closing PR https://github.com/unbraind/pm-vcs/pull/250 (\"Preserve Git refusal when self-host stdin gets EPIPE\")"
+github_closed_at: "2026-11-30T21:05:59Z"
 github_created_at: "2026-11-29T03:50:02Z"
 github_link_only: false
 github_number: 245
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-11-29T03:50:02Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-11-30T21:06:00Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/245"
-body: "The no-repository fixture in the self-host tests can receive a stdin `EPIPE` diagnostic when Git exits before the parent process writes the `cat-file` request. The assertion accepts only the nonzero-exit diagnostic, so the test fails intermittently. It was measured at **29 failures in 800 attempts** on the snapshot-reader fix branch (head `fa1b68f`), and it reproduces on the previous head too, so it is a pre-existing race, not a regression. It shows up as the single failure in local `npm run release:check` runs; CI has passed so far.\n\n## Expected\n- The parent treats an `EPIPE` on the request write, followed by Git's nonzero exit, as the same refusal as the nonzero-exit path, and reports Git's diagnostic. Or the test makes the order deterministic, for example by waiting for Git's exit before asserting, without accepting arbitrary errors.\n- A loop or stress test (for example 800 iterations) passes with zero failures and fails if the handling is reverted.\n\nRecorded on a local tracker branch as `pm-vcs-selfhost-cat-file-epipe`. This issue is the durable record."
+body: "The no-repository fixture in the self-host tests can receive a stdin `EPIPE` diagnostic when Git exits before the parent process writes the `cat-file` request. The assertion accepts only the nonzero-exit diagnostic, so the test fails intermittently. It was measured at **29 failures in 800 attempts** on the snapshot-reader fix branch (head `fa1b68f`), and it reproduces on the previous head too, so it is a pre-existing race, not a regression. It shows up as the single failure in local `npm run release:check` runs; CI has passed so far.\n\n## Expected\n- The parent treats an `EPIPE` on the request write, followed by Git's nonzero exit, as the same refusal as the nonzero-exit path, and reports Git's diagnostic. Or the test makes the order deterministic, for example by waiting for Git's exit before asserting, without accepting arbitrary errors.\n- A loop or stress test (for example 800 iterations) passes with zero failures and fails if the handling is reverted.\n\nRecorded on a local tracker branch as `pm-vcs-selfhost-cat-file-epipe`. This issue is the durable record.\n\n---\n\n### GitHub comments (1)\n\n> **@unbraind** (2026-11-30T20:28:48Z)\n>\n> The fix in [#250](https://github.com/unbraind/pm-vcs/pull/250) at `501cd9db3b6def3a935b403d9b6c5a3dc5856f94` is currently blocked by a test-isolation check, not by a repeat of the original Git diagnostic failure. [Node 22 quick shard 6](https://github.com/unbraind/pm-vcs/actions/runs/46501737165/job/142141444556) and [Node 26 coverage shard 6](https://github.com/unbraind/pm-vcs/actions/runs/46501737165/job/142141444810) both report `test/self-host.test.ts omits or cannot prove nonambient child env`. The new direct `git cat-file --batch` fixture call has `cwd`, `encoding` and `stdio`, but no explicit `env`. Use the fixture's existing isolated child environment for that probe, preserve the stderr comparison, and require both shards green. This is separate from the streamed identity-audit behavior in #249."

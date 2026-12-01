@@ -6,7 +6,7 @@ status: open
 priority: 2
 tags[3]: follow-up,"gh:unbraind/pm-vcs#254",testing
 created_at: "2026-12-01T00:07:05.647Z"
-updated_at: "2026-12-01T00:08:59.765Z"
+updated_at: "2026-12-01T17:25:05.573Z"
 author: codex-agent
 acceptance_criteria: Settle owned work and retry transient removal failures within a bound. Attempt all owned roots and retain persistent errors. Verify with focused Node 22 controls without changing lock assertions.
 files[5]{path,scope}:
@@ -15,5 +15,14 @@ files[5]{path,scope}:
   test/helpers/tmp.ts,project
   test/tracker-admission.test.ts,project
   test/tracker-capture-races.test.ts,project
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-01T00:06:11Z"
+github_link_only: false
+github_number: 254
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-01T00:06:11Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/254"
 body: ""
