@@ -332,7 +332,8 @@ test("PM provenance stays absent without a matching recorded event, and unsafe i
   await client.init("unrecorded", { defaults: true, author: "fixture" });
   const first = (await client.create({ type: "Task", title: "One item", author: "different-author" })).item;
   const second = (await client.create({ type: "Task", title: "Another item", author: "different-author" })).item;
-  const env = testEnvironment({ ...childEnvironment, HOME: root, PM_AUTHOR: "fixture" });
+  // Pass only PATH from the runner so its CI markers cannot invent recorded provenance.
+  const env = testEnvironment({ ...childEnvironment, HOME: root, PM_AUTHOR: "fixture" }, { PATH: process.env.PATH });
   for (const item of [first, second]) execFileSync(process.execPath, [pmExecutable, "--no-extensions", "update", item.id, "--description", "no inferred provenance"], { cwd: root, env });
   const repo = Repository.init(root, "main", { recordPaths: ["**/*.toon"], recordPolicy: {} }); repo.stage([]); repo.commit({ message: "tracker", author }, now);
   const plain = edit(repo, "text.txt", "plain\n", author, ["../unsafe", "missing-item", first.id, second.id]);
