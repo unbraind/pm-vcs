@@ -367,6 +367,7 @@ test("release gate free-space guards enforce both resources on the workspace and
   const root = mkdtempSync(join(tmpdir(), "pm-vcs-gate-space-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const fixture = gateFixture(root);
+  const docs = readFileSync(new URL("../docs/ci-tiers.md", import.meta.url), "utf8");
   for (const step of gateScripts()) for (const target of [".", fixture.runner]) {
     for (const [kib, inodes] of [[20_971_519, 1_200_000], [20_971_520, 1_199_999], [20_971_520, 1_200_000]]) {
       const result = executeGate(step, fixture, {
@@ -379,6 +380,7 @@ test("release gate free-space guards enforce both resources on the workspace and
         assert.match(result.stderr, /(?:workspace|runner scratch) has \d+ bytes and \d+ inodes free; release gate requires 20 GiB and 1200000 inodes/u);
         assert.match(result.stdout, /^gate storage preflight\n  workspace free: \d+ bytes, \d+ inodes\n  runner scratch free: \d+ bytes, \d+ inodes\n/u);
         assert.deepEqual(result.stdout.match(/^gate storage [^\n]+/gmu), ["gate storage preflight", "gate storage after-cleanup"]);
+        assert.match(docs, /A preflight refusal goes directly\s+to the after-cleanup report/u);
       }
       if (existsSync(fixture.output)) {
         const reports = readFileSync(fixture.output, "utf8").trimEnd().slice("reports=".length);
