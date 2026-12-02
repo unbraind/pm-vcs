@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { parseDocument } from "yaml";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -443,7 +443,7 @@ test("release gate documents a failing result and retains outputs when group exi
 });
 
 const groupProgram = `import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 const GATE_WITNESS = process.env.GATE_WITNESS;
@@ -468,7 +468,7 @@ if (process.argv[2] === "worker") {
       writeLast();
     }
   }, 50);
-  writeFileSync(GATE_WITNESS + ".ready", "ready");
+  if (GATE_MODE !== "never-ready") writeFileSync(GATE_WITNESS + ".ready", "ready");
   setInterval(() => {}, 1000);
 } else {
   process.on("SIGINT", () => {
@@ -481,7 +481,8 @@ if (process.argv[2] === "worker") {
   });
   const identity = readFileSync("/proc/self/stat", "utf8");
   const group = Number(identity.slice(identity.lastIndexOf(") ") + 2).split(" ")[2]);
-  writeFileSync(GATE_WITNESS, JSON.stringify({ group, worker: worker.pid, scratch: TMPDIR }));
+  writeFileSync(GATE_WITNESS + ".pending", JSON.stringify({ group, worker: worker.pid, scratch: TMPDIR }));
+  renameSync(GATE_WITNESS + ".pending", GATE_WITNESS);
   if (GATE_MODE === "normal") {
     const timer = setInterval(() => {
       try { readFileSync(GATE_WITNESS + ".ready"); }
@@ -510,10 +511,29 @@ function gateProcessPresent(id: number): boolean {
   }
 }
 
-/** Exercise a real Actions-style Bash script with a group whose worker outlives its leader. */
-async function runGroupWitness(step: GateStep, mode: "cascade" | "term" | "normal" | "interrupt" | "stubborn"): Promise<void> {
+type GroupWitness = { group: number; worker: number; scratch: string };
+
+/** Read the atomically published identity before using it to signal a process group. */
+function readGroupWitness(path: string): GroupWitness {
+  const witness = JSON.parse(readFileSync(path, "utf8")) as GroupWitness;
+  assert.ok(Number.isSafeInteger(witness.group) && witness.group > 1);
+  assert.ok(Number.isSafeInteger(witness.worker) && witness.worker > 1);
+  return witness;
+}
+
+/** Keep the witness available for assertions after the launcher has been cleaned up. */
+function groupWitnessFixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "pm-vcs-gate-group-"));
-  const fixture = gateFixture(root);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return { root, fixture: gateFixture(root) };
+}
+
+/** Exercise a real Actions-style Bash script with a group whose worker outlives its leader. */
+async function runGroupWitness(
+  step: GateStep,
+  mode: "cascade" | "term" | "normal" | "interrupt" | "stubborn" | "never-ready",
+  { root, fixture }: ReturnType<typeof groupWitnessFixture>,
+): Promise<void> {
   const script = join(root, "workflow.sh");
   const program = join(root, "group.mjs");
   writeFileSync(script, "export NODE_OPTIONS=--network-family-autoselection-attempt-timeout=5000\n" + step.run);
@@ -530,18 +550,18 @@ async function runGroupWitness(step: GateStep, mode: "cascade" | "term" | "norma
   let spawnError: Error | undefined;
   runner.once("error", error => { spawnError = error; });
   const exited = () => spawnError !== undefined || runner.exitCode !== null || runner.signalCode !== null;
-  let owned: { group: number; worker: number; scratch: string } | undefined;
+  let owned: GroupWitness | undefined;
   let launcherPid: number | undefined;
   try {
-    await waitForGateWitness(() => exited() || (
-      existsSync(fixture.witness) && existsSync(fixture.witness + ".ready")
-    ), "command group never became ready");
+    await waitForGateWitness(() => exited() || existsSync(fixture.witness), "command group never published its witness");
     assert.ifError(spawnError);
     assert.ok(existsSync(fixture.witness), "step failed before it started the command group");
-    owned = JSON.parse(readFileSync(fixture.witness, "utf8")) as NonNullable<typeof owned>;
-    assert.ok(Number.isSafeInteger(owned.group) && owned.group > 1);
+    owned = readGroupWitness(fixture.witness);
     launcherPid = Number(readFileSync(fixture.witness + ".launcher", "utf8"));
     assert.equal(launcherPid, runner.pid, "runner signals must reach the launcher directly");
+    const ready = () => existsSync(fixture.witness + ".ready");
+    await waitForGateWitness(() => exited() || ready(), "command group never became ready", mode === "never-ready" ? 250 : undefined);
+    assert.ok(ready(), "step exited before the worker became ready");
     if (mode === "cascade" || mode === "interrupt" || mode === "stubborn") {
       assert.equal(runner.kill("SIGINT"), true);
       await waitForGateWitness(() => !gateProcessPresent(owned!.group), "command leader did not exit on SIGINT");
@@ -560,24 +580,46 @@ async function runGroupWitness(step: GateStep, mode: "cascade" | "term" | "norma
     if (launcherPid && launcherPid !== runner.pid && gateProcessPresent(launcherPid)) process.kill(launcherPid, "SIGTERM");
     if (!exited()) runner.kill("SIGKILL");
     await waitForGateWitness(exited, "fixture runner did not exit");
-    rmSync(root, { recursive: true, force: true });
+    if (owned) {
+      const { group } = owned;
+      await waitForGateWitness(() => !gateProcessPresent(-group), "fixture group did not exit");
+    }
   }
 }
 
-test("every storage step receives runner cancellation and forwards escalation after its leader exits", { skip: process.platform !== "linux" }, async () => {
+test("every storage step receives runner cancellation and forwards escalation after its leader exits", { skip: process.platform !== "linux" }, async t => {
   for (const file of ["ci.yml", "ci-deep.yml", "dependency-refresh.yml"]) {
     const workflow = parseDocument(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"), { uniqueKeys: true });
     assert.deepEqual(workflow.errors, []);
     const jobs = Object.values(workflow.toJS().jobs) as { steps?: GateStep[] }[];
     const steps = jobs.flatMap(job => job.steps ?? []).filter(step => step.run?.includes(".github/scripts/run-storage-gate.ts"));
     assert.ok(steps.length > 0);
-    for (const step of steps) await runGroupWitness(step, "cascade");
+    for (const step of steps) await runGroupWitness(step, "cascade", groupWitnessFixture(t));
   }
 });
 
-test("storage cleanup waits for lingering workers after clean exit, SIGTERM and forced cancellation", { skip: process.platform !== "linux" }, async () => {
+test("storage cleanup waits for lingering workers after clean exit, SIGTERM and forced cancellation", { skip: process.platform !== "linux" }, async t => {
   const step = gateStep("ci-deep.yml", "deep", "Full release gate");
-  for (const mode of ["normal", "term", "interrupt", "stubborn"] as const) await runGroupWitness(step, mode);
+  for (const mode of ["normal", "term", "interrupt", "stubborn"] as const) await runGroupWitness(step, mode, groupWitnessFixture(t));
+});
+
+test("group fixture terminates the recorded group when the worker never becomes ready", { skip: process.platform !== "linux" }, async t => {
+  const step = gateStep("ci-deep.yml", "deep", "Full release gate");
+  const setup = groupWitnessFixture(t);
+  const { witness } = setup.fixture;
+  try {
+    await assert.rejects(runGroupWitness(step, "never-ready", setup), /command group never became ready/u);
+    const { group, worker } = readGroupWitness(witness);
+    assert.equal(gateProcessPresent(-group), false, "readiness timeout left the recorded group alive");
+    assert.equal(gateProcessPresent(worker), false, "readiness timeout left the recorded worker alive");
+  } finally {
+    // Reap the fixture even if the helper regresses and leaves its group alive.
+    if (existsSync(witness)) {
+      const { group } = readGroupWitness(witness);
+      if (gateProcessPresent(-group)) process.kill(-group, "SIGKILL");
+      await waitForGateWitness(() => !gateProcessPresent(-group), "regression fixture group did not exit");
+    }
+  }
 });
 
 test("release gate refuses an output directory or symlink it did not create", { skip: process.platform !== "linux" }, t => {

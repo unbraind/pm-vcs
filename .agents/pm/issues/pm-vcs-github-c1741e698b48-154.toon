@@ -6,12 +6,12 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#154","github_author:unbraind"
 created_at: "2026-10-26T22:36:32Z"
-updated_at: "2026-12-02T20:15:13.524Z"
+updated_at: "2026-12-02T21:55:26.365Z"
 author: pm-github
 dependencies[2]{id,kind,created_at,author,source_kind,author_source}:
   pm-vcs-ci-disk-reserve,related,"2026-11-30T09:52:46.648Z",pm-github,"cli:update:dep",detected
   pm-vcs-phase6packs,related,"2026-11-30T09:52:46.648Z",pm-github,"cli:update:dep",detected
-comments[25]{created_at,author,text}:
+comments[28]{created_at,author,text}:
   "2026-12-02T20:10:45.881Z",codex-sol,"Review round for PR #256. After the main merge, restored the tracker item and journal from main and re-recorded the branch evidence through the pinned CLI. The prior branch journal and its provenance remain available in the pre-merge commits. The item stays open and unclaimed during this round."
   "2026-12-02T20:10:48.086Z",codex-sol,"Historical evidence originally recorded by codex-agent at 2026-12-01T06:34:44.978Z.\n\nReproduced before edits: the archived Node 22 job had 2,070/2,070 npm tests and 100% in all four coverage dimensions, then 1,311/2,061 Bun tests and 750 failures after the first native receipt-link ENOSPC. Current main already isolates scratch and runs deep npm and Bun in separate jobs. A bounded replay of its real shell step retired the native namespace receipt but left dist and coverage/tmp in place; a second invocation under a synthetic one-gate budget refused those leftovers. Keep the existing per-gate isolation and thresholds, add owned workspace output cleanup and scoped byte/inode inventory, and preserve the coverage evidence explicitly consumed by CI. The original host byte-versus-inode limit was not logged."
   "2026-12-02T20:10:50.654Z",codex-sol,"Historical evidence originally recorded by codex-agent at 2026-12-01T06:51:54.691Z.\n\nEight isolated behavioral revert controls each failed one named regression with exit 1: retain dist and coverage on exit; omit the raw V8 measurement; remove the byte floor; remove the inode floor; drop report handoff; accept pre-existing output directories; follow a shard directory symlink; omit the deep PR-head checkout. The real workflow-step fixtures model consecutive invocations, normal and exit-7 runs, native namespace receipts, and disposable V8/raw/build output. The archived later diagnostic attempt allocated 4,083,204 KiB of owned scratch and filesystem inode usage increased by 974,900. The bounded baseline left 2,060 KiB and five workspace inodes after cleanup. The original host's exhausted resource remains unknown."
@@ -37,6 +37,9 @@ comments[25]{created_at,author,text}:
   "2026-12-02T20:12:10.739Z",codex-sol,"PRRT_kwDOToJT7M696XcZ is inaccurate for the configured runner. On ubuntu-latest at head 8d04753bc0b68a0b6bbe23b13e77d7930222fc62, the quick release gate measured 92,481,445,888 free bytes and 17,639,923 free inodes on both volumes at preflight, then successfully ran its command. The raw job log contains preflight, before-gate, before-cleanup and after-cleanup. The earlier hosted Node 22 Bun job measured 96,138,018,816 free bytes at gate entry. Keep the measured floor. Quick evidence: https://github.com/unbraind/pm-vcs/actions/runs/46637051431/job/142606380873. Deep evidence: https://github.com/unbraind/pm-vcs/actions/runs/46594944381/job/142461607260."
   "2026-12-02T20:12:13.298Z",codex-sol,"PRRT_kwDOToJT7M6-At_v: the 09:35 handoff describes head 103a09e51230952fc2a0fd6795475ad2e88edede. The receipt was later committed to the branch, and the original CI evidence applies only to its named head. GitHub reported success for the later remote head 8d04753bc0b68a0b6bbe23b13e77d7930222fc62 in Quick CI 46637051431, CI Deep 46637051436 and CodeQL 46637051316. The merged review head requires its own CI evidence. The earlier handoff wording is superseded."
   "2026-12-02T20:15:13.522Z",codex-sol,"Review regression evidence on Node 22.23.4: node --test --test-concurrency=2 test/dependency-refresh-workflow.test.ts passed 18/18 with zero skips, failures or cancellations via pinned pm test. PRRT_kwDOToJT7M696Xc4 was fixed by 103a09e51230952fc2a0fd6795475ad2e88edede. Restoring the previous guide in a disposable snapshot failed the free-space guards case (0/1, exit 1) at the assertion that preflight refusal goes directly to after-cleanup. PRRT_kwDOToJT7M69_9zk was fixed by 3cb122488d716170724eaadab6c60b67f175e1f8. Removing just the AbortSignal from the asynchronous du call failed the cancellation case (0/1, exit 1) at cancellation must interrupt slow diagnostics. PRRT_kwDOToJT7M6-At_v receipt control verified open and unclaimed state, a byte-identical main history prefix and an explicit superseding receipt naming both heads. Substituting the pre-replay journal failed the prefix check. Omitting only the superseding entry from the replayed snapshot failed the receipt check. The pinned merge reconciliation reported zero entries rehashed and zero patches repaired. Local scope is the named test file and repository integrity gates. The PR checks page supplies the exact pushed head results: https://github.com/unbraind/pm-vcs/pull/256/checks."
+  "2026-12-02T20:48:08.308Z",codex-sol,"CI checkpoint at the 30-minute cutoff, 2026-12-02T20:47:48Z, for pushed head d2566ae83c8575767bce5cb8b4252318fbe2ae38. Quick CI passed 23/23 jobs, including the release gate and merged coverage at 100% lines, statements, functions and branches: https://github.com/unbraind/pm-vcs/actions/runs/46961741167. The ubuntu-latest release-gate job measured 92,480,393,216 bytes and 17,639,763 inodes free on both tested paths and passed: https://github.com/unbraind/pm-vcs/actions/runs/46961741167/job/143751561242. CodeQL passed: https://github.com/unbraind/pm-vcs/actions/runs/46961740937. All four Node 22/26 npm and Bun deep jobs were in progress: https://github.com/unbraind/pm-vcs/actions/runs/46961741003. No failures were reported at the cutoff. The item remains open and unclaimed."
+  "2026-12-02T21:51:47.853Z",codex-sol,"PRRT_kwDOToJT7M6-1dw1: the only open review thread on PR #256 identifies a fixture timeout that can leave a Linux process group alive. Publish the witness atomically, capture its group before waiting for readiness, and exercise a worker that never publishes readiness. Keep the existing tracker item open and unclaimed."
+  "2026-12-02T21:55:26.365Z",codex-sol,"PRRT_kwDOToJT7M6-1dw1: the fixture publishes its group witness through an atomic rename and captures the validated identity before the readiness wait. The never-ready case verifies that neither the recorded process group nor its worker survives the readiness timeout. On Node 22.23.4 with pinned pm 2026.11.24, node --test --test-concurrency=2 test/dependency-refresh-workflow.test.ts passed 19/19 with zero failures, skips or cancellations. In a disposable checkout, moving only the ownership assignment back below the readiness wait made the isolated regression fail 0/1 (Node exit 1, pm exit 5): readiness timeout left the recorded group alive. The regression reclaimed that group after the failure. The tracker item remains open and unclaimed."
 files[7]{path,scope,note}:
   .github/scripts/run-storage-gate.ts,project,Measure both preflight volumes and retain cancellation handlers through cleanup; Track group through worker exit and abort optional measurements on cancellation
   .github/workflows/ci-deep.yml,project,Native Bun builds inside its disposable gate before npm packing; Exec gives the launcher the workflow step entry PID
@@ -44,8 +47,8 @@ files[7]{path,scope,note}:
   .github/workflows/dependency-refresh.yml,project,Exec gives the launcher the workflow step entry PID
   test/ci-codeql.test.ts,project,Engines-floor test verifies the shard consumer inside the gate shell
   test/ci-shards.test.ts,project,Reject builds relocated outside either shard storage gate
-  test/dependency-refresh-workflow.test.ts,project,Real Bun pack witness and SIGINT/SIGTERM cleanups during command diagnostics and removal
-tests[5]:
+  test/dependency-refresh-workflow.test.ts,project,Real Bun pack witness and SIGINT/SIGTERM cleanups during command diagnostics and removal; Readiness timeout regression verifies the recorded Linux group and worker are terminated
+tests[6]:
   - command: node --test --test-concurrency=2 test/dependency-refresh-workflow.test.ts test/ci-shards.test.ts test/ci-routing.test.ts test/ci-codeql.test.ts test/exact-gates.test.ts test/self-host.test.ts
     scope: project
     timeout_seconds: 1200
@@ -82,6 +85,13 @@ tests[5]:
     provenance:
       author: codex-sol
       created_at: "2026-12-02T20:12:08.175Z"
+      source_kind: local_mutation
+      source_ref: fix/release-gate-runner-storage
+  - command: "node --test --test-concurrency=2 --test-name-pattern=\"group fixture terminates the recorded group\" test/dependency-refresh-workflow.test.ts"
+    scope: project
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-02T21:52:51.921Z"
       source_kind: local_mutation
       source_ref: fix/release-gate-runner-storage
 docs[2]{path,scope}:
