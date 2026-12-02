@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "aad56b1c-185c-4473-b375-61591104cb52",
+  "item_path": ".agents/pm/issues/pm-vcs-github-c1741e698b48-154.toon",
+  "item_id": "pm-vcs-github-c1741e698b48-154",
+  "requested_preference": "ours",
+  "requested_preference_applied": false,
+  "conflict_resolution": "latest_document_update",
+  "fields_from_theirs": [
+    "description",
+    "github_updated_at",
+    "body"
+  ],
+  "union_fields": [],
+  "merged_field_hashes": {
+    "description": "e8a8b3bc641e44b78b6b1c3b6e00cf82f5b8a81a19db44ce130ef9dc13f4aaf4",
+    "github_updated_at": "5cda58f599e9b8ff2aea54d20ca4a1a019544bb574761d173611fdebd66848af",
+    "body": "b4b09b5df240761518b6f0cb923e7c114fe070bcdf2c60fabac7371b5a70fa5a"
+  },
+  "decisions": [],
+  "operation": {
+    "kind": "merge",
+    "original_head": "8d04753bc0b68a0b6bbe23b13e77d7930222fc62",
+    "original_blob": "d0f4284ec9cfbadc1c7a3f05462c6e0ca982dab6"
+  },
+  "state": "reconciled",
+  "created_at": "2026-12-02T01:55:43.120Z",
+  "value_availability": "hash_only",
+  "value_policy": "bounded_non_sensitive_scalars_v1",
+  "reconciled_at": "2026-12-02T20:14:51.316Z"
+}
