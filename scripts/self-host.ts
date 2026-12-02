@@ -1334,7 +1334,10 @@ function selectBootstrapPublication(control: string, destination: string, bundle
   for (const name of bundle === undefined ? fs.readdirSync(directory) : []) {
     if (!name.startsWith(prefix)) continue;
     const path = join(directory, name);
-    const expected = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    // Read candidate discovery through the default export: the suite's fs
+    // doubles patch that object, and Bun does not rebind named builtin
+    // imports, so a bare lstatSync here would bypass them on that runtime.
+    const expected = fs.lstatSync(path, { bigint: true, throwIfNoEntry: false });
     if (expected === undefined) continue;
     // Find legacy journals even for leaves the final candidate check will refuse.
     candidates.set(path, expected);

@@ -946,7 +946,7 @@ test("readTreeBlobs refuses a directory without a repository", async () => {
   }
 });
 
-test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", async (t: TestContext) => {
+test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", async () => {
   const entries: readonly TreeEntry[] = [{ mode: "100644", sha: "a".repeat(40), path: "x" }];
   const cases = [
     { stdin: "EPIPE" as const, launch: null, timeout: false, malformed: false, silent: false, status: 128, signal: null, message: "self-host: git cat-file --batch failed: Git refused the request" },
@@ -969,7 +969,12 @@ test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", asyn
     child.stderr = new Readable({ read: () => {} });
     child.stdin = new Writable({ write: (_chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void): void => { callback(); } });
     child.kill = () => false;
-    t.mock.method(childProcess, "spawn", () => {
+    // The deadline double: nothing exits, only the replaced setTimeout ends the
+    // run. Restored in finally, so it works identically on Node and Bun.
+    const deadline = new ModuleMocks();
+    const nativeSetTimeout = globalThis.setTimeout;
+    const spawned = new ModuleMocks();
+    spawned.method(childProcess, "spawn", () => {
       process.nextTick(() => {
         if (launch !== null) {
           child.emit("error", Object.assign(new Error(launch), { code: "ENOENT" }));
@@ -988,19 +993,18 @@ test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", asyn
       });
       return child;
     });
-    if (timeout) t.mock.timers.enable({ apis: ["setTimeout"] });
+    if (timeout) {
+      deadline.method(globalThis, "setTimeout", ((callback: (...args: unknown[]) => void, _ms?: number) => {
+        (nativeSetTimeout as unknown as (callback: (...args: unknown[]) => void, ms?: number) => NodeJS.Timeout)(callback, 0);
+        return undefined as unknown as NodeJS.Timeout;
+      }) as typeof setTimeout);
+    }
     syncBuiltinESMExports();
     try {
-      if (timeout) {
-        // Nothing exits; only the mocked stream deadline ends the run.
-        const pending = readTreeBlobs(".", entries);
-        t.mock.timers.tick(120_000);
-        await assert.rejects(async () => pending, { message });
-      } else {
-        await assert.rejects(() => readTreeBlobs(".", entries), { message });
-      }
+      await assert.rejects(() => readTreeBlobs(".", entries), { message });
     } finally {
-      t.mock.restoreAll();
+      spawned.restoreAll();
+      deadline.restoreAll();
       syncBuiltinESMExports();
     }
   }
@@ -1017,7 +1021,7 @@ test("readTreeSnapshot refuses a staged tree that drops the configuration", asyn
 });
 
 
-test("the staged snapshot keeps a tracked symlink's historical bundle bytes", async () => {
+test("the staged snapshot keeps a tracked symlink's historical bundle bytes", { skip: process.platform === "win32" }, async () => {
   const f = fixture();
   try {
     symlinkSync("README.md", join(f.root, "link.md"));
@@ -2623,7 +2627,7 @@ test("compareTrees truncates the absent-blob list when more than 5 are missing",
 // symbolic links, so a pull request can commit a lexically innocent
 // `selfhost.bundle` that points outside the tree, or make an ancestor a link
 // and keep an ordinary-looking nested path. writeFileSync follows both.
-test("resolveBundleTarget refuses a symlinked bundle and a symlinked ancestor", () => {
+test("resolveBundleTarget refuses a symlinked bundle and a symlinked ancestor", { skip: process.platform === "win32" }, () => {
   const root = mkdtempSync(join(tmpdir(), "pm-vcs-symlink-root-"));
   const outside = mkdtempSync(join(tmpdir(), "pm-vcs-symlink-outside-"));
   temps.push(root, outside);
@@ -2884,6 +2888,12 @@ test("batch framing refuses a declared blob beyond the reader's per-blob bound",
     assert.throws(
       () => parseBatchResponse(Buffer.from(`${sha} blob ${64 * 1024 * 1024 + 1}\n`), [entry]),
       /buffers at most 67108864 bytes per blob/,
+    );
+    // A declaration exactly at the bound is accepted at the header; only the
+    // absent payload then ends the answer, without allocating the bound.
+    assert.throws(
+      () => parseBatchResponse(Buffer.from(`${sha} blob ${64 * 1024 * 1024}\n`), [entry]),
+      /ended before answering/,
     );
     // A blob exactly at the bound is not refused for its size.
     const exact = Buffer.concat([Buffer.from(`${sha} blob 256\n`), Buffer.alloc(256), Buffer.from("\n")]);
@@ -3154,6 +3164,20 @@ test("the audit suite documents its controlled-child exception to the no-mocks r
   const guidance = suite.slice(start, suite.indexOf("*/", start)).replace(/\s+/gu, " ");
   assert.match(guidance, /launch and stream-outcome failures/u);
   assert.match(guidance, /cannot be produced deterministically/u);
+});
+
+test("symlink fixtures skip platforms that cannot create symlinks unprivileged", () => {
+  const suite = readFileSync(import.meta.filename, "utf8");
+  for (const name of [
+    "the staged snapshot keeps a tracked symlink's historical bundle bytes",
+    "resolveBundleTarget refuses a symlinked bundle and a symlinked ancestor",
+  ]) {
+    const declaration = suite.indexOf(`test("${name}"`);
+    assert.ok(declaration >= 0, `the ${name} fixture must stay discoverable`);
+    const options = suite.slice(declaration, declaration + name.length + 80);
+    assert.match(options, /\{ skip: process\.platform === "win32" \}/u,
+      "a symlink fixture without the Windows skip fails at setup where symlink creation needs a privilege");
+  }
 });
 
 test("working writer documents the excluded configuration exception", () => {
