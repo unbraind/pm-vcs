@@ -24,7 +24,8 @@ import { VerificationRefusal } from "../engine/object-error.ts";
 import { cloneFrom } from "../engine/sync.ts";
 import { buildTree, flattenTree } from "../engine/worktree.ts";
 import { discardChildCoverage } from "./helpers/sandbox.ts";
-import { makeTempDir, packageRoot } from "./helpers/tmp.ts";
+import { packageRoot } from "./helpers/tmp.ts";
+import { disposeFixtures, makeManagedTempDir as makeTempDir } from "./helpers/managed-temp.ts";
 import { waitForFileRemoval } from "./helpers/file-removal.ts";
 import { installPackedExtension, pmExecutable } from "../scripts/pm-environment.ts";
 
@@ -36,11 +37,13 @@ const previousWorkspaceRoot = process.env.PM_SOURCE_WORKSPACE_ROOT;
 /** SIGINT listeners present before any walk, so a leak is detectable per test. */
 const baselineListeners = process.listenerCount("SIGINT");
 
-after(() => {
-  for (const dir of owned.splice(0)) dir.cleanup();
-  for (const _ of pinnedWorkspace.splice(0)) {
-    if (previousWorkspaceRoot === undefined) delete process.env.PM_SOURCE_WORKSPACE_ROOT;
-    else process.env.PM_SOURCE_WORKSPACE_ROOT = previousWorkspaceRoot;
+after(async () => {
+  try { await disposeFixtures(owned); }
+  finally {
+    if (pinnedWorkspace.length > 0) {
+      if (previousWorkspaceRoot === undefined) delete process.env.PM_SOURCE_WORKSPACE_ROOT;
+      else process.env.PM_SOURCE_WORKSPACE_ROOT = previousWorkspaceRoot;
+    }
   }
 });
 
@@ -54,6 +57,8 @@ const author: Signature = { name: "fixture", email: "fixture@example.invalid", t
 
 /** One prepared repository with a real PM tracker inside its root, untracked. */
 interface Fixture {
+  /** Owns subprocess close before deletion of the test repository. */
+  readonly lifetime: ReturnType<typeof makeTempDir>;
   /** Repository working-tree root. */
   readonly root: string;
   /** Tracker storage root, inside the repository root. */
@@ -102,6 +107,7 @@ async function setup(clonedRoot?: string): Promise<Fixture> {
   process.env.PM_SOURCE_WORKSPACE_ROOT = root;
   const harnessFixture = harness;
   return {
+    lifetime: dir,
     root,
     pmRoot,
     repository,
@@ -503,7 +509,7 @@ test("worker completion observes a receipt removed before watcher registration",
     writeFileSync(receipt, "finished");
     rmSync(receipt);
     await waitForFileRemoval(receipt, 100);
-  } finally { dir.cleanup(); }
+  } finally { await dir.cleanup(); }
 });
 
 test("a walk killed mid-flight resumes from the durable state without retesting judged changes", { timeout: 300_000 }, async (t) => {
@@ -523,7 +529,18 @@ test("a walk killed mid-flight resumes from the durable state without retesting 
     if (++arrivals === 2) { blockedSocket = socket; server.emit("candidate-blocked"); }
     else socket.end();
   });
-  t.after(async () => { for (const socket of sockets) socket.destroy(); await new Promise<void>(resolve => { server.close(() => resolve()); }); });
+  const crash: { child?: ReturnType<typeof spawn>; closed?: Promise<unknown> } = {};
+  const workerReceipt = join(fixture.root, ".pmvcs", "BISECT_WORKER");
+  t.after(async () => {
+    try {
+      if (crash.child?.exitCode === null && crash.child.signalCode === null) crash.child.kill("SIGKILL");
+      await crash.closed;
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>(resolve => { server.close(() => resolve()); });
+    }
+    if (existsSync(workerReceipt)) await waitForFileRemoval(workerReceipt);
+  });
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   const address = server.address(); assert.ok(address && typeof address !== "string");
   writeFileSync(join(fixture.root, "probe.js"), `const { appendFileSync, readFileSync } = require("node:fs");
@@ -542,13 +559,15 @@ connect(${address.port}, "127.0.0.1").once("end", () => process.exit(state.start
 
   installPackedExtension(fixture.root);
   const blocked = once(server, "candidate-blocked", { signal: AbortSignal.timeout(120_000) });
-  const child = spawn(process.execPath, [pmExecutable, "vcs", "bisect", "run"], {
+  const child = fixture.lifetime.child(spawn(process.execPath, [pmExecutable, "vcs", "bisect", "run"], {
     cwd: fixture.root,
     stdio: "ignore",
     env: { ...testEnvironment(), ...discardChildCoverage(), PM_AUTHOR: "child-agent", PM_SOURCE_WORKSPACE_ROOT: fixture.root },
-  });
+  }));
+  crash.child = child;
+  crash.closed = once(child, "close");
+  void crash.closed.catch(() => {});
   const childExited = once(child, "exit");
-  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); });
   await Promise.race([blocked, childExited.then(() => { throw new Error("the walk exited before reaching the probe barrier"); })]);
   assert.equal(runsRecorded(countFile), 2, "one judged probe and one explicitly blocked probe started");
   assert.ok(child.kill("SIGKILL"));
@@ -561,7 +580,6 @@ connect(${address.port}, "127.0.0.1").once("end", () => process.exit(state.start
   // Candidate workspaces never move the original checkout, even on SIGKILL.
   assert.equal(fixture.repository.refs.readHead().target, bad);
 
-  const workerReceipt = join(fixture.root, ".pmvcs", "BISECT_WORKER");
   assert.equal(existsSync(workerReceipt), true, "the blocked SDK worker still owns its receipt");
   const refused = await fixture.bisect(["run"]);
   assert.match(refused.errorMessage ?? "", /Another bisect command or test worker/);
@@ -1031,8 +1049,8 @@ test("bisect leases reject live and unknown owners and recover a dead owner", as
   await assert.rejects(withBisectLease(fixture.repository, async () => true), /Unknown bisect lock/);
   writeFileSync(path, "9007199254740991");
   await assert.rejects(withBisectLease(fixture.repository, async () => true), /range|integer|pid/i);
-  const child = spawn(process.execPath, ["-e", ""], { env: testEnvironment(), stdio: "ignore" });
-  await new Promise<void>((resolve) => { child.once("exit", () => { resolve(); }); });
+  const child = fixture.lifetime.child(spawn(process.execPath, ["-e", ""], { env: testEnvironment(), stdio: "ignore" }));
+  await once(child, "close");
   writeFileSync(path, String(child.pid));
   assert.equal(await withBisectLease(fixture.repository, async () => "recovered"), "recovered");
   assert.equal(existsSync(path), false);

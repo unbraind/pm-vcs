@@ -5,9 +5,9 @@ import { testEnvironment } from "./helpers/test-environment.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import fs, { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, readdirSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, mock, test } from "node:test";
 import { makeManagedTempDir } from "./helpers/managed-temp.ts";
@@ -165,4 +165,91 @@ if (process.argv[1]?.endsWith("fixture-lifetime.test.ts")) { const spawn = cp.sp
     assert.match(result.stdout + result.stderr, /PM_TEST_TIME_SCALE/u);
     assert.equal(existsSync(marker), false, "invalid scale must refuse before a fixture process exists");
   } finally { await fixture.cleanup(); }
+});
+
+test("tracker admission teardown reports a persistent fixture error and removes its sibling", async () => {
+  const parent = makeManagedTempDir();
+  const witness = join(parent.root, "tracker-teardown-events");
+  const preload = join(parent.root, "tracker-teardown-fault.mjs");
+  writeFileSync(preload, `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const roots = [];
+    const witness = ${JSON.stringify(witness)};
+    const create = fs.mkdtempSync;
+    fs.mkdtempSync = (prefix, ...args) => {
+      const root = create(prefix, ...args);
+      if (prefix.endsWith("pm-vcs-eng-")) roots.push(fs.realpathSync(root));
+      return root;
+    };
+    const refusal = () => Object.assign(new Error("injected fixture lock failure"), { code: "ENOTEMPTY" });
+    const removeSync = fs.rmSync;
+    fs.rmSync = (path, ...args) => {
+      if (String(path) === roots[0]) throw refusal();
+      return removeSync(path, ...args);
+    };
+    const remove = fs.rmdir;
+    fs.rmdir = (path, callback) => {
+      if (String(path) === roots[0]) {
+        fs.appendFileSync(witness, "first fixture refused\\n");
+        queueMicrotask(() => callback(refusal()));
+        return;
+      }
+      remove(path, error => {
+        if (String(path) === roots[1] && !error) fs.appendFileSync(witness, "sibling removed\\n");
+        callback(error);
+      });
+    };
+    syncBuiltinESMExports();
+  `);
+  try {
+    const child = spawnSync(process.execPath, ["--import", preload, "--test", "--test-reporter=tap",
+      "--test-name-pattern=^relative selection files", fileURLToPath(new URL("./tracker-admission.test.ts", import.meta.url))], {
+      env: testEnvironment({ TMPDIR: parent.root, TMP: parent.root, TEMP: parent.root, PM_VCS_CRASH_TMPDIR: parent.root, NODE_V8_COVERAGE: "" }),
+      encoding: "utf8", timeout: 120_000,
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, 1, child.stdout + child.stderr);
+    assert.match(child.stdout, /failureType: 'hookFailed'/u);
+    assert.match(child.stdout, /Fixture teardown failed after settling owned resources/u);
+    const events = readFileSync(witness, "utf8");
+    assert.ok(events.match(/^first fixture refused$/gmu)!.length > 1, "persistent errors get bounded retries");
+    assert.match(events, /^sibling removed$/mu);
+    assert.equal(readdirSync(parent.root).filter(name => /^pm-vcs-(?:eng|suite)-/u.test(name)).length, 0,
+      "the worker namespace removes even the root whose per-test cleanup failed");
+  } finally { await parent.cleanup(); }
+});
+
+test("temporary root and process namespace request bounded synchronous removal retries", async () => {
+  const parent = makeManagedTempDir();
+  const worker = join(parent.root, "scope-probe.test.ts");
+  const witness = join(parent.root, "rm-options");
+  writeFileSync(worker, `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const remove = fs.rmSync;
+    fs.rmSync = (path, options) => {
+      fs.appendFileSync(${JSON.stringify(witness)}, JSON.stringify({ path, options }) + "\\n");
+      return remove(path, options);
+    };
+    syncBuiltinESMExports();
+    const { makeTempDir } = await import(${JSON.stringify(new URL("./helpers/tmp.ts", import.meta.url).href)});
+    const root = makeTempDir();
+    root.cleanup();
+  `);
+  try {
+    const child = spawnSync(process.execPath, [worker], {
+      env: testEnvironment({ TMPDIR: parent.root, TMP: parent.root, TEMP: parent.root, NODE_V8_COVERAGE: "" }),
+      encoding: "utf8", timeout: 30_000,
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stderr);
+    const removal = readFileSync(witness, "utf8").trim().split("\n").map(line =>
+      JSON.parse(line) as { path: string; options: { maxRetries: number; retryDelay: number } });
+    assert.deepEqual(removal.map(row => basename(row.path).replace(/-[^-]+$/u, "")), ["pm-vcs-eng", "pm-vcs-suite"]);
+    for (const { path, options } of removal) {
+      assert.ok(options.maxRetries > 0 && options.maxRetries <= 10 && options.retryDelay > 0);
+      assert.equal(existsSync(path), false);
+    }
+  } finally { await parent.cleanup(); }
 });

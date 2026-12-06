@@ -23,16 +23,16 @@ import { parseWorkingRecord, renderWorkingRecord } from "../engine/record-format
 import { buildTree, flattenTree } from "../engine/worktree.ts";
 import { exportBundle, importBundle } from "../engine/bundle.ts";
 import { cloneFrom, fetchFrom } from "../engine/sync.ts";
-import { makeTempDir } from "./helpers/tmp.ts";
+import { disposeFixtures, makeManagedTempDir as makeTempDir } from "./helpers/managed-temp.ts";
 process.env.NPM_CONFIG_USERCONFIG = devNull;
 const author: Signature = { name: "fixture", email: "fixture@example.invalid", timestamp: 1, timezoneOffsetMinutes: 0 };
 const options = { message: "Capture tracker", author, allowEmpty: true };
 const scope = { unset: ["parent", "sprint", "release"], author: "fixture" };
 const owned: ReturnType<typeof makeTempDir>[] = [];
 const defaultBoundary = trackerAdmissionBoundary.visit;
-afterEach(() => { trackerAdmissionBoundary.visit = defaultBoundary; for (const dir of owned.splice(0)) dir.cleanup(); });
+afterEach(async () => { trackerAdmissionBoundary.visit = defaultBoundary; await disposeFixtures(owned); });
 /** Allocate only disposable, non-git tracker state. */
-function temp() { const dir = makeTempDir(process.env.PM_VCS_CRASH_TMPDIR); owned.push(dir); return dir.root; }
+function temp() { const dir = makeTempDir(); owned.push(dir); return dir.root; }
 /** Initialize real custom or native SDK documents without ambient relationship defaults. */
 async function fixture(format: "toon" | "json" = "toon", custom = false) {
   const root = temp(); const pmRoot = join(root, ".agents/pm");
@@ -315,10 +315,11 @@ test("one capture session refuses overlapping attempts and releases its local gu
   let release: () => void = () => {}; const paused = new Promise<void>(resolve => { release = resolve; });
   let signal: () => void = () => {}; const entered = new Promise<void>(resolve => { signal = resolve; });
   trackerAdmissionBoundary.visit = async step => { if (step === "item") { signal(); await paused; } };
-  const active = capture.commit(options, new Date(1)); await entered;
-  const overlapping = capture.commit(options, new Date(1));
-  release(); await assert.rejects(overlapping, { code: "tracker_capture_busy" });
-  assert.ok((await active).ok);
+  const active = capture.commit(options, new Date(1));
+  try {
+    await Promise.race([entered, active.then(() => assert.fail("Capture completed before its gate"))]);
+    await assert.rejects(capture.commit(options, new Date(1)), { code: "tracker_capture_busy" });
+  } finally { release(); assert.ok((await active).ok); }
 });
 
 test("structured native capture preserves SDK fields and refuses sparse/conflicted/private paths", async () => {
@@ -498,12 +499,15 @@ test("receipt steps missing from a coherent earlier history snapshot force a res
   trackerAdmissionBoundary.visit = async step => { if (step === "history") { entered(); await committed; } };
   const capture = new TrackerCapture(f.repo, f.pmRoot, { items: [f.a], expectedTip: null });
   let report: ReturnType<TrackerCapture["commit"]> | undefined;
-  await commitItemMutations({ pmRoot: f.pmRoot, transactionId: "same-item-twice", author: "fixture", mutations: [
+  try { await commitItemMutations({ pmRoot: f.pmRoot, transactionId: "same-item-twice", author: "fixture", mutations: [
     { op: "update", id: f.a, options: { ...scope, title: "First step" } }, { op: "update", id: f.a, options: { ...scope, title: "Later step" } },
   ], onTransition: async ({ transition }) => {
-    if (transition === "step_recorded" && report === undefined) { report = capture.commit(options, new Date(1)); await capturedHistory; }
-  } });
-  release(); const result = await report!; assert.equal(result.ok, false); if (result.ok) assert.fail();
+    if (transition === "step_recorded" && report === undefined) {
+      report = capture.commit(options, new Date(1));
+      await Promise.race([capturedHistory, report.then(() => assert.fail("Capture completed before its gate"))]);
+    }
+  } }); } finally { release(); await report; }
+  const result = await report!; assert.equal(result.ok, false); if (result.ok) assert.fail();
   assert.deepEqual(result.retry, [{ id: f.a, reason: "transaction_unverified" }]); assert.equal(f.repo.refs.readHead().target, null);
   trackerAdmissionBoundary.visit = defaultBoundary;
   assert.ok((await capture.commit(options, new Date(2))).ok);
