@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { PmClient } from "@unbrained/pm-cli/sdk";
 import { Repository } from "../engine/repo.ts";
-import { readCliInput } from "../cli-input-file.ts";
+import { CliInputTypeRefusal, readCliInput } from "../cli-input-file.ts";
 import { bisectTestSourceRef } from "../bisect-commands.ts";
 import { installPackedExtension, pmExecutable } from "../scripts/pm-environment.ts";
 import { discardChildCoverage } from "./helpers/sandbox.ts";
@@ -53,17 +53,18 @@ test("installed CLI handles regular, nonregular and oversized input in JSON and 
     const key = `${name}.pem`;
     const { publicKey } = generateKeyPairSync("ed25519");
     writeFileSync(join(root, key), publicKey.export({ type: "spki", format: "pem" }));
-    const regularFileError = json ? /invalid_input_file[\s\S]*regular file/u : /regular file/u;
+    const directoryError = /EISDIR[\s\S]*regular file/u;
+    const specialFileError = /invalid_input_file[\s\S]*regular file/u;
     run(["layer", name, `${name}.txt`, source], json);
     run(["trust-key", "fixture@example.invalid", key], json);
     run(["checkpoint", "policy", "--input", regularInput], json);
     const input = json && process.platform !== "win32" ? devNull : ".";
-    run(["layer", `${name}-refusal`, "destination", input], json, regularFileError);
+    run(["layer", `${name}-refusal`, "destination", input], json, input === "." ? directoryError : specialFileError);
     run(["checkpoint", "policy", "--input", input], json, /readable valid checkpoint JSON/u);
     run(["bundle", "inspect", input], json, /readable input file/u);
     run(["trust-key", "fixture@example.invalid", input], json, /Cannot read the public key file/u);
-    run(["authority", "--principal", "fixture", "--read-token-file", ".", "--erase-token-file", "."], json, regularFileError);
-    run(["link", "descriptor", "--spec", "."], json, regularFileError);
+    run(["authority", "--principal", "fixture", "--read-token-file", ".", "--erase-token-file", "."], json, directoryError);
+    run(["link", "descriptor", "--spec", "."], json, directoryError);
     const oversized = "oversized";
     writeFileSync(join(root, oversized), "[]");
     truncateSync(join(root, oversized), 262145);
@@ -77,7 +78,7 @@ test("descriptor read rejects special files and rechecks a pathname swapped at o
   const fixture = makeTempDir();
   let server: ReturnType<typeof createServer> | undefined;
   try {
-    assert.throws(() => readCliInput(fixture.root), { code: "invalid_input_file" });
+    assert.throws(() => readCliInput(fixture.root), { name: "ObjectStoreError", code: "EISDIR" });
     if (process.platform !== "win32") {
       const fifo = join(fixture.root, "fifo");
       const socket = join(fixture.root, "socket");
@@ -98,7 +99,7 @@ test("descriptor read rejects special files and rechecks a pathname swapped at o
         return fd;
       });
       syncBuiltinESMExports();
-      assert.throws(() => readCliInput(input), { code: "invalid_input_file" });
+      assert.throws(() => readCliInput(input), CliInputTypeRefusal);
       assert.throws(() => fs.fstatSync(fd), { code: "EBADF" });
     }
   } finally {

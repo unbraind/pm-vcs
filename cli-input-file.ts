@@ -1,10 +1,19 @@
 /** Descriptor-bound file input for CLI adapters that accept user-supplied paths. */
-import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync, statSync, type Stats } from "node:fs";
 import { ObjectStoreError } from "./engine/object-error.ts";
 
+/** A directory keeps its established diagnostic while other special inputs use the regular-file refusal. */
+export class CliInputTypeRefusal extends ObjectStoreError {
+  /** Distinguish directories from other nonregular inputs without exposing their paths. */
+  constructor(directory: boolean) {
+    super(directory ? "EISDIR" : "invalid_input_file",
+      directory ? "EISDIR: Input must be a regular file." : "Input must be a regular file.");
+  }
+}
+
 /** Refuse special files without exposing the supplied path or its contents. */
-function requireRegularFile(info: { isFile(): boolean }): void {
-  if (!info.isFile()) throw new ObjectStoreError("invalid_input_file", "Input must be a regular file.");
+function requireRegularFile(info: Stats): void {
+  if (!info.isFile()) throw new CliInputTypeRefusal(info.isDirectory());
 }
 
 /** Read no more than the maximum plus one overflow byte, even if the file grows. */

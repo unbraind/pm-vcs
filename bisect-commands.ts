@@ -2,8 +2,7 @@ import { durability } from "./engine/durability.ts";
 /** Native CLI operations for linked-test-driven bisect sessions. */
 import { spawn } from "node:child_process";
 import { lstatSync, writeFileSync } from "node:fs";
-import { readCliInput } from "./cli-input-file.ts";
-import { ObjectStoreError } from "./engine/object-error.ts";
+import { CliInputTypeRefusal, readCliInput } from "./cli-input-file.ts";
 import { delimiter, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
@@ -135,7 +134,7 @@ export function bisectTestSourceRef(repository: Repository): string {
       return head?.[1] ?? native;
     } catch (error) {
       // A present special file is not a trusted metadata source or an absent marker.
-      if (error instanceof ObjectStoreError && error.code === "invalid_input_file") return native;
+      if (error instanceof CliInputTypeRefusal) return native;
       // Missing or unreadable optional Git metadata cannot establish trust.
     }
     const parent = dirname(directory);
