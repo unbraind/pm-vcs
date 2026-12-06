@@ -318,7 +318,10 @@ test("one capture session refuses overlapping attempts and releases its local gu
   const active = capture.commit(options, new Date(1));
   try {
     await Promise.race([entered, active.then(() => assert.fail("Capture completed before its gate"))]);
-    await assert.rejects(capture.commit(options, new Date(1)), { code: "tracker_capture_busy" });
+    const overlapping = assert.rejects(capture.commit(options, new Date(1)), { code: "tracker_capture_busy" });
+    // Release even when the busy guard regresses and both attempts reach the gate.
+    release();
+    await overlapping;
   } finally { release(); assert.ok((await active).ok); }
 });
 

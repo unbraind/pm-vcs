@@ -6,13 +6,15 @@ status: open
 priority: 2
 tags[3]: follow-up,"gh:unbraind/pm-vcs#254",testing
 created_at: "2026-12-01T00:07:05.647Z"
-updated_at: "2026-12-06T23:23:09.915Z"
+updated_at: "2026-12-06T23:32:43.307Z"
 author: codex-agent
 acceptance_criteria: Settle owned work and retry transient removal failures within a bound. Attempt all owned roots and retain persistent errors. Verify with focused Node 22 controls without changing lock assertions.
-comments[3]{created_at,author,text}:
+comments[5]{created_at,author,text}:
   "2026-12-06T23:03:06.908Z",codex-sol,"Verified on origin/main: the annotation-only fix does not cover the four named suites or synchronous temporary-root removal. Settle owned work, attempt all roots, and prove retries and persistent errors with Node 22 fault controls."
   "2026-12-06T23:10:43.409Z",codex-sol,"Node 22 red controls on origin/main: injected persistent fixture disposal raises the raw ENOTEMPTY hook error before sibling disposal, and neither synchronous removal requests bounded retries. Both focused controls pass after restoring the fix."
   "2026-12-06T23:23:02.779Z",codex-sol,"Node 22 focused checks pass all three cases: real bisect crash recovery, tracker teardown reporting persistent ENOTEMPTY while removing its sibling, and bounded synchronous root and namespace removal. The teardown controls fail 2 of 2 before the implementation. Test typecheck, typecheck and lint pass. The linked affected-file suite is running."
+  "2026-12-06T23:31:03.037Z",codex-sol,"Review identified a regression in the overlap test itself: with the busy guard missing, both promises could wait for the fixture gate. Observe the second promise first, release the gate, then assert its result while still settling the first attempt."
+  "2026-12-06T23:32:38.593Z",codex-sol,"Node 22 review follow-up: removing the busy guard in a process-local control now fails the overlap test at its expected-code assertion and does not time out. Restoring the guard passes the linked single-test command. The first attempt is still awaited on every path."
 files[7]{path,scope}:
   test/bisect.test.ts,project
   test/composition.test.ts,project
@@ -21,8 +23,9 @@ files[7]{path,scope}:
   test/helpers/tmp.ts,project
   test/tracker-admission.test.ts,project
   test/tracker-capture-races.test.ts,project
-tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
   node --test test/fixture-lifetime.test.ts test/bisect.test.ts test/composition.test.ts test/tracker-admission.test.ts test/tracker-capture-races.test.ts,project,1800,codex-sol,"2026-12-06T23:10:51.712Z",local_mutation,fix/pm-vcs-254-1206
+  "node --test --test-name-pattern=\"one capture session\" test/tracker-admission.test.ts",project,120,codex-sol,"2026-12-06T23:31:20.899Z",local_mutation,fix/pm-vcs-254-1206
 docs[1]{path,scope}:
   CHANGELOG.md,project
 github_close_reason: ""
