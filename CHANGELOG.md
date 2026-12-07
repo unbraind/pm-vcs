@@ -65,6 +65,9 @@
 
 ### Fixed
 
+- Validate regular input descriptors in CLI file adapters ([pm-vcs-github-c1741e698b48-248](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-248.toon))
+- Settle and dispose all owned PM fixtures outside annotation ([pm-vcs-jxe5](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-jxe5.toon))
+- Identity audit can mask Git refusal when the streamed batch stdin gets EPIPE ([pm-vcs-github-c1741e698b48-249](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-249.toon))
 - Self-host no-repository diagnostic test races Git's exit: stdin EPIPE fails the assertion in about 4% of runs ([pm-vcs-github-c1741e698b48-245](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-245.toon))
 - Issue-sync PRs can leave the committed self-host bundle stale ([pm-vcs-github-c1741e698b48-228](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-228.toon))
 - Repair scheduled GitHub issue sync failure ([pm-vcs-issue-sync-1116](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-issue-sync-1116.toon))
@@ -195,6 +198,8 @@
 
 ### Dependencies
 
+- Bump minimatch from 11.0.9 to 11.0.10 ([#264](https://github.com/unbraind/pm-vcs/pull/264))
+- Bump the pm-github-workflows group with 2 updates
 - Bump @babel/core ([#231](https://github.com/unbraind/pm-vcs/pull/231))
 - Bump unbraind/pm-github/.github/workflows/pm-github-closeout.yml ([#226](https://github.com/unbraind/pm-vcs/pull/226))
 - Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#224](https://github.com/unbraind/pm-vcs/pull/224))
