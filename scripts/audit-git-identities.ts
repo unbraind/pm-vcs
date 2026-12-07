@@ -146,8 +146,8 @@ export async function streamProcess(
     if (options.input !== undefined) {
       child.stdin?.on("error", (error) => {
         const code = (error as NodeJS.ErrnoException).code;
-        if (code === "EPIPE" && stdinFailure === undefined) {
-          stdinFailure = { code, reason: error.message };
+        if (code === "EPIPE") {
+          stdinFailure ??= { code, reason: error.message };
           return;
         }
         fail(new StreamFailure("stdin", code, null, error.message,

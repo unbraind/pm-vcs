@@ -10,6 +10,9 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
+/** Bound retries for temporary fixture roots and the suite-wide recovery namespace. */
+const fixtureRemoval = { recursive: true, force: true, maxRetries: 8, retryDelay: 25 } as const;
+
 // Own the entire temporary namespace, including ledgers created outside fixture roots.
 // Descendants inherit this scope; a fatal publication child cannot strand its ledgers.
 // Ordinary workers must retain the inherited location of recovery ledgers.
@@ -20,7 +23,7 @@ if (process.argv[1]?.endsWith(".test.ts")) {
   const scope = realpathSync(mkdtempSync(join(parent, "pm-vcs-suite-")));
   process.env.TMPDIR = scope; process.env.TEMP = scope; process.env.TMP = scope;
   const removeScope = rmSync;
-  process.once("exit", () => removeScope(scope, { recursive: true, force: true }));
+  process.once("exit", () => removeScope(scope, fixtureRemoval));
 }
 
 /**
@@ -37,7 +40,7 @@ export function makeTempDir(parent = tmpdir()): { root: string; cleanup(): void 
   return {
     root,
     cleanup(): void {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, fixtureRemoval);
     },
   };
 }
