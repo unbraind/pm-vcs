@@ -2,7 +2,7 @@ import { ObjectStoreError } from "./engine/objects.ts";
 import { writeBundleFile } from "./engine/managed-exports.ts";
 import type { ObjectId } from "./engine/objects.ts";
 /** Thin native bundle commands; the pm host owns registration and compact TOON/JSON rendering. */
-import { readFileSync } from "node:fs";
+import { readCliInput } from "./cli-input-file.ts";
 import { resolve } from "node:path";
 import type { CommandHandlerContext, ExtensionApi } from "@unbrained/pm-cli/sdk/authoring";
 import { ChangeBundleRefusal, exportChangeBundle, importChangeBundle, inspectChangeBundle, parseChangeBundleAuthorization, parseChangeBundleScope } from "./engine/change-bundles.ts";
@@ -18,9 +18,7 @@ function fileOption(context: CommandHandlerContext, name: string): string {
 /** Bound untrusted input before parsing and sanitize filesystem and JSON diagnostics. */
 function bytes(path: string): Buffer {
   try {
-    const value = readFileSync(path);
-    if (value.length > 33554432) throw new Error("Oversized input.");
-    return value;
+    return readCliInput(path, 32 * 1024 * 1024);
   } catch { throw new ChangeBundleRefusal("invalid_change_bundle", "Supply a readable input file of at most 32 MiB."); }
 }
 /** JSON input carries explicit scopes and receiver policy; never resolve policy from the incoming bundle. */

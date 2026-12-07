@@ -56,8 +56,12 @@ test('CodeQL filters inert data and re-includes every executable tracker extensi
 
 test('the engines floor shards the complete test inventory', () => {
   const workflow = parseDocument(readFileSync('.github/workflows/ci.yml', 'utf8'), { strict: true, uniqueKeys: true }).toJS();
-  const steps = workflow.jobs['quick-shard'].steps as {name:string;run?:string}[];
-  assert.equal(steps.find(step=>step.name==='Run quick shard')?.run, 'node test/helpers/ci-shards.ts ${{ matrix.shard }}/8');
+  const steps = workflow.jobs['quick-shard'].steps as { name: string; run: string; env?: { SHARD: string } }[];
+  const shard = steps.find(step => step.name === 'Run quick shard');
+  assert.ok(shard);
+  assert.equal(shard.env?.SHARD, '${{ matrix.shard }}/8');
+  const command = /^exec node \.github\/scripts\/run-storage-gate\.ts [^']+ -c '([^']+)'\s*$/u.exec(shard.run)?.[1];
+  assert.ok(command?.split('\n').map(line => line.trim()).includes('node test/helpers/ci-shards.ts "$SHARD"'));
   assert.match(readFileSync('test/helpers/release-suite.ts', 'utf8'), /every test file must run exactly once/);
 });
 

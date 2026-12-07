@@ -6,9 +6,9 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#241","github_author:unbraind"
 created_at: "2026-11-26T19:05:23Z"
-updated_at: "2026-11-30T20:13:02.947Z"
+updated_at: "2026-12-07T14:48:13.724Z"
 author: pm-github
-comments[9]{created_at,author,text}:
+comments[12]{created_at,author,text}:
   "2026-11-30T17:00:04.766Z",codex-agent,"On main 09487a7 the named native metadata presence test failed 0/1: a captured JSON null was accepted after the entry disappeared instead of producing bad_tombstone. The original premature EOF case passed 1/1 even on main and is not an independent revert proof. Draft PR #242 contains a prior implementation. Reusing reviewed source candidates from its Git objects while checking remaining engine reads and compatibility against the current base."
   "2026-11-30T17:10:14.744Z",codex-agent,"The CLI file adapters are a separate component. Follow-up #248 covers direct input reads in the bisect, change-bundle, checkpoint, composition, and signing adapters. The engine now validates borrowed fragment, pack, and publication descriptors before byte reads, including empty ranges. Repo controls, schema inputs, operator file inputs and the identity used for a permission repair also use checked descriptors."
   "2026-11-30T17:18:37.508Z",codex-agent,"Eleven isolated single-function behavioral reverts each failed its named regression. Removing open-time identity, stage selection, or streaming stamp checks separately admitted a changed source. Removing the borrowed fragment, pack, or publication kind checks allowed a nonregular input to reach work or byte I/O. Reverting the bounded prefix EOF check returned a false type hint. Reverting each of the two JSON-null fallbacks lost its typed refusal. Removing the erasure audit pre-read and destruction intent post-read checks separately admitted changed records. Restored source passed all 9 linked cases via the pinned pm test runner. No full runner or coverage command was used."
@@ -18,7 +18,11 @@ comments[9]{created_at,author,text}:
   "2026-11-30T19:15:56.406Z",codex-agent,"The existing provenance regressions exposed another compatibility boundary. Returning a repository-content error for a directory suppressed EISDIR during optional history lookup. Keeping file-kind errors distinct from malformed object content restored the original errno. The full test-environment file now passes in both clean and contaminated sessions, including its unchanged annotation and bisect assertions."
   "2026-11-30T19:47:50.944Z",codex-agent,"The local named-file invocation was node --expose-gc --no-concurrent-array-buffer-sweeping --test --test-concurrency=1 FILE, once for each of the following project-relative files in quick depth. The packed consumer ran separately through the linked pinned pm command at deep depth. Files: test/annotate.test.ts, test/atomic-publication-cleanup.test.ts, test/attribution.test.ts, test/audit-git-identities.test.ts, test/bisect.test.ts, test/bundle.test.ts, test/c8-gaps.test.ts, test/cdc-benchmark.test.ts, test/cdc-fragments.test.ts, test/change-bundles.test.ts, test/checkpoints.test.ts, test/ci-codeql.test.ts, test/ci-routing.test.ts, test/ci-shards.test.ts, test/composition.test.ts, test/config.test.ts, test/control-directories.test.ts, test/coverage-merge.test.ts, test/credentials.test.ts, test/denial-noop-repair.test.ts, test/dependency-refresh-workflow.test.ts, test/derivation-provenance.test.ts, test/destruction.test.ts, test/destructive-plans.test.ts, test/duplicate-events.test.ts, test/durability.test.ts, test/edges.test.ts, test/erasure-accountability.test.ts, test/erasure-crash-matrix.test.ts, test/erasure-fragment-repairs.test.ts, test/erasure-lifecycle.test.ts, test/erasure-provenance.test.ts, test/erasure-storage.test.ts, test/exact-gates.test.ts, test/explicit-moves.test.ts, test/feature-edges.test.ts, test/fixture-lifetime.test.ts, test/fragments.test.ts, test/gc.test.ts, test/ignore.test.ts, test/instances.test.ts, test/issue-26-regression.test.ts, test/journal-durability.test.ts, test/json-header-repair.test.ts, test/layer-null-write-attribution-repair.test.ts, test/lease-workflows.test.ts, test/manifest-memory.test.ts, test/manifest-pages.test.ts, test/merge-conflict.test.ts, test/merge-move-planning.test.ts, test/merge.test.ts, test/model.test.ts, test/move-planning-consumer.test.ts, test/move-source-scope.test.ts, test/object-lifetime.test.ts, test/object-read-protocol.test.ts, test/objects.test.ts, test/oplog.test.ts, test/packs.test.ts, test/partial-history.test.ts, test/path-identity.test.ts, test/phase6-staging.test.ts, test/preflight.test.ts, test/prepare-merge-driver.test.ts, test/preview.test.ts, test/process-marker-accounting.test.ts, test/publication-faults.test.ts, test/publication-leases.test.ts, test/publication-validation.test.ts, test/quality-scripts.test.ts, test/raw-coverage.test.ts, test/ref-publication-recovery.test.ts, test/refs.test.ts, test/release-preparation.test.ts, test/remotes.test.ts, test/repo.test.ts, test/resolution-propagation.test.ts, test/review-findings.test.ts, test/review-repair.test.ts, test/review.test.ts, test/rewrite-commands.test.ts, test/rewrite.test.ts, test/self-host.test.ts, test/series.test.ts, test/serve.test.ts, test/served-acceptance.test.ts, test/served-defects.test.ts, test/served-direct-transport.test.ts, test/served-forge.test.ts, test/served-repositories.test.ts, test/served-sync.test.ts, test/signatures.test.ts, test/snapshot-durability-consumer.test.ts, test/sparse-move-consumer.test.ts, test/sparse-move-inference.test.ts, test/staging-snapshot-crash.test.ts, test/stream-erasure-legacy-fetch-repair.test.ts, test/sync-commands.test.ts, test/sync.test.ts, test/test-environment.test.ts, test/tracker-admission-artifact.test.ts, test/tracker-admission-review.test.ts, test/tracker-admission.test.ts, test/tracker-capture-races.test.ts, test/tracker-lenses.test.ts, test/tracker-self-host-candidate.test.ts, test/transfer-resume.test.ts, test/vcs-commands-edges.test.ts, test/vcs-commands.test.ts, test/verification-bounds.test.ts, test/verify-release-publish-attestation.test.ts, test/worktree-races.test.ts, test/worktree-walk-race.test.ts, test/worktree.test.ts, test/writer-lease-batch-publication.test.ts."
   "2026-11-30T20:12:51.814Z",codex-agent,"Local verification exercised 2,701 distinct tests across 116 named files. The deep benchmark passed its one quick-mode skip. Two runs of the competing erasure test reached the existing 300-second limit under contention. In the isolated comparison, the starting revision and fixed revision each ran 107 peer processes and passed. The entire fixed erasure-accountability file passed 49/49. The updated packed build passed 6/6 in five real Node, Bun and installed CLI scenarios. Both focused pm recipes passed again (9/9 and 3/3). The shared physical Git database makes the operational identity case fail. A clean clone approved all five reachable addresses at the starting revision. The committed candidate is being verified separately in that clone before push. Typecheck, build, build:test, lint, docstrings (629 declarations), duplication (0 of 31,444 lines) and pack privacy (369 files, zero findings) passed. Coverage and the full npm/Bun release gates belong to exact-head CI."
-files[58]{path,scope}:
+  "2026-12-07T14:42:44.729Z",codex-sol,"Compared drafts #251 and #242 with current main and the separately merged CLI adapters from #263 (issue #248). Main still lacks the native checked descriptor path. #251 is the candidate because it includes the earlier engine coverage plus schema and operator controls, checked borrowed descriptors, and installed tracker assertions. #242 is a duplicate and will remain untouched. Both drafts have no unresolved review threads. Preserve the draft state while #240 is open."
+  "2026-12-07T14:48:09.286Z",codex-sol,"A fresh copy of current main failed the existing native metadata presence regression with a missing expected refusal. The merged candidate passed 13 of 13 targeted witnesses. Sixteen independent local test-only behavioral reverts each failed their intended assertion: open identity, buffered and streamed selection, borrowed fragment/pack/publication and transferred-stream checks, object-prefix and destruction EOF, denial and retired-registry presence, audit and intent checks, credential descriptor identity, and both optional-schema cache outcomes."
+  "2026-12-07T14:48:10.892Z",codex-sol,"Resolved the two #248 tracker conflicts with the canonical merged CLI item and its history, keeping the CLI implementation unchanged from main. Regenerated the archive. Addressed the three starting-head coverage gaps: existing tests exercise the resolver’s loose and packed kind checks, so the duplicate check after pinning was removed without dropping validation; the schema test now exercises an absent optional source and a lookup refusal, proving the refusal must not seed the absence cache. Lint and typecheck passed. The linked affected-file command is running."
+files[59]{path,scope}:
+  CHANGELOG.md,project
   engine/bisect.ts,project
   engine/bundle.ts,project
   engine/checkpoints.ts,project
@@ -77,10 +81,36 @@ files[58]{path,scope}:
   test/tracker-admission-review.test.ts,project
   test/verification-bounds.test.ts,project
   test/worktree-races.test.ts,project
-tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
-  node --test --test-concurrency=1 --test-name-pattern='replaced file in a non-Git|native metadata readers|presence and parsed content|intent loading refuses|erasure refuses a nonregular audit|bounded object reads refuse premature|direct pathname hashers|borrowed nonregular|refuse a stale selection' test/worktree-races.test.ts test/phase6-staging.test.ts test/destruction.test.ts test/review-repair.test.ts test/object-read-protocol.test.ts,project,codex-agent,"2026-11-30T17:14:24.608Z",local_mutation,fix/validate-opened-descriptors
-  node --test --test-concurrency=1 test/composition-consumer.test.ts,project,codex-agent,"2026-11-30T17:18:50.911Z",local_mutation,fix/validate-opened-descriptors
-  node --test --test-concurrency=1 --test-name-pattern='permission repair and credential bytes|destruction planning refuses premature|borrowed nonregular' test/credentials.test.ts test/destruction.test.ts test/review-repair.test.ts,project,codex-agent,"2026-11-30T17:31:13.815Z",local_mutation,fix/validate-opened-descriptors
+tests[4]:
+  - command: node --test --test-concurrency=1 --test-name-pattern='replaced file in a non-Git|native metadata readers|presence and parsed content|intent loading refuses|erasure refuses a nonregular audit|bounded object reads refuse premature|direct pathname hashers|borrowed nonregular|refuse a stale selection' test/worktree-races.test.ts test/phase6-staging.test.ts test/destruction.test.ts test/review-repair.test.ts test/object-read-protocol.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-30T17:14:24.608Z"
+      source_kind: local_mutation
+      source_ref: fix/validate-opened-descriptors
+  - command: node --test --test-concurrency=1 test/composition-consumer.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-30T17:18:50.911Z"
+      source_kind: local_mutation
+      source_ref: fix/validate-opened-descriptors
+  - command: node --test --test-concurrency=1 --test-name-pattern='permission repair and credential bytes|destruction planning refuses premature|borrowed nonregular' test/credentials.test.ts test/destruction.test.ts test/review-repair.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-30T17:31:13.815Z"
+      source_kind: local_mutation
+      source_ref: fix/validate-opened-descriptors
+  - command: node --test --test-concurrency=1 test/composition-consumer.test.ts test/credentials.test.ts test/denial-noop-repair.test.ts test/destruction.test.ts test/destructive-plans.test.ts test/erasure-accountability.test.ts test/erasure-fragment-repairs.test.ts test/erasure-provenance.test.ts test/layer-null-write-attribution-repair.test.ts test/object-read-protocol.test.ts test/phase6-staging.test.ts test/publication-faults.test.ts test/raw-coverage.test.ts test/ref-publication-recovery.test.ts test/review-repair.test.ts test/stream-erasure-legacy-fetch-repair.test.ts test/test-environment.test.ts test/tracker-admission-review.test.ts test/verification-bounds.test.ts test/worktree-races.test.ts
+    scope: project
+    timeout_seconds: 1200
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-07T14:45:09.206Z"
+      source_kind: local_mutation
+      source_ref: codex/pr251-refresh-1207
 docs[1]{path,scope}:
   ARCHITECTURE.md,project
 github_close_reason: ""

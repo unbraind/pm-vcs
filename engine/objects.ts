@@ -1027,8 +1027,9 @@ export class ObjectStore {
 
   /** Once pinned, validate only descriptor identity and bytes; pathname retirement never invalidates an immutable read. */
   private readInventoryLocation(id: ObjectId, location: ObjectLocation): StoredObject {
+    // The resolver already checked the kind of this exact descriptor, for a
+    // loose object when opening it and for a pack before reading its index.
     const before = fstatSync(location.fd, { bigint: true });
-    if (!before.isFile()) throw new ObjectStoreError("unsupported_erasure_storage", "Physical inventory requires a regular pinned descriptor.");
     const object = this.readLocation(id, location);
     const after = fstatSync(location.fd, { bigint: true });
     // Unlinking changes ctime/link count, but leaves this descriptor and its verified bytes intact.

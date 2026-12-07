@@ -72,7 +72,23 @@ test("working schema cache reuses resolved roots and invalidates every configure
   assert.equal(parse().status, "custom_longer");
 
   writeFileSync(fieldsPath, "[]"); assert.equal(parse().status, "active_alias", "A removed strict-schema field must invalidate cached decoding.");
-  rmSync(fieldsPath); assert.equal(parse().status, "active_alias");
+  rmSync(fieldsPath);
+  for (const path of [settingsPath, statusesPath]) utimesSync(path, stableTime, stableTime);
+  const realpath = fs.realpathSync;
+  const refused = mock.method(fs, "realpathSync", (...args: Parameters<typeof realpath>) => {
+    if (args[0] === fieldsPath) throw Object.assign(new Error("Optional schema lookup refused."), { code: "EACCES" });
+    return Reflect.apply(realpath, fs, args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(parse().status, "active_alias");
+  } finally { refused.mock.restore(); syncBuiltinESMExports(); }
+  reads.length = 0;
+  assert.equal(parse().status, "active_alias");
+  assert.deepEqual(reads, [settingsPath, statusesPath], "A refused lookup must not cache incomplete decoding.");
+  assert.equal(parse().status, "active_alias");
+  assert.deepEqual(reads, [settingsPath, statusesPath], "An absent optional file can be cached without rereading the present files.");
+
   writeFileSync(fieldsPath, JSON.stringify([{ key: "ticket_code", type: "string" }])); assert.equal(parse().status, "custom_longer");
   const redirected = join(f.pmRoot, "redirected.json"); writeFileSync(redirected, JSON.stringify([{ id: "redirected", aliases: ["active_alias"] }]));
   writeFileSync(settingsPath, JSON.stringify({ ...settings, schema: { ...schema, files: { ...schema.files, statuses: "redirected.json" } } }));

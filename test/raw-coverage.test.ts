@@ -21,6 +21,7 @@ test("production coverage contains no ignore directives", /** Check every produc
   assert.ok(sources.includes("engine/tracker-source.ts"));
   assert.ok(sources.includes("engine/regular-file.ts"));
   assert.ok(sources.includes("tracker-admission-commands.ts"));
+  assert.ok(sources.includes("cli-input-file.ts"), "the regular input reader must remain in the measured inventory");
   for (const source of sources) {
     const ignored = /(?:(?:c8|istanbul|v8)\s+ignore\b|node:coverage\s+(?:ignore|disable)\b)/.test(readFileSync(join(packageRoot, source), "utf8"));
     assert.equal(ignored, false, `${source} must not suppress production coverage`);

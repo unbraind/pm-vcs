@@ -65,6 +65,10 @@
 
 ### Fixed
 
+- Validate regular input descriptors in CLI file adapters ([pm-vcs-github-c1741e698b48-248](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-248.toon))
+- Settle and dispose all owned PM fixtures outside annotation ([pm-vcs-jxe5](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-jxe5.toon))
+- Identity audit can mask Git refusal when the streamed batch stdin gets EPIPE ([pm-vcs-github-c1741e698b48-249](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-249.toon))
+- Self-host no-repository diagnostic test races Git's exit: stdin EPIPE fails the assertion in about 4% of runs ([pm-vcs-github-c1741e698b48-245](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-245.toon))
 - Issue-sync PRs can leave the committed self-host bundle stale ([pm-vcs-github-c1741e698b48-228](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-228.toon))
 - Repair scheduled GitHub issue sync failure ([pm-vcs-issue-sync-1116](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-issue-sync-1116.toon))
 - Keep test children from delivering pm telemetry and Sentry reports ([pm-vcs-rd82](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-rd82.toon))
@@ -177,6 +181,7 @@
 
 ### Closed
 
+- Closed: Daily gated issue sync is failing ([pm-vcs-github-c1741e698b48-237](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-237.toon))
 - Closed: Tracker capture can publish external item/history bytes after a symlink replacement race ([pm-vcs-github-c1741e698b48-187](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-187.toon))
 - Closed: served-defects test delivers its expected refusals to production Sentry and blocked the pm-cli daily release ([pm-vcs-github-c1741e698b48-176](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-176.toon))
 - Closed: Node 22 Bun-invoked release gate stops bisect crash/resume test during npm pack setup ([pm-vcs-github-c1741e698b48-175](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-175.toon))

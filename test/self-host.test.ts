@@ -7,11 +7,12 @@ import { testEnvironment } from "./helpers/test-environment.ts";
 // bundle must fail closed. These tests build real object stores, real bundles
 // through the engine's own `exportBundle`, and real source trees through
 // `buildSourceTree`, then exercise the verdict against honest and tampered
-// inputs. Nothing is mocked: the engine that ships is the engine under test.
+// inputs. The subprocess outcome test supplies controlled Git results.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import childProcess, { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -885,10 +886,52 @@ test("readTreeBlobs throws when git cannot be launched", () => {
 test("readTreeBlobs refuses a directory without a repository", () => {
   const dir = mkdtempSync(join(tmpdir(), "pm-vcs-no-repo-"));
   temps.push(dir);
-  assert.throws(
-    () => readTreeBlobs(dir, [{ mode: "100644", sha: "a".repeat(40), path: "x" }]),
-    /git cat-file --batch failed/,
-  );
+  const refusal = childProcess.spawnSync("git", ["cat-file", "--batch"], {
+    cwd: dir,
+    encoding: "utf8",
+    env: testEnvironment(),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.equal(refusal.status, 128);
+  const diagnostic = refusal.stderr.trim();
+  assert.ok(diagnostic);
+  const entry: TreeEntry = { mode: "100644", sha: "a".repeat(40), path: "x" };
+  const entries = [entry];
+  // The first request exceeds the pipe buffer, so Git exits with input still pending.
+  const pipeFillingEntries = Array.from({ length: 32_768 }, () => entry);
+  for (let attempt = 0; attempt < 800; attempt++) {
+    assert.throws(
+      () => readTreeBlobs(dir, attempt === 0 ? pipeFillingEntries : entries),
+      { message: `self-host: git cat-file --batch failed: ${diagnostic}` },
+      `attempt ${attempt + 1}`,
+    );
+  }
+});
+
+test("readTreeBlobs prefers Git stderr only for EPIPE with a nonzero exit", (t) => {
+  const entries: readonly TreeEntry[] = [{ mode: "100644", sha: "a".repeat(40), path: "x" }];
+  const cases = [
+    { code: "EPIPE", status: 128, signal: null, message: "self-host: git cat-file --batch failed: Git refused the request" },
+    { code: "EPIPE", status: 0, signal: null, message: "self-host: could not run git: EPIPE" },
+    { code: "EPIPE", status: null, signal: "SIGTERM", message: "self-host: could not run git: EPIPE" },
+    { code: "ENOBUFS", status: 128, signal: null, message: "self-host: could not run git: ENOBUFS" },
+  ] as const;
+  for (const { code, status, signal, message } of cases) {
+    t.mock.method(childProcess, "spawnSync", () => ({
+      status,
+      signal,
+      stdout: Buffer.alloc(0),
+      stderr: Buffer.from("Git refused the request\n"),
+      error: Object.assign(new Error(code), { code }),
+    }));
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => readTreeBlobs(".", entries), { message });
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+  }
 });
 
 test("readTreeSnapshot refuses a staged tree that drops the configuration", () => {
