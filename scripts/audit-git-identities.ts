@@ -42,6 +42,19 @@ export interface StreamProcessOptions {
   readonly timeoutMs: number;
 }
 
+/** Classify the closed subprocess once its status and diagnostic are both known. */
+function streamFailure(
+  invocation: string, status: number | null, signal: NodeJS.Signals | null,
+  stderr: string, brokenInput: Error | undefined,
+): Error | undefined {
+  // A nonzero exit confirms the child refused the request before consuming it.
+  // On success or signal termination a broken pipe is still an input failure.
+  if (brokenInput !== undefined && !status) return brokenInput;
+  if (status === 0) return undefined;
+  const detail = stderr.trim();
+  return new Error(`${invocation} failed${detail.length > 0 ? `: ${detail}` : signal ? ` with ${signal}` : "."}`);
+}
+
 /** Runs a bounded subprocess while its stdout is consumed incrementally. */
 export async function streamProcess(
   command: string,
@@ -55,7 +68,9 @@ export async function streamProcess(
       env: options.env,
       stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
+    const invocation = `${command} ${arguments_.join(" ")}`;
     let settled = false;
+    let brokenInput: Error | undefined;
     let stderr = "";
     /** Cancel the timer, terminate the child, and reject with actionable context. */
     const fail = (error: Error): void => {
@@ -65,10 +80,10 @@ export async function streamProcess(
       reject(error);
     };
     const timer = setTimeout(() => {
-      fail(new Error(`${command} ${arguments_.join(" ")} timed out after ${options.timeoutMs}ms.`));
+      fail(new Error(`${invocation} timed out after ${options.timeoutMs}ms.`));
     }, options.timeoutMs);
     child.on("error", (error) => {
-      fail(new Error(`${command} ${arguments_.join(" ")} failed: ${error.message}`));
+      fail(new Error(`${invocation} failed: ${error.message}`));
     });
     child.stderr!.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf8");
@@ -84,18 +99,15 @@ export async function streamProcess(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (status !== 0) {
-        const detail = stderr.trim();
-        reject(new Error(
-          `${command} ${arguments_.join(" ")} failed${detail.length > 0 ? `: ${detail}` : signal ? ` with ${signal}` : "."}`,
-        ));
-        return;
-      }
-      resolvePromise();
+      const failure = streamFailure(invocation, status, signal, stderr, brokenInput);
+      if (failure === undefined) resolvePromise();
+      else reject(failure);
     });
     if (options.input !== undefined) {
       child.stdin!.on("error", (error) => {
-        fail(new Error(`${command} ${arguments_.join(" ")} stdin failed: ${error.message}`));
+        const failure = new Error(`${invocation} stdin failed: ${error.message}`);
+        if ((error as NodeJS.ErrnoException).code === "EPIPE") brokenInput = failure;
+        else fail(failure);
       });
       child.stdin!.end(options.input);
     }
