@@ -1,7 +1,8 @@
 import "./helpers/isolate-session.ts";
 import { testEnvironment } from "./helpers/test-environment.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, test } from "node:test";
@@ -347,6 +348,21 @@ test("stream transport reports real spawn, exit, signal, consumer, and timeout f
   );
 });
 
+test("stream transport preserves a real early Git refusal with a full stdin pipe", async () => {
+  dir = makeTempDir();
+  const args = ["--no-replace-objects", "cat-file", "--batch"];
+  const env = testEnvironment({ LC_ALL: "C", GIT_CEILING_DIRECTORIES: resolve(dir.root, "..") });
+  const control = spawnSync("git", args, { cwd: dir.root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  assert.ifError(control.error);
+  assert.equal(control.status, 128);
+  assert.match(control.stderr, /not a git repository/);
+  await assert.rejects(
+    streamProcess("git", args, { cwd: dir.root, env, input: `${"0".repeat(40)}\n`.repeat(100_000), timeoutMs: 30_000 },
+      () => assert.fail("refused Git command must not emit stdout")),
+    { message: `git ${args.join(" ")} failed: ${control.stderr.trim()}` },
+  );
+});
+
 test("stream transport reports a real broken stdin pipe", async () => {
   dir = makeTempDir();
   await assert.rejects(
@@ -358,6 +374,23 @@ test("stream transport reports a real broken stdin pipe", async () => {
     ),
     /stdin failed/,
   );
+});
+
+test("stream transport refuses other stdin errors without waiting for the child deadline", async (t) => {
+  dir = makeTempDir();
+  const spawn = childProcess.spawn;
+  t.mock.method(childProcess, "spawn", (...args: Parameters<typeof spawn>) => {
+    const child = spawn(...args);
+    child.once("spawn", () => { child.stdin!.emit("error", Object.assign(new Error("input I/O failure"), { code: "EIO" })); });
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(
+      streamProcess(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: dir.root, input: "x", timeoutMs: 30_000 }, () => {}),
+      /stdin failed: input I\/O failure/u,
+    );
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
 });
 
 test("main invocation detection resolves matching, different, and absent scripts", () => {
