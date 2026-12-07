@@ -198,6 +198,7 @@
 
 ### Dependencies
 
+- Bump minimatch from 11.0.9 to 11.0.10
 - Bump @babel/core ([#231](https://github.com/unbraind/pm-vcs/pull/231))
 - Bump unbraind/pm-github/.github/workflows/pm-github-closeout.yml ([#226](https://github.com/unbraind/pm-vcs/pull/226))
 - Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#224](https://github.com/unbraind/pm-vcs/pull/224))
