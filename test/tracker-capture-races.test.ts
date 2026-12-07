@@ -14,7 +14,7 @@ import { objectFiles } from "../engine/object-files.ts";
 import { ObjectStoreError } from "../engine/objects.ts";
 import { readCommit } from "../engine/model.ts";
 import { flattenTree } from "../engine/worktree.ts";
-import { makeTempDir } from "./helpers/tmp.ts";
+import { disposeFixtures, makeManagedTempDir as makeTempDir } from "./helpers/managed-temp.ts";
 import { testEnvironment } from "./helpers/test-environment.ts";
 
 const owned: ReturnType<typeof makeTempDir>[] = [];
@@ -22,7 +22,7 @@ const originalBoundary = trackerAdmissionBoundary.visit;
 const originalSourceBoundary = trackerSourceBoundary.visit;
 const originalDescriptorPaths = worktreeMutationCapabilities.descriptorPaths;
 const options = { message: "Confined capture", author: { name: "fixture", email: "fixture@example.invalid", timestamp: 1, timezoneOffsetMinutes: 0 } };
-afterEach(() => { trackerAdmissionBoundary.visit = originalBoundary; trackerSourceBoundary.visit = originalSourceBoundary; worktreeMutationCapabilities.descriptorPaths = originalDescriptorPaths; for (const dir of owned.splice(0)) dir.cleanup(); });
+afterEach(async () => { trackerAdmissionBoundary.visit = originalBoundary; trackerSourceBoundary.visit = originalSourceBoundary; worktreeMutationCapabilities.descriptorPaths = originalDescriptorPaths; await disposeFixtures(owned); });
 
 /** Create a real SDK pair inside a non-git workspace and retain its original byte identity. */
 async function fixture() {
