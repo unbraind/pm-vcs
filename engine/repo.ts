@@ -110,6 +110,13 @@ import {
 
 import { WorktreeMutation } from "./worktree-mutation.ts";
 
+/** A selected directory is not an indexable leaf. A directory replacing a selected leaf is a race. */
+const STAGING_DESCRIPTOR_OUTCOME = {
+  unselected: { missing: "remove", directory: "refuse", captured: "refuse" },
+  directory: { missing: "refuse", directory: "remove", captured: "refuse" },
+  leaf: { missing: "refuse", directory: "refuse", captured: "stage" },
+} as const;
+
 /**
  * Every proper directory prefix of a repository path, longest first.
  *
@@ -758,13 +765,15 @@ export class Repository {
       let planned: IndexStat;
       let chunked = false;
       let regular = false;
+      let selected: keyof typeof STAGING_DESCRIPTOR_OUTCOME = "unselected";
       try {
         const observed = readWorkingStat(this.root, path);
         planned = observed.stat;
+        selected = observed.directory ? "directory" : "leaf";
         const existing = index.get(path);
         const observedMode = observed.executable ? "100755" : "100644";
-        if (!declared.has(path) && existing?.fileId !== undefined && existing.mode === observedMode && sameIndexStat(existing.stat, observed.stat)) continue;
-        regular = !observed.symbolicLink;
+        if (selected === "leaf" && !declared.has(path) && existing?.fileId !== undefined && existing.mode === observedMode && sameIndexStat(existing.stat, observed.stat)) continue;
+        regular = selected === "leaf" && !observed.symbolicLink;
         chunked = regular && observed.stat.size >= BigInt(CDC_STAGING_THRESHOLD) && !isRecordPath(path, this.config) && !isLink;
         if (chunked) { content = Buffer.alloc(0); executable = observed.executable; stat = observed.stat; }
         else {
@@ -774,7 +783,8 @@ export class Repository {
         }
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
-        if (declared.has(path) || (code !== "ENOENT" && code !== "ENOTDIR")) throw error;
+        const observed = code === "ENOENT" || code === "ENOTDIR" ? "missing" : code === "EISDIR" ? "directory" : undefined;
+        if (declared.has(path) || observed === undefined || STAGING_DESCRIPTOR_OUTCOME[selected][observed] !== "remove") throw error;
         // A sparse entry's path is intentionally absent: its file was never in
         // this working tree's view, so the miss is not a staged deletion.
         // Deleting it here would drop out-of-view content from the next commit
@@ -782,6 +792,9 @@ export class Repository {
         const existing = index.get(path);
         if (existing !== undefined && existing.sparse !== true && index.delete(path)) changed.push(path);
         continue;
+      }
+      if (STAGING_DESCRIPTOR_OUTCOME[selected].captured !== "stage") {
+        throw new ObjectStoreError("worktree_path_changed", "Working file changed after it was selected.");
       }
       const absolute = join(this.root, ...path.split("/"));
       const retainedId = regular && previous !== undefined && !isLink && !isRecordPath(path, this.config) && (this.objects.hasType(previous.id, "blob")

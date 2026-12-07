@@ -435,7 +435,7 @@ export function readWorkingStat(
   root: string,
   path: string,
   now: () => bigint = () => BigInt(Date.now()) * 1_000_000n,
-): { readonly stat: IndexStat; readonly executable: boolean; readonly symbolicLink: boolean } {
+): { readonly stat: IndexStat; readonly executable: boolean; readonly symbolicLink: boolean; readonly directory: boolean } {
   const stats = fs.lstatSync(join(root, ...path.split("/")), { bigint: true, throwIfNoEntry: true });
   return workingStat(stats, now());
 }
@@ -454,6 +454,7 @@ function workingStat(stats: BigIntStats, observedAtNs: bigint): ReturnType<typeo
     },
     executable: !symbolicLink && (stats.mode & 0o100n) !== 0n,
     symbolicLink,
+    directory: stats.isDirectory(),
   };
 }
 

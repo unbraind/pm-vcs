@@ -130,6 +130,61 @@ test("native metadata readers validate the opened kind before reading any replac
   }
 });
 
+for (const at of ["descriptor", "open"] as const) {
+  test(`stage accepts a selected directory when ${at} reports EISDIR but refuses a file swapped at open`, () => {
+    const { repo } = setup();
+    const path = join(repo.root, "branch/leaf.txt");
+    const parked = join(fixture!.root, "parked");
+    const original = repo.readIndex();
+    const open = fs.openSync;
+    let swap = true;
+    let openings = 0;
+    mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
+      if (args[0] !== path) return open(...args);
+      openings++;
+      if (swap) {
+        renameSync(path, parked);
+        mkdirSync(path);
+        writeFileSync(join(path, "child"), "new contents");
+      }
+      if (at === "open") throw Object.assign(new Error("directory opened as a file"), { code: "EISDIR" });
+      return open(...args);
+    });
+
+    assert.throws(() => repo.stage([]), { code: "EISDIR" });
+    assert.equal(openings, 1, "the selected regular file was swapped at open");
+    assert.deepEqual(repo.readIndex(), original, "the refusal does not publish an index");
+
+    swap = false;
+    assert.deepEqual(repo.stage([]), ["branch/leaf.txt", "branch/leaf.txt/child"]);
+    assert.equal(openings, 2, "the directory was selected before the second open");
+    assert.deepEqual(repo.readIndex().map(entry => entry.path), ["branch/leaf.txt/child"]);
+  });
+}
+
+test("stage refuses a selected file disappearing at open without dropping its index entry", () => {
+  const { repo } = setup();
+  const path = join(repo.root, "branch/leaf.txt");
+  const original = repo.readIndex();
+  const open = fs.openSync;
+  mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
+    if (args[0] === path) renameSync(path, join(fixture!.root, "parked"));
+    return open(...args);
+  });
+  assert.throws(() => repo.stage([]), { code: "ENOENT" });
+  assert.deepEqual(repo.readIndex(), original);
+});
+
+test("stage refuses a leaf capture for a path selected as a directory", () => {
+  const { repo } = setup();
+  const path = join(repo.root, "branch/leaf.txt");
+  const original = repo.readIndex();
+  renameSync(path, join(fixture!.root, "parked"));
+  mkdirSync(path);
+  assert.throws(() => repo.stage([], () => ({ content: Buffer.from("unexpected leaf"), executable: false })), { code: "worktree_path_changed" });
+  assert.deepEqual(repo.readIndex(), original);
+});
+
 test("native metadata presence and parsed content come from the same read", () => {
   const { repo } = setup();
   const cases = [

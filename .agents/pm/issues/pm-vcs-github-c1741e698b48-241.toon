@@ -2,13 +2,13 @@ id: pm-vcs-github-c1741e698b48-241
 title: Validate opened descriptors before native engine reads
 description: "GH issue #241: https://github.com/unbraind/pm-vcs/issues/241 · author @unbraind · created 2026-11-26T19:05:23Z · updated 2026-11-26T20:09:15Z"
 type: Issue
-status: open
+status: in_progress
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#241","github_author:unbraind"
 created_at: "2026-11-26T19:05:23Z"
-updated_at: "2026-12-07T15:01:44.014Z"
+updated_at: "2026-12-07T18:32:53.674Z"
 author: pm-github
-comments[13]{created_at,author,text}:
+comments[17]{created_at,author,text}:
   "2026-11-30T17:00:04.766Z",codex-agent,"On main 09487a7 the named native metadata presence test failed 0/1: a captured JSON null was accepted after the entry disappeared instead of producing bad_tombstone. The original premature EOF case passed 1/1 even on main and is not an independent revert proof. Draft PR #242 contains a prior implementation. Reusing reviewed source candidates from its Git objects while checking remaining engine reads and compatibility against the current base."
   "2026-11-30T17:10:14.744Z",codex-agent,"The CLI file adapters are a separate component. Follow-up #248 covers direct input reads in the bisect, change-bundle, checkpoint, composition, and signing adapters. The engine now validates borrowed fragment, pack, and publication descriptors before byte reads, including empty ranges. Repo controls, schema inputs, operator file inputs and the identity used for a permission repair also use checked descriptors."
   "2026-11-30T17:18:37.508Z",codex-agent,"Eleven isolated single-function behavioral reverts each failed its named regression. Removing open-time identity, stage selection, or streaming stamp checks separately admitted a changed source. Removing the borrowed fragment, pack, or publication kind checks allowed a nonregular input to reach work or byte I/O. Reverting the bounded prefix EOF check returned a false type hint. Reverting each of the two JSON-null fallbacks lost its typed refusal. Removing the erasure audit pre-read and destruction intent post-read checks separately admitted changed records. Restored source passed all 9 linked cases via the pinned pm test runner. No full runner or coverage command was used."
@@ -22,7 +22,11 @@ comments[13]{created_at,author,text}:
   "2026-12-07T14:48:09.286Z",codex-sol,"A fresh copy of current main failed the existing native metadata presence regression with a missing expected refusal. The merged candidate passed 13 of 13 targeted witnesses. Sixteen independent local test-only behavioral reverts each failed their intended assertion: open identity, buffered and streamed selection, borrowed fragment/pack/publication and transferred-stream checks, object-prefix and destruction EOF, denial and retired-registry presence, audit and intent checks, credential descriptor identity, and both optional-schema cache outcomes."
   "2026-12-07T14:48:10.892Z",codex-sol,"Resolved the two #248 tracker conflicts with the canonical merged CLI item and its history, keeping the CLI implementation unchanged from main. Regenerated the archive. Addressed the three starting-head coverage gaps: existing tests exercise the resolver’s loose and packed kind checks, so the duplicate check after pinning was removed without dropping validation; the schema test now exercises an absent optional source and a lookup refusal, proving the refusal must not seed the absence cache. Lint and typecheck passed. The linked affected-file command is running."
   "2026-12-07T15:01:41.743Z",codex-sol,"The 20 named files at quick depth reported 811 passed, four intentional deep scenarios skipped, and one failure: the merged raw coverage inventory kept the separate parent count of 103. Current main adds cli-input-file.ts and this PR adds engine/regular-file.ts, for 104 production files together. Both remain explicitly asserted. The old count failed 104 versus 103; the corrected complete raw-coverage file passed. The 13 targeted witnesses also passed on Node 26."
-files[59]{path,scope}:
+  "2026-12-07T18:18:19.907Z",codex-sol,"Addressing the sole Major on PR #251: preserve selected staging type changes while keeping descriptor mismatches fail-closed. Will prove the index results and the race guard with focused reversions. The Minors remain in #270."
+  "2026-12-07T18:21:23.607Z",codex-sol,"Scope: preserve removal of an indexed file when the working path was already selected as a directory and EISDIR confirms it. Preserve directory-to-file alias-preflight ENOTDIR with an unchanged index, and preserve the existing FileId and target-text payload for file-to-symlink. Refuse EISDIR or disappearance after selecting a leaf."
+  "2026-12-07T18:29:22.992Z",codex-sol,"Isolated proof: all three stable type-change tests match pre-PR 09487a7. Restoring 72edfef reproduces EISDIR for file-to-directory. Targeted mutations allowing EISDIR or ENOENT after leaf selection, misclassifying symlinks, and bypassing the existing descendant preflight each fail their tests. Restoring the fix passes all seven focused cases. Directory-to-file staging behavior remains a separate follow-up in pm-vcs-stage-directory-file."
+  "2026-12-07T18:32:52.957Z",codex-sol,"Linked quick-depth named-file test recipe passed on Node 26: 371 passed, zero failed, cancelled or skipped. npm run typecheck and npm run lint passed. Coverage is left to exact-head CI. Releasing the claim before creating the final self-host snapshot so the pushed tree contains a clean tracker pair. The item stays in progress for orchestrator verification."
+files[60]{path,scope}:
   CHANGELOG.md,project
   engine/bisect.ts,project
   engine/bundle.ts,project
@@ -76,13 +80,14 @@ files[59]{path,scope}:
   test/publication-faults.test.ts,project
   test/raw-coverage.test.ts,project
   test/ref-publication-recovery.test.ts,project
+  test/repo.test.ts,project
   test/review-repair.test.ts,project
   test/stream-erasure-legacy-fetch-repair.test.ts,project
   test/test-environment.test.ts,project
   test/tracker-admission-review.test.ts,project
   test/verification-bounds.test.ts,project
   test/worktree-races.test.ts,project
-tests[4]:
+tests[5]:
   - command: node --test --test-concurrency=1 --test-name-pattern='replaced file in a non-Git|native metadata readers|presence and parsed content|intent loading refuses|erasure refuses a nonregular audit|bounded object reads refuse premature|direct pathname hashers|borrowed nonregular|refuse a stale selection' test/worktree-races.test.ts test/phase6-staging.test.ts test/destruction.test.ts test/review-repair.test.ts test/object-read-protocol.test.ts
     scope: project
     provenance:
@@ -112,6 +117,14 @@ tests[4]:
       created_at: "2026-12-07T14:45:09.206Z"
       source_kind: local_mutation
       source_ref: codex/pr251-refresh-1207
+  - command: PM_TEST_DEPTH=quick node --expose-gc --no-concurrent-array-buffer-sweeping --test --test-concurrency=1 test/worktree-races.test.ts test/repo.test.ts test/phase6-staging.test.ts test/staging-snapshot-crash.test.ts test/worktree-walk-race.test.ts
+    scope: project
+    timeout_seconds: 900
+    provenance:
+      author: codex-sol
+      created_at: "2026-12-07T18:21:36.126Z"
+      source_kind: local_mutation
+      source_ref: fix-251-1207
 docs[1]{path,scope}:
   ARCHITECTURE.md,project
 github_close_reason: ""
