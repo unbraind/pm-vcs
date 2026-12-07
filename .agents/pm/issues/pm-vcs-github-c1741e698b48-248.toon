@@ -6,27 +6,32 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#248","github_author:unbraind"
 created_at: "2026-11-30T17:06:42Z"
-updated_at: "2026-12-06T23:51:04.830Z"
+updated_at: "2026-12-06T23:58:55.813Z"
 author: pm-github
-comments[5]{created_at,author,text}:
+comments[7]{created_at,author,text}:
   "2026-12-06T23:03:05.943Z",codex-sol,"Verified on origin/main: each named adapter reads pathnames directly and capped reads check length after allocation. Use one descriptor reader with nonblocking open, regular-file validation and bounded reads while keeping command diagnostics and supported links."
   "2026-12-06T23:13:19.092Z",codex-sol,"Red controls: the original installed CLI reached layer validation after reading a device rather than issuing a regular-file refusal. Independently removing descriptor validation allowed a substituted FIFO, removing the during-read bound accepted overflow, and restoring the original bisect adapter trusted a parent ref for a nonregular HEAD. All three targeted assertions failed with those corrections removed."
   "2026-12-06T23:30:08.993Z",codex-sol,"The four new regressions pass on the restored implementation, including installed JSON and TOON, the descriptor swap and close check, the overflow byte and initial size check, and bisect provenance. Typecheck and lint pass. The linked affected-file suite is running."
   "2026-12-06T23:47:18.234Z",codex-sol,"Node 22 quick and Node 26 coverage shards caught two first-head regressions: the link spec directory lost its existing EISDIR diagnostic and the production coverage inventory still expected 102 files. Preserve the directory code without reading it and count the new reader explicitly."
   "2026-12-06T23:51:02.744Z",codex-sol,"The original affected-file command timed out under disk contention. Its scratch-isolated retry passed all 86 tests. After the CI compatibility corrections, the shorter focused selection passed all five controls and the linked installed CLI, JSON header repair and raw coverage files passed all 17 tests with no skips. The inventory includes all 103 production files. Test typecheck, typecheck and lint pass."
-files[9]{path,scope}:
+  "2026-12-06T23:58:02.457Z",codex-sol,"Later first-head CI shards also rejected the new-file 60-second default at the existing 720-second projection threshold. Hosted top-level costs for the CLI input suite were 11.422 seconds on Node 22 and 8.550 on Node 26 (jobs 146296010244 and 146296010281). The existing unmeasured npm guard took 0.134 and 0.109 seconds across all 40 tests (jobs 146287769776 and 146287769824). Record conservative 15-second and 5-second entries respectively. Discovery, reserve defaults, matrix, time limits and workflows stay unchanged."
+  "2026-12-06T23:58:53.335Z",codex-sol,"Timing revert control fails the unchanged shard-budget assertion with the entries absent. With the measured entries restored, the maximum projection including setup reserve is 715.664 seconds and the linked shard suite passes all seven tests. Typecheck and lint pass."
+files[11]{path,scope}:
   bisect-commands.ts,project
   change-bundle-commands.ts,project
   checkpoint-commands.ts,project
   cli-input-file.ts,project
   composition-commands.ts,project
   signing-commands.ts,project
+  test/ci-shard-times.json,project
+  test/ci-shards.test.ts,project
   test/cli-input-files.test.ts,project
   test/json-header-repair.test.ts,project
   test/raw-coverage.test.ts,project
-tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
   node --test test/cli-input-files.test.ts test/checkpoints.test.ts test/change-bundles.test.ts test/signatures.test.ts,project,1800,codex-sol,"2026-12-06T23:13:26.974Z",local_mutation,fix/pm-vcs-248-1206
   node --test test/cli-input-files.test.ts test/json-header-repair.test.ts test/raw-coverage.test.ts,project,900,codex-sol,"2026-12-06T23:48:07.632Z",local_mutation,fix/pm-vcs-248-1206
+  node --test test/ci-shards.test.ts,project,120,codex-sol,"2026-12-06T23:58:03.967Z",local_mutation,fix/pm-vcs-248-1206
 docs[3]{path,scope}:
   docs/bisect.md,project
   docs/change-bundles.md,project
