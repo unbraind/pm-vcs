@@ -42,7 +42,7 @@ const acquire = repository.objects.withWriteLock.bind(repository.objects);
 let requested = false;
 let entered = false;
 // Observe the repository method's own lease without taking one for it.
-repository.objects.withWriteLock = <T>(action: () => T): T => {
+repository.objects.withWriteLock = function observeLease<T>(action: () => T): T {
   requested = true;
   return acquire(() => { entered = true; return action(); });
 };

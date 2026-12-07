@@ -79,6 +79,20 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
   assert.ok(!release.includes("npm run coverage"));
 });
 
+test("manual race stress covers thirty pinned repetitions without adding a PR prerequisite", () => {
+  const input = document.toJS().on.workflow_dispatch.inputs.race_stress;
+  assert.equal(input.type, "boolean");
+  assert.equal(input.default, false);
+  const stress = jobs["worktree-race-stress"];
+  assert.equal(stress.if, "github.event_name == 'workflow_dispatch' && inputs.race_stress");
+  assert.deepEqual(stress.strategy.matrix.batch, Array.from({ length: 10 }, (_, index) => index + 1));
+  assert.equal(stress.env.PM_TEST_DEPTH, "quick");
+  const step = stress.steps.at(-1);
+  assert.match(step.run, /for repeat in 1 2 3; do/u);
+  assert.match(step.run, /taskset -c "\$cpu" node --test --test-concurrency=1 test\/worktree-races\.test\.ts test\/worktree-walk-race\.test\.ts/u);
+  assert.ok(!jobs.test.needs.includes("worktree-race-stress"));
+});
+
 test("balanced shards discover every test once and fit the measured coverage budget", () => {
   const weights: Record<string, number> = JSON.parse(readFileSync("test/ci-shard-times.json", "utf8"));
   assert.ok(Object.values(weights).every(cost => Number.isFinite(cost) && cost > 0));
@@ -106,6 +120,31 @@ test("the expensive packed case uses the storage gate's fast scratch", t => {
   });
   assert.equal(child.status, 0, child.stderr);
   assert.equal(join(child.stdout, ".."), realpathSync(fast));
+});
+
+test("the race suite deadline can report a blocked main thread and cleans up on success", t => {
+  const root = mkdtempSync(join(tmpdir(), "race-watchdog-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "race.test.mjs");
+  const watchdog = new URL("./helpers/race-deadline.ts", import.meta.url).href;
+  // Keep the subprocess in a fresh test-runner context and leave its default scale independent of the caller.
+  const env = testEnvironment({ PM_TEST_TIME_SCALE: "1" });
+  for (const blocked of [true, false]) {
+    writeFileSync(file, `import test from "node:test";
+      import { boundRaceSuite } from ${JSON.stringify(watchdog)};
+      boundRaceSuite("blocked fixture", ${blocked ? 1000 : 20_000});
+      test("race fixture", () => { ${blocked ? "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5000);" : ""} });
+    `);
+    const child = spawnSync(process.execPath, ["--test", file], {
+      env, encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL",
+    });
+    if (blocked) {
+      assert.equal(child.status, 1, child.stderr);
+      assert.match(child.stdout + child.stderr, /blocked fixture exceeded its 1000ms suite deadline/u);
+    } else {
+      assert.equal(child.status, 0, child.stderr + child.stdout);
+    }
+  }
 });
 
 test("Windows native paths use POSIX timing keys and retain the unknown-file reserve", () => {

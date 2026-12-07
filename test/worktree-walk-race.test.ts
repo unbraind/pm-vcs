@@ -13,6 +13,9 @@ import { isIgnored, isRuntimeIgnored, parseIgnore, readIgnoreRules } from "../en
 import { Repository } from "../engine/repo.ts";
 import { buildTree, listWorkingTree, materializeTree } from "../engine/worktree.ts";
 import { makeTempDir, packageRoot } from "./helpers/tmp.ts";
+import { boundRaceSuite } from "./helpers/race-deadline.ts";
+
+boundRaceSuite("worktree-walk-race.test.ts");
 
 const owned: ReturnType<typeof makeTempDir>[] = [];
 afterEach(() => { for (const directory of owned.splice(0)) directory.cleanup(); });

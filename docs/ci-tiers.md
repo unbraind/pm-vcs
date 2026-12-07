@@ -287,8 +287,23 @@ for packed resolution tests and lands alone using the measured slow cost of
 cases in the interrupted #234 job. The race-file weight budgets 164 seconds based on the
 interrupted attempt. The unchanged largest-first allocator now projects
 10m49s–11m34s across ten shards, including 120 seconds of setup and collection
-reserve. This is sizing evidence, not a hosted duration result. The inventory,
+reserve. The [first ten-shard run](https://github.com/unbraind/pm-vcs/actions/runs/47939643126)
+at `b78ab32` measured Node 26 shard 6 at **9m12s**, down from the original
+cancelled ~22-minute attempt and the previous 17m47s successful rerun. All
+ten coverage shards completed, and the slowest was 9m52s. Its Node 22 aggregate
+was superseded by a review-fix push and is not certified by that run.
+
+The two worktree race suites own a per-file watchdog. It runs on a separate
+thread so a synchronous filesystem stall can still emit the faulty file name
+before the job deadline. Normal teardown terminates and joins it. The walk
+suite also independently bounds its Git-free staging child. The inventory,
 22-minute cap, required aggregates and coverage thresholds are unchanged.
+
+To reproduce the loaded-race acceptance separately from the required checks,
+dispatch CI against the exact branch with `race_stress=true`. That opt-in
+adds ten Node 26 jobs with three sequential, single-CPU quick repeats each.
+Ordinary PRs do not schedule the stress jobs, and a manual dispatch still runs
+the normal required checks without weakening them.
 
 Each coverage artifact contains repository-relative per-file line, branch and
 function hits plus original V8 offset ranges. Merge uses the same runtime merger
