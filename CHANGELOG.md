@@ -76,7 +76,7 @@
 - Isolate test children and provenance from ambient agent sessions ([pm-vcs-testenv](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-testenv.toon))
 - Settle annotation fixture owners before retry-bounded teardown ([pm-vcs-annotationteardown](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-annotationteardown.toon))
 - Refresh the committed archive after the toolchain launcher update ([pm-vcs-toolchain137](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-toolchain137.toon))
-- Provision Bun before dependency refresh release checks ([pm-vcs-refresh-bun](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-refresh-bun.toon))
+- Provision Bun before dependency refresh release checks ([pm-vcs-refresh-bun](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-refresh-bun.toon)) ([pm-vcs-github-c1741e698b48-130](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-130.toon))
 - Guarantee a real byte mutation in the CDC staging regression ([pm-vcs-staging-byte-fixture](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-staging-byte-fixture.toon))
 - Keep native staging stable when working-tree children vanish ([pm-vcs-worktree-walk-race](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-worktree-walk-race.toon))
 - Retain legal tmp refs during GC and protect ref publication names ([pm-vcs-phase6tmprefs](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-phase6tmprefs.toon))
@@ -124,7 +124,7 @@
 
 ### Security
 
-- Refuse tracker capture symlink replacement races ([pm-vcs-capture-race](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-capture-race.toon))
+- Refuse tracker capture symlink replacement races ([pm-vcs-capture-race](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-capture-race.toon)) ([pm-vcs-github-c1741e698b48-187](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-187.toon))
 - Remove vulnerable optional glob dependencies from the fleet duplication gate ([pm-vcs-qfku](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-qfku.toon))
 - Consume the canonical attestation gate instead of carrying a copy of it ([pm-vcs-5m22](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-5m22.toon))
 
@@ -182,10 +182,8 @@
 ### Closed
 
 - Closed: Daily gated issue sync is failing ([pm-vcs-github-c1741e698b48-237](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-237.toon))
-- Closed: Tracker capture can publish external item/history bytes after a symlink replacement race ([pm-vcs-github-c1741e698b48-187](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-187.toon))
 - Closed: served-defects test delivers its expected refusals to production Sentry and blocked the pm-cli daily release ([pm-vcs-github-c1741e698b48-176](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-176.toon))
 - Closed: Node 22 Bun-invoked release gate stops bisect crash/resume test during npm pack setup ([pm-vcs-github-c1741e698b48-175](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-175.toon))
-- Closed: Dependency Refresh fails before PR creation because Bun is absent ([pm-vcs-github-c1741e698b48-130](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-130.toon))
 - Closed: Text-conflict annotation borrows an unrelated identical line's origin ([pm-vcs-github-c1741e698b48-127](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-127.toon))
 - Closed: Overlapping recorded text contenders resolve with stale ranges and lose alternatives ([pm-vcs-github-c1741e698b48-124](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-124.toon))
 - Closed: Recorded conflict metadata masks new delete/edit and mode conflicts ([pm-vcs-github-c1741e698b48-123](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-123.toon))
@@ -198,11 +196,12 @@
 
 ### Dependencies
 
+- Bump the pm-toolchain group across 1 directory with 3 updates
+- Bump the dependencies group across 1 directory with 5 updates ([#268](https://github.com/unbraind/pm-vcs/pull/268))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.18 to 2026.11.27 ([#259](https://github.com/unbraind/pm-vcs/pull/259))
 - Bump the codeql-action group across 1 directory with 2 updates ([#234](https://github.com/unbraind/pm-vcs/pull/234))
 - Bump actions/download-artifact from 8.0.1 to 8.0.2 ([#225](https://github.com/unbraind/pm-vcs/pull/225))
 - Bump the pm-github-workflows group with 2 updates ([#260](https://github.com/unbraind/pm-vcs/pull/260))
-- Bump the dependencies group across 1 directory with 5 updates
 - Bump minimatch from 11.0.9 to 11.0.10 ([#264](https://github.com/unbraind/pm-vcs/pull/264))
 - Bump @babel/core ([#231](https://github.com/unbraind/pm-vcs/pull/231))
 - Bump unbraind/pm-github/.github/workflows/pm-github-closeout.yml ([#226](https://github.com/unbraind/pm-vcs/pull/226))
