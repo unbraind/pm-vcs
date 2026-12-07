@@ -1,6 +1,6 @@
 import { inspectDestructions } from "./engine/durability.ts";
 /** Native CLI operations for pinned links, private overlays and authorized erasure. */
-import { readFileSync } from "node:fs";
+import { readCliInput } from "./cli-input-file.ts";
 import { resolve } from "node:path";
 import type { CommandHandlerContext, ExtensionApi } from "@unbrained/pm-cli/sdk/authoring";
 import { openRepository, optionalString, requiredArgument, sourceWorkingRoot } from "./vcs-commands.ts";
@@ -12,7 +12,7 @@ import { ObjectStoreError } from "./engine/objects.ts";
 function credential(context: CommandHandlerContext, flag: string): string {
   const file = optionalString(context.options, flag);
   if (file === undefined) throw new ObjectStoreError("missing_credential", `An explicit --${flag.replace(/[A-Z]/g, /** Convert SDK option casing to command flag spelling. */ (letter) => `-${letter.toLowerCase()}`)} is required.`);
-  return readFileSync(resolve(sourceWorkingRoot(context), file), "utf8").trim();
+  return readCliInput(resolve(sourceWorkingRoot(context), file)).toString("utf8").trim();
 }
 
 /** Register complete engine-backed composition and lifecycle commands. */
@@ -88,7 +88,7 @@ export function registerCompositionCommands(api: ExtensionApi): void {
       const path = requiredArgument(context, 0, "descriptor path", "pm vcs link descriptor --spec link.json");
       const spec = optionalString(context.options, "spec");
       if (spec === undefined) throw new ObjectStoreError("bad_link", "A JSON --spec file is required.");
-      const contents = readFileSync(resolve(sourceWorkingRoot(context), spec), "utf8");
+      const contents = readCliInput(resolve(sourceWorkingRoot(context), spec)).toString("utf8");
       let parsed: unknown;
       try { parsed = JSON.parse(contents); } catch {
         throw new ObjectStoreError("bad_link", "The --spec file is not valid JSON.");
@@ -142,7 +142,7 @@ export function registerCompositionCommands(api: ExtensionApi): void {
       if (context.options?.remove === true) { repo.removeLayer(name, context.options?.discardEdits === true); return { ok: true, removed: name }; }
       const destination = requiredArgument(context, 1, "destination path", "pm vcs layer local destination source");
       const source = requiredArgument(context, 2, "source file", "pm vcs layer local destination source");
-      repo.addLayer(name, new Map([[destination, { content: readFileSync(resolve(sourceWorkingRoot(context), source)), executable: context.options?.executable === true }]]));
+      repo.addLayer(name, new Map([[destination, { content: readCliInput(resolve(sourceWorkingRoot(context), source)), executable: context.options?.executable === true }]]));
       return { ok: true, layer: { name, paths: [destination] } };
     },
   });
