@@ -1,0 +1,23 @@
+id: pm-vcs-github-c1741e698b48-267
+title: Handle disabled filters and portable execute-bit expectations
+description: ""
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-vcs#267"
+created_at: "2026-12-07T22:52:20.982Z"
+updated_at: "2026-12-07T23:04:42.761Z"
+author: codex-sol
+comments[2]{created_at,author,text}:
+  "2026-12-07T22:52:43.496Z",codex-sol,"Class map: the Git conversion probe interprets filter states, and the working-source mode fixture derives its expected mode from the same platform-dependent working-tree execute bit while separately proving the Git index mode."
+  "2026-12-07T23:01:03.451Z",codex-sol,Disabled-filter fixture preserves the indexed CRLF blob and still refuses an active filter. The execute-bit fixture proves 100755 in the index while checking both working-tree settings. Both passed through pm test. Restoring the filter-state predicate or hard-coded working mode failed the respective regression.
+files[2]{path,scope}:
+  scripts/self-host.ts,project
+  test/self-host.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  "PM_TEST_DEPTH=quick node --test --test-name-pattern=\"unset filter|executable file.s mode\" test/self-host.test.ts",project,codex-sol,"2026-12-07T22:59:33.499Z",local_mutation,fix/267-269-270-self-host-readers
+docs[1]{path,scope}:
+  ARCHITECTURE.md,project
+github_number: 267
+github_url: "https://github.com/unbraind/pm-vcs/issues/267"
+body: ""

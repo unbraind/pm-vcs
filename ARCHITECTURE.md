@@ -553,14 +553,18 @@ The concrete artefacts and their contract:
   fails the gate closed.
 - **`npm run self-host:write`** regenerates the bundle from tracked working files.
   The working writer checks Git's clean-filter result against the captured bytes for every
-  included regular file. One read of `self-host.json` supplies both exclusions and archive bytes.
+  included regular file. Each clean filter and the bulk unfiltered probe see
+  independent copies of the original captured index. One read of
+  `self-host.json` supplies both exclusions and archive bytes; its staged
+  mode must still describe a regular file.
   Stage the candidate and use `-- --staged` if Git changes included bytes or the parsed settings
   of an excluded `self-host.json`. When the configuration excludes itself, the working writer
   accepts line-ending changes that preserve its parsed settings. Both writers require a regular
   `self-host.json` in the selected snapshot.
   Pass `-- --staged` to freeze a private copy of the selected Git index and its referenced
   shared base, if any, and read that tree straight from git's
-  object database (`ls-tree` plus `cat-file`). The staged configuration, additions,
+  object database (`ls-tree` plus `cat-file`). The reader verifies each unique
+  Git blob once and keeps each path's own mode. The staged configuration, additions,
   deletions and file modes determine the snapshot, and no checkout ever stands
   between the tree being committed and the bytes the bundle records, so a host's
   `core.autocrlf` or `eol` attributes cannot smuggle converted bytes into the
@@ -571,7 +575,9 @@ The concrete artefacts and their contract:
   refresh also snapshot their staged candidates.
 
   The writer stores one parentless commit naming the source tree and skips writing
-  when the artifact bytes already match. An older history bundle or a thin bundle
+  when the artifact bytes already match. Recovery of an untracked bootstrap
+  destination only authorizes replacement while the destination still matches
+  the completed receipt's digest and file identity. An older history bundle or a thin bundle
   is regenerated to keep the artifact bounded and self-contained.
 - **`npm run accept:self-host`** is the gate, and it **never writes**. It reads the **committed**
   bundle and the **committed** source both straight out of `HEAD`'s object database —

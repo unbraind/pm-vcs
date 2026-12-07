@@ -936,13 +936,37 @@ test("readTreeBlobs refuses a directory without a repository", async () => {
   const entry: TreeEntry = { mode: "100644", sha: "a".repeat(40), path: "x" };
   const entries = [entry];
   // The first request exceeds the pipe buffer, so Git exits with input still pending.
-  const pipeFillingEntries = Array.from({ length: 32_768 }, () => entry);
+  const pipeFillingEntries = Array.from({ length: 32_768 }, (_, i) => ({ ...entry, sha: i.toString(16).padStart(40, "0") }));
   for (let attempt = 0; attempt < 800; attempt++) {
     await assert.rejects(
       () => readTreeBlobs(dir, attempt === 0 ? pipeFillingEntries : entries),
       { message: `self-host: git cat-file --batch failed: ${diagnostic}` },
       `attempt ${attempt + 1}`,
     );
+  }
+});
+
+test("readTreeBlobs preserves a split UTF-8 stderr diagnostic", async () => {
+  const diagnostic = Buffer.from("fatal: résumé\n");
+  const split = diagnostic.indexOf(0xc3) + 1;
+  const child = new EventEmitter() as unknown as childProcess.ChildProcess;
+  child.stderr = new Readable({ read: () => {} });
+  child.kill = () => true;
+  const spawned = new ModuleMocks();
+  spawned.method(childProcess, "spawn", () => {
+    process.nextTick(() => {
+      child.stderr!.emit("data", diagnostic.subarray(0, split));
+      child.stderr!.emit("data", diagnostic.subarray(split));
+      child.emit("close", 128, null);
+    });
+    return child;
+  });
+  try {
+    await assert.rejects(() => readTreeBlobs(".", [{ mode: "100644", sha: "a".repeat(40), path: "x" }]), {
+      message: "self-host: git cat-file --batch failed: fatal: résumé",
+    });
+  } finally {
+    spawned.restoreAll();
   }
 });
 
@@ -1941,6 +1965,35 @@ test("a completed bootstrap receipt refuses a reused temporary or edited destina
   assert.deepEqual(readFileSync(journal), completed);
 });
 
+test("completed bootstrap receipt cannot replace a bundle edited after its initial digest check", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const candidate = join(f.root, ".selfhost.bundle.pm-vcs-interrupted");
+  const initial = Buffer.from("stale candidate\n");
+  const edited = Buffer.from("stale candIdate\n");
+  writeFileSync(candidate, initial);
+  utimesSync(candidate, 1, 1);
+  const { path, expected, journal } = interruptBundlePublication(f.root, candidate);
+  assert.equal(retireNamespace({ path: candidate, destination: path, expected }).moved, 1);
+  const completed = readFileSync(journal);
+  let changed = false;
+  destructionBoundary.visit = (step, name) => {
+    if (changed || step !== "lock-release" || name !== journal + ".lock") return;
+    writeFileSync(path, edited);
+    utimesSync(path, 1, 1);
+    changed = true;
+  };
+  try {
+    await assert.rejects(() => main(f.root, ["--write"]), /not tracked by git/);
+  } finally {
+    destructionBoundary.visit = () => {};
+  }
+  assert.ok(changed, "edit happened during receipt replay, after the initial digest check");
+  assert.equal(lstatSync(path, { bigint: true }).ino, expected.ino);
+  assert.deepEqual(readFileSync(path), edited);
+  assert.deepEqual(readFileSync(journal), completed);
+});
+
 /** Record a pending publication without allocating memory for the sparse payload. */
 function interruptSparseBootstrap(root: string, size: number) {
   const candidate = join(fs.realpathSync(root), ".selfhost.bundle.pm-vcs-sparse");
@@ -2552,19 +2605,17 @@ test("verifySelfHost covers the ancestry deduplication branch", () => {
 test("readSourceFiles detects an executable file's mode", () => {
   const f = fixture();
   try {
-    // Create an executable file, commit it. The mode is derived from git
-    // (`update-index --chmod=+x`), not from the filesystem, so no `chmod` spawn
-    // is needed — the gate depends only on `git`. `git checkout HEAD -- run.sh`
-    // lets git restore the executable bit onto the working tree, which the
-    // legacy `--write` mode then reads through `readSourceFiles`.
-    writeFileSync(join(f.root, "run.sh"), "#!/bin/sh\necho hi\n");
-    f.git(["add", "-A"]);
+    const script = join(f.root, "run.sh");
+    writeFileSync(script, "#!/bin/sh\necho hi\n");
+    f.git(["add", "--", "run.sh"]);
     f.git(["update-index", "--chmod=+x", "run.sh"]);
-    f.git(["commit", "-q", "-m", "add executable"]);
-    f.git(["checkout", "HEAD", "--", "run.sh"]);
-    const tracked = listTrackedFiles(f.root);
-    const files = readSourceFiles(f.root, tracked, ["selfhost.bundle"]);
-    assert.equal(files.get("run.sh")?.mode, "100755");
+    assert.match(f.git(["ls-files", "--stage", "--", "run.sh"]), /^100755 /u);
+    for (const permissions of [0o755, 0o644]) {
+      chmodSync(script, permissions);
+      const executable = (lstatSync(script).mode & 0o100) !== 0;
+      const files = readSourceFiles(f.root, listTrackedFiles(f.root), ["selfhost.bundle"]);
+      assert.equal(files.get("run.sh")?.mode, executable ? "100755" : "100644");
+    }
   } finally {
     f.cleanup();
   }
@@ -3007,6 +3058,134 @@ test("working writer honors index-only attributes in an excluded path", async t 
   assert.equal(f.git(["rev-parse", `:${path}`]), f.git(["hash-object", "--stdin"], Buffer.from("working edit\n")));
 });
 
+test("working writer accepts an explicitly unset filter with an indexed CRLF blob", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const bytes = Buffer.from("indexed CRLF bytes\r\n");
+  const readme = join(f.root, "README.md");
+  const attributes = join(f.root, ".gitattributes");
+  f.git(["config", "core.autocrlf", "false"]);
+  writeFileSync(readme, bytes);
+  writeFileSync(attributes, "README.md -filter\n");
+  f.git(["add", "--", "README.md", ".gitattributes"]);
+  assert.match(f.git(["check-attr", "filter", "--", "README.md"]), /filter: unset$/u);
+  const source = readSourceFiles(f.root, ["README.md"], []);
+  assert.deepEqual(source.get("README.md")?.content, bytes);
+
+  f.git(["config", "filter.identity.clean", "cat"]);
+  writeFileSync(attributes, "README.md filter=identity\n");
+  assert.throws(() => readSourceFiles(f.root, ["README.md"], []), /cannot verify Git's filter for README.md/);
+});
+
+test("working filter sees the original index, as it would in one git add", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const settings = join(f.root, "settings.txt");
+  const consumer = join(f.root, "consumer.txt");
+  writeFileSync(settings, "old setting\n");
+  writeFileSync(consumer, "old setting\n");
+  f.git(["add", "--", "settings.txt", "consumer.txt"]);
+  writeFileSync(join(f.root, ".gitattributes"), "consumer.txt filter=read-settings\n");
+  f.git(["add", "--", ".gitattributes"]);
+  f.git(["config", "filter.read-settings.clean", "git show :settings.txt"]);
+  f.git(["config", "filter.read-settings.required", "true"]);
+  writeFileSync(settings, "new setting\n");
+  writeFileSync(consumer, "new setting\n");
+  const index = f.git(["write-tree"]);
+  await assert.rejects(() => main(f.root, ["--write"]), /Git converts consumer.txt.*--staged/);
+  assert.equal(f.git(["write-tree"]), index);
+  f.git(["add", "--", "settings.txt", "consumer.txt"]);
+  assert.equal(f.git(["show", ":consumer.txt"]), "old setting");
+  assert.equal(f.git(["show", ":settings.txt"]), "new setting");
+});
+
+test("each filtered conversion probe starts with its own captured index copy", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const oldSettings = Buffer.from("old setting\n");
+  const nextSettings = Buffer.from("new setting\n");
+  writeFileSync(join(f.root, "settings.txt"), oldSettings);
+  writeFileSync(join(f.root, "first.txt"), "first\n");
+  writeFileSync(join(f.root, "second.txt"), oldSettings);
+  f.git(["add", "--", "first.txt", "second.txt", "settings.txt"]);
+  writeFileSync(join(f.root, "settings.txt"), nextSettings);
+  writeFileSync(join(f.root, ".gitattributes"), "first.txt filter=passthrough\nsecond.txt filter=settings\n");
+  f.git(["add", "--", ".gitattributes"]);
+  f.git(["config", "filter.passthrough.clean", "cat"]);
+  f.git(["config", "filter.settings.clean", "git show :settings.txt"]);
+  f.git(["config", "filter.settings.required", "true"]);
+  const replacement = f.git(["hash-object", "-w", "--stdin"], nextSettings);
+  const originalIndex = f.git(["write-tree"]);
+  const indexes = new Set<string>();
+  const run = childProcess.execFileSync;
+  const patched = new ModuleMocks();
+  patched.method(childProcess, "execFileSync", (
+    command: string, args: readonly string[], options: childProcess.ExecFileSyncOptions,
+  ) => {
+    const result = run(command, args, options);
+    if (args.includes("--path=first.txt") || args.includes("--path=second.txt")) {
+      indexes.add(options.env!.GIT_INDEX_FILE!);
+      if (args.includes("--path=first.txt")) {
+        run(command, ["update-index", "--cacheinfo", `100644,${replacement},settings.txt`], options);
+      }
+    }
+    return result;
+  });
+  try {
+    await main(f.root, ["--write"]);
+  } finally {
+    patched.restoreAll();
+  }
+  assert.equal(indexes.size, 2);
+  assert.equal(f.git(["write-tree"]), originalIndex);
+  const archive = bundledFiles(readFileSync(join(f.root, "selfhost.bundle")));
+  assert.deepEqual(archive.get("second.txt")?.content, oldSettings);
+});
+
+test("working conversion does not create a caller's missing alternate index", t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const index = join(f.root, "absent.index");
+  const previous = process.env.GIT_INDEX_FILE;
+  process.env.GIT_INDEX_FILE = index;
+  try {
+    assert.deepEqual(readSourceFiles(f.root, ["README.md"], []).get("README.md")?.content, Buffer.from("hello\n"));
+    assert.equal(lstatSync(index, { throwIfNoEntry: false }), undefined);
+  } finally {
+    if (previous === undefined) delete process.env.GIT_INDEX_FILE;
+    else process.env.GIT_INDEX_FILE = previous;
+  }
+});
+
+test("working conversion refuses a configuration that Git stages as a symlink", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  f.git(["config", "core.symlinks", "false"]);
+  const sha = f.git(["rev-parse", ":self-host.json"]);
+  f.git(["update-index", "--cacheinfo", `120000,${sha},self-host.json`]);
+  assert.ok(lstatSync(join(f.root, "self-host.json")).isFile());
+  f.git(["add", "--", "self-host.json"]);
+  assert.match(f.git(["ls-files", "--stage", "--", "self-host.json"]), /^120000 /u);
+  const archive = join(f.root, "selfhost.bundle");
+  await assert.rejects(() => main(f.root, ["--write"]), /configuration must stage as a regular file/);
+  assert.equal(lstatSync(archive, { throwIfNoEntry: false }), undefined);
+
+  writeFileSync(join(f.root, ".gitattributes"), "self-host.json filter=identity\n");
+  f.git(["add", "--", ".gitattributes"]);
+  f.git(["config", "filter.identity.clean", "cat"]);
+  await assert.rejects(() => main(f.root, ["--write"]), /configuration must stage as a regular file/);
+
+  f.git(["update-index", "-z", "--index-info"], Buffer.from(
+    `0 ${"0".repeat(40)}\tself-host.json\0` +
+    `100644 ${sha} 2\tself-host.json\0` +
+    `100755 ${sha} 3\tself-host.json\0`,
+  ));
+  await assert.rejects(() => main(f.root, ["--write"]), /configuration must stage as a regular file/);
+
+  f.git(["update-index", "--cacheinfo", `100755,${sha},self-host.json`]);
+  assert.ok(readSourceFiles(f.root, ["self-host.json"], []).has("self-host.json"));
+});
+
 test("working writer requires staging for filters with index-dependent conversion", async t => {
   for (const dependency of ["CRLF", "mixed", "index-only attributes"]) {
     const f = fixture();
@@ -3415,14 +3594,63 @@ test("required batch payloads stream across the former aggregate output ceiling"
   truncateSync(path, size);
   f.git(["add", "--", "large"]);
   const sha = f.git(["rev-parse", ":large"]);
-  const paths = ["large", "second copy"];
+  const paths = Array.from({ length: 3 }, (_, i) => `copy-${i}`);
   const blobs = await readTreeBlobs(f.root, paths.map(path => ({ mode: "100644", sha, path })));
   for (const path of paths) {
     const blob = blobs.get(path)!;
+    assert.equal(blob, blobs.get(paths[0]!), "every path reuses the same verified payload");
     assert.equal(blob.length, size);
     assert.equal(blob.subarray(0, 10).toString(), "first byte");
     assert.equal(blob.at(-1), 0);
   }
+});
+
+test("batch transport requests each OID once and checks its payload", async t => {
+  const f = fixture("sha256");
+  t.after(f.cleanup);
+  const content = Buffer.from("same bytes");
+  const sha = f.git(["hash-object", "--stdin"], content);
+  const entries = [{ mode: "100644", sha, path: "plain" }, { mode: "100755", sha, path: "executable" }];
+  for (const payload of [content, Buffer.from("fake bytes")]) {
+    const spawned = new ModuleMocks();
+    const child = new EventEmitter() as unknown as childProcess.ChildProcess;
+    child.stdout = new Readable({ read: () => {} });
+    child.kill = () => true;
+    let input = "";
+    child.stdin = new Writable({
+      write(chunk: Buffer, _encoding, callback) { input += chunk.toString(); callback(); },
+    });
+    spawned.method(childProcess, "spawn", () => {
+      process.nextTick(() => {
+        child.stdout!.emit("data", Buffer.concat([Buffer.from(`${sha} blob ${payload.length}\n`), payload, Buffer.from("\n")]));
+        child.emit("close", 0, null);
+      });
+      return child;
+    });
+    try {
+      if (payload === content) {
+        const blobs = await readTreeBlobs(f.root, entries);
+        assert.equal(blobs.get("plain"), blobs.get("executable"));
+        assert.deepEqual(blobs.get("plain"), content);
+      } else {
+        await assert.rejects(() => readTreeBlobs(f.root, entries), /bytes that do not match plain/);
+      }
+      assert.equal(input, sha + "\n");
+    } finally {
+      spawned.restoreAll();
+    }
+  }
+});
+
+test("tree snapshot retains separate path modes even when one path aliases the configuration blob", async t => {
+  const f = fixture();
+  t.after(f.cleanup);
+  const sha = f.git(["rev-parse", ":self-host.json"]);
+  f.git(["update-index", "--add", "--cacheinfo", `100755,${sha},copy.json`]);
+  const { files } = await readTreeSnapshot(f.root, f.git(["write-tree"]));
+  assert.equal(files.get("self-host.json")?.mode, "100644");
+  assert.equal(files.get("copy.json")?.mode, "100755");
+  assert.equal(files.get("copy.json")?.content, files.get("self-host.json")?.content);
 });
 
 test("working writer requires its regular configuration to be tracked", async t => {

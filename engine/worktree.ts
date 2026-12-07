@@ -26,7 +26,7 @@ import { hashObject, isObjectId, type ObjectId, type ObjectStore, ObjectStoreErr
 import type { ConflictSummary } from "./conflicts.ts";
 import { WorktreeMutation } from "./worktree-mutation.ts";
 import { RACY_WINDOW_NS } from "./stat-cache.ts";
-import { readRegularFile } from "./regular-file.ts";
+import { readRegularFile, sameFileStamp } from "./regular-file.ts";
 
 export { RACY_WINDOW_NS };
 
@@ -417,7 +417,7 @@ export function readWorkingFile(
   }
   const observed = before.symbolicLink
     ? { content: readlinkSync(absolute, { encoding: "buffer" }), stat: leaf }
-    : readRegularFile(absolute, leaf);
+    : readRegularFile(absolute, leaf, expected);
   const captured = workingStat(observed.stat, before.stat.observedAtNs);
   const after = readWorkingStat(root, path, now);
   // The owner-execute bit alone decides, so a file's mode does not change with
@@ -460,11 +460,7 @@ function workingStat(stats: BigIntStats, observedAtNs: bigint): ReturnType<typeo
 
 /** Whether two observations carry the same filesystem identity fields. */
 export function sameFileIdentity(left: IndexStat, right: IndexStat): boolean {
-  return left.size === right.size
-    && left.mtimeNs === right.mtimeNs
-    && left.ctimeNs === right.ctimeNs
-    && left.dev === right.dev
-    && left.ino === right.ino;
+  return sameFileStamp(left, right);
 }
 
 /**

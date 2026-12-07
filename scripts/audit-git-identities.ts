@@ -14,6 +14,7 @@
 
 import childProcess from "node:child_process";
 import { readFileSync } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import { resolve } from "node:path";
 import { isMainInvocation } from "./main-invocation.ts";
 
@@ -89,6 +90,7 @@ export async function streamProcess(
       stdio: [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     });
     let settled = false;
+    const decoder = new StringDecoder("utf8");
     let stderr = "";
     let stdinFailure: { code: string | undefined; reason: string } | undefined;
     /** Cancel the timer, terminate the child, and reject with actionable context. */
@@ -108,7 +110,7 @@ export async function streamProcess(
         `could not run ${command} ${arguments_.join(" ")} (launch failed: ${error.message}).`));
     });
     child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
+      stderr += decoder.write(chunk);
     });
     child.stdout?.on("data", (chunk: Buffer) => {
       try {
@@ -128,7 +130,7 @@ export async function streamProcess(
       // the pipe break itself.
       const pipeBreak = stdinFailure !== undefined && !(status !== null && status !== 0);
       if (status !== 0 && !pipeBreak) {
-        const detail = stderr.trim();
+        const detail = (stderr + decoder.end()).trim();
         // An empty stderr leaves the child's own diagnosis unspoken; a recorded
         // stdin failure is then the only observable cause worth reporting.
         const cause = detail.length > 0 ? detail : stdinFailure?.reason ?? "";

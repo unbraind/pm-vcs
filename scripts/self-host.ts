@@ -872,14 +872,25 @@ const maxBatchBlobBytes = 64 * 1024 * 1024;
 class BlobBatch {
   private readonly blobs = new Map<string, Buffer>();
   private readonly entries: readonly TreeEntry[];
+  private readonly paths: readonly TreeEntry[];
+  private readonly verifyPayload: boolean;
   private position = 0;
   private header = Buffer.alloc(0);
   private remaining: number | undefined;
   private chunks: Buffer[] = [];
 
   /** Bind responses to the ordered object ids in the frozen listing. */
-  constructor(entries: readonly TreeEntry[]) {
-    this.entries = entries;
+  constructor(entries: readonly TreeEntry[], verifyPayload = false) {
+    this.verifyPayload = verifyPayload;
+    const groups = new Map<string, TreeEntry>();
+    for (const entry of entries) if (!groups.has(entry.sha)) groups.set(entry.sha, entry);
+    this.entries = [...groups.values()];
+    this.paths = entries;
+  }
+
+  /** Ask Git for each object exactly once, in first-path order. */
+  requests(): string {
+    return this.entries.map(entry => entry.sha + "\n").join("");
   }
 
   /** Consume arbitrary transport chunks, including split headers, binary payloads and split separators. */
@@ -921,7 +932,11 @@ class BlobBatch {
       if (chunk[0] !== 0x0a) {
         throw new Error(`self-host: git cat-file omitted the separator for ${entry.path} (${entry.sha}).`);
       }
-      this.blobs.set(entry.path, Buffer.concat(this.chunks));
+      const content = Buffer.concat(this.chunks);
+      if (this.verifyPayload && gitBlobId(entry.sha.length === 64 ? "sha256" : "sha1", content) !== entry.sha) {
+        throw new Error(`self-host: git cat-file returned bytes that do not match ${entry.path} (${entry.sha}).`);
+      }
+      this.blobs.set(entry.sha, content);
       this.position++;
       this.chunks = [];
       this.remaining = undefined;
@@ -933,7 +948,7 @@ class BlobBatch {
   finish(): Map<string, Buffer> {
     const pending = this.entries[this.position];
     if (pending) throw new Error(`self-host: git cat-file ended before answering for ${pending.path} (${pending.sha}).`);
-    return this.blobs;
+    return new Map(this.paths.map(entry => [entry.path, this.blobs.get(entry.sha)!]));
   }
 }
 
@@ -971,11 +986,11 @@ function batchTransportRefusal(error: unknown): unknown {
 
 /** Stream the selected object ids through Git without a shared payload buffer or checkout filters. */
 export async function readTreeBlobs(root: string, entries: readonly TreeEntry[]): Promise<Map<string, Buffer>> {
-  const batch = new BlobBatch(entries);
+  const batch = new BlobBatch(entries, true);
   if (entries.length > 0) {
     try {
       await streamProcess("git", ["cat-file", "--batch"], {
-        cwd: root, env: { ...process.env }, input: entries.map(entry => entry.sha + "\n").join(""), timeoutMs: 120_000,
+        cwd: root, env: { ...process.env }, input: batch.requests(), timeoutMs: 120_000,
       }, chunk => batch.consume(chunk));
     } catch (error) {
       throw batchTransportRefusal(error);
@@ -1023,8 +1038,8 @@ export async function readTreeSnapshot(root: string, treeish: string, includeBun
       throw new Error(`self-host: unsupported mode ${entry.mode} for ${entry.path}; exclude gitlinks explicitly.`);
     }
   }
-  const blobs = await readTreeBlobs(root, selected);
-  blobs.set(SELF_HOST_CONFIG, configBlob);
+  const blobs = await readTreeBlobs(root, selected.filter(entry => entry.sha !== configuration.sha));
+  for (const entry of [configuration, ...selected]) if (entry.sha === configuration.sha) blobs.set(entry.path, configBlob);
   const files = new Map<string, SourceFile>();
   for (const entry of source) {
     files.set(entry.path, { content: blobs.get(entry.path)!, mode: entry.mode === "100755" ? "100755" : "100644" });
@@ -1136,6 +1151,20 @@ function quoteGitAlternate(path: string): string {
   return '"' + path.replaceAll("\\", "\\\\").replaceAll('"', '\\"') + '"';
 }
 
+/** Hash the same object header and raw content Git uses for a blob id. */
+function gitBlobId(algorithm: string, bytes: Buffer): string {
+  return createHash(algorithm).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+}
+
+/** Read only stage-zero Git mode and blob tuples, preserving literal names. */
+function collectProbeEntries(listing: Buffer, entries: Map<string, { mode: string; sha: string }>): void {
+  for (const record of decodeGitListing(listing).split("\0").slice(0, -1)) {
+    const tab = record.indexOf("\t");
+    const [mode, sha, stage] = record.slice(0, tab).split(" ");
+    if (stage === "0") entries.set(record.slice(tab + 1), { mode, sha });
+  }
+}
+
 /** Require staging to preserve archived bytes and excluded configuration settings. */
 function assertUnconvertedFiles(
   root: string,
@@ -1163,13 +1192,26 @@ function assertUnconvertedFiles(
           GIT_ALTERNATE_OBJECT_DIRECTORIES: alternates,
         },
       } as const;
+      /** Give even external clean filters a private copy of the same captured index. */
+      const withProbeIndex = <T,>(run: (env: NodeJS.ProcessEnv) => T): T => {
+        const directory = mkdtempSync(join(scratch, "probe-"));
+        try {
+          const index = join(directory, "index");
+          const capturedIndex = indexEnv.GIT_INDEX_FILE!;
+          if (lstatSync(capturedIndex, { throwIfNoEntry: false }) !== undefined) fs.copyFileSync(capturedIndex, index);
+          return run({ ...options.env, GIT_INDEX_FILE: index });
+        } finally {
+          durability.discardTemporary(directory);
+        }
+      };
       const attributeCommand = ["check-attr", "-z", "--all", "--stdin"];
       const input = paths.join("\0") + "\0";
       const attributeListing = childProcess.execFileSync("git", attributeCommand, { ...options, input });
       const attributes = attributeListing.toString("utf8").split("\0");
+      const disabledFilterStates = new Set(["unset", "unspecified"]);
       const filtered = new Set<string>();
       for (let i = 0; i + 2 < attributes.length; i += 3) {
-        if (attributes[i + 1] === "filter") filtered.add(attributes[i]!);
+        if (attributes[i + 1] === "filter" && !disabledFilterStates.has(attributes[i + 2]!)) filtered.add(attributes[i]!);
       }
       // Keep external filters in the checkout they were configured for. Their
       // stdin hash is sufficient only when neither index fallback can affect it.
@@ -1189,8 +1231,9 @@ function assertUnconvertedFiles(
       }
 
       const unfiltered = paths.filter(path => !filtered.has(path));
-      const hashes = new Map<string, string>();
-      if (unfiltered.length > 0) {
+      const stagedEntries = new Map<string, { mode: string; sha: string }>();
+      const missingEntry = { mode: "", sha: "" };
+      if (unfiltered.length > 0) withProbeIndex(probeEnv => {
         // Git resolves caller alternates at the original cwd and emits their
         // absolute paths with its own C-style quoting. Retain quoted paths
         // and quote the rest for the alternate list used from the probe.
@@ -1204,7 +1247,7 @@ function assertUnconvertedFiles(
           : alternates;
         const staged = {
           ...options, cwd: worktree, env: {
-            ...options.env,
+            ...probeEnv,
             GIT_DIR: gitPath(root, "--absolute-git-dir"),
             // The scratch child runs outside `root`, where an inherited
             // relative common-directory setting would point Git at the scratch
@@ -1232,20 +1275,28 @@ function assertUnconvertedFiles(
           "add", "--sparse", "--force", "--pathspec-from-file=-", "--pathspec-file-nul",
         ], { ...staged, input: unfiltered.join("\0") + "\0" });
         const listing = childProcess.execFileSync("git", ["ls-files", "--stage", "-z"], staged);
-        for (const record of decodeGitListing(listing).split("\0").slice(0, -1)) {
-          const tab = record.indexOf("\t");
-          hashes.set(record.slice(tab + 1), record.slice(0, tab).split(" ")[1]!);
-        }
+        collectProbeEntries(listing, stagedEntries);
+      });
+      // hash-object reads the captured bytes through the real checkout's filter
+      // without changing the saved index. Its hash cannot prove a staged mode.
+      if (filtered.has(SELF_HOST_CONFIG)) {
+        collectProbeEntries(childProcess.execFileSync("git", [
+          "--literal-pathspecs", "ls-files", "--stage", "-z", "--", SELF_HOST_CONFIG,
+        ], options), stagedEntries);
       }
       for (const path of paths) {
+        const staged = stagedEntries.get(path) ?? missingEntry;
+        if (path === SELF_HOST_CONFIG && staged.mode !== "100644" && staged.mode !== "100755") {
+          throw new Error("self-host: configuration must stage as a regular file. Stage the candidate and run --write --staged.");
+        }
         const bytes = files.get(path)!.content;
-        const raw = createHash(algorithm).update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+        const raw = gitBlobId(algorithm, bytes);
         // Write mode makes Git treat conversion failures as fatal.
         const clean = filtered.has(path)
-          ? childProcess.execFileSync("git", ["hash-object", "-w", "--stdin", `--path=${path}`], {
-            ...options, input: bytes, encoding: "utf8",
-          }).trim()
-          : hashes.get(path)!;
+          ? withProbeIndex(env => childProcess.execFileSync("git", ["hash-object", "-w", "--stdin", `--path=${path}`], {
+            ...options, env, input: bytes, encoding: "utf8",
+          }).trim())
+          : staged.sha;
         if (clean === raw) continue;
         if (path === SELF_HOST_CONFIG && configExcluded) {
           const cleaned = childProcess.execFileSync("git", ["cat-file", "blob", clean], { ...options, encoding: "utf8" });
@@ -1325,6 +1376,15 @@ function hashPublishedBundle(fd: number): string {
   return hash.digest("hex");
 }
 
+/** Confirm the saved digest and keep the hash bound to one unchanged destination. */
+function matchesPublishedBundle(path: string, before: BigIntStats, digest: string): boolean {
+  const { content, stat } = readRegularFile(path, before, false, hashPublishedBundle);
+  const after = fs.lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return content === digest && after !== undefined
+    && sameFileIdentity(statIdentity(before), statIdentity(stat))
+    && sameFileIdentity(statIdentity(stat), statIdentity(after));
+}
+
 /** Locate an exact bootstrap candidate or flag a rejected pending journal at an absent destination. */
 function selectBootstrapPublication(control: string, destination: string, bundle: BigIntStats | undefined) {
   const directory = dirname(destination);
@@ -1374,7 +1434,7 @@ function selectBootstrapPublication(control: string, destination: string, bundle
         && movedPublicationIdentity(publicationIdentity(bundle)) === movedPublicationIdentity(entry.identity);
       // A saved move records the outcome at the rename boundary. Verify the
       // current bytes before using it to authorize replacement of an untracked file.
-      if (!matches || readRegularFile(destination, bundle, false, hashPublishedBundle).content !== entry.digest) return undefined;
+      if (!matches || !matchesPublishedBundle(destination, bundle, entry.digest)) return undefined;
       return { journal, observed, id: record.id, path, expected: undefined };
     }
     // A failed first write can clean up its temporary after recording the journal.
@@ -1416,10 +1476,11 @@ function recoverBootstrapBundle(target: string, bundle: BigIntStats | undefined)
   if (!published?.isFile() || receipt.status !== "completed" || receipt.id !== candidate.id) return undefined;
   // Rename can change ctime. The other identity fields still name the moved inode.
   const movedIdentity = movedPublicationIdentity(publicationIdentity(published));
-  return receipt.entries.some(entry => entry.kind === "rename" && entry.status === "moved"
+  const moved = receipt.entries.find(entry => entry.kind === "rename" && entry.status === "moved"
     && entry.destination !== undefined && resolve(control, entry.destination) === destination
     && resolve(control, entry.path) === candidate.path
-    && movedPublicationIdentity(entry.identity) === movedIdentity) ? published : undefined;
+    && movedPublicationIdentity(entry.identity) === movedIdentity);
+  return moved !== undefined && matchesPublishedBundle(target, published, moved.digest) ? published : undefined;
 }
 
 /** Recover under the engine's private ledger ownership rules and give operators a retry path. */
