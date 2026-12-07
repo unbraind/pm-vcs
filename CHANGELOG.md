@@ -198,12 +198,13 @@
 
 ### Dependencies
 
+- Bump actions/download-artifact from 8.0.1 to 8.0.2 ([#225](https://github.com/unbraind/pm-vcs/pull/225))
 - Bump the pm-github-workflows group with 2 updates ([#260](https://github.com/unbraind/pm-vcs/pull/260))
 - Bump minimatch from 11.0.9 to 11.0.10 ([#264](https://github.com/unbraind/pm-vcs/pull/264))
+- Bump the codeql-action group across 1 directory with 2 updates
 - Bump @babel/core ([#231](https://github.com/unbraind/pm-vcs/pull/231))
 - Bump unbraind/pm-github/.github/workflows/pm-github-closeout.yml ([#226](https://github.com/unbraind/pm-vcs/pull/226))
 - Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#224](https://github.com/unbraind/pm-vcs/pull/224))
-- Bump actions/download-artifact from 8.0.1 to 8.0.2
 - Bump the pm-toolchain group with 3 updates ([#220](https://github.com/unbraind/pm-vcs/pull/220))
 - Bump the dependencies group with 3 updates ([#216](https://github.com/unbraind/pm-vcs/pull/216))
 - Bump pm-ops ([#215](https://github.com/unbraind/pm-vcs/pull/215))
