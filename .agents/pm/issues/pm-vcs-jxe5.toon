@@ -2,11 +2,13 @@ id: pm-vcs-jxe5
 title: Settle and dispose all owned PM fixtures outside annotation
 description: "The fixture collections in test/bisect.test.ts, test/composition.test.ts, test/tracker-admission.test.ts and test/tracker-capture-races.test.ts stop at the first fixture disposal failure. test/helpers/tmp.ts supplies synchronous recursive removal without an explicit retry policy for fixture roots or the process-owned temporary namespace. Follow-up to issue 151."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[3]: follow-up,"gh:unbraind/pm-vcs#254",testing
 created_at: "2026-12-01T00:07:05.647Z"
-updated_at: "2026-12-06T23:47:39.298Z"
+updated_at: "2026-12-07T09:51:03.044Z"
+closed_at: "2026-12-07T01:52:56Z"
+completed_at: "2026-12-07T01:52:56Z"
 author: codex-agent
 acceptance_criteria: Settle owned work and retry transient removal failures within a bound. Attempt all owned roots and retain persistent errors. Verify with focused Node 22 controls without changing lock assertions.
 comments[6]{created_at,author,text}:
@@ -29,14 +31,14 @@ tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   "node --test --test-name-pattern=\"one capture session\" test/tracker-admission.test.ts",project,120,codex-sol,"2026-12-06T23:31:20.899Z",local_mutation,fix/pm-vcs-254-1206
 docs[1]{path,scope}:
   CHANGELOG.md,project
-github_close_reason: ""
-github_closed_at: ""
+github_close_reason: "Closed on GitHub as completed on 2026-12-07T01:52:56Z; closing PR https://github.com/unbraind/pm-vcs/pull/262 (\"Settle and dispose PM fixtures outside annotation\")"
+github_closed_at: "2026-12-07T01:52:56Z"
 github_created_at: "2026-12-01T00:06:11Z"
 github_link_only: false
 github_number: 254
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-01T00:06:11Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-07T01:52:56Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/254"
 body: ""
