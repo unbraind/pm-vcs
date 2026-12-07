@@ -1,6 +1,6 @@
 // Working-tree codecs for structured records.
 
-import { readFileSync, statSync } from "node:fs";
+import { realpathSync, statSync, type BigIntStats } from "node:fs";
 import { resolve } from "node:path";
 import {
   parseItemDocument,
@@ -15,6 +15,7 @@ import { decodeToon } from "@unbrained/pm-cli/sdk/testing";
 
 import { decodeRecord, encodeRecord, type RecordDocument } from "./model.ts";
 import { ObjectStoreError } from "./objects.ts";
+import { readRegularFile } from "./regular-file.ts";
 import { RACY_WINDOW_NS } from "./stat-cache.ts";
 
 /** Required fields that distinguish a native PM item from an arbitrary JSON record. */
@@ -42,9 +43,9 @@ function parseNativeItem(text: string, pmRoot: string | undefined, format: "toon
 }
 
 /** Read optional SDK schema arrays without inventing field or status normalization rules. */
-function schemaDefinitions<T>(file: string, section: "statuses" | "fields"): T[] {
+function schemaDefinitions<T>(file: string, section: "statuses" | "fields", sources: SchemaSources): T[] {
   try {
-    const raw: unknown = JSON.parse(readFileSync(file, "utf8"));
+    const raw: unknown = readSchemaSource(file, sources);
     if (Array.isArray(raw)) return raw as T[];
     if (raw === null || typeof raw !== "object") return [];
     const row = raw as Record<string, unknown>;
@@ -53,14 +54,27 @@ function schemaDefinitions<T>(file: string, section: "statuses" | "fields"): T[]
   } catch { return []; }
 }
 
-const workingSchemaCache = new Map<string, { sources: Array<[string, string | null]>; schema: PmSettings["schema"] }>();
+type SchemaSources = Array<[string, string | null]>;
+const workingSchemaCache = new Map<string, { sources: SchemaSources; schema: PmSettings["schema"] }>();
 
 /** Track source identity, refusing to cache observations inside the filesystem timestamp tick. */
-function schemaSourceSignature(file: string): string | null {
-  const stat = statSync(file, { bigint: true, throwIfNoEntry: false });
+function schemaSourceSignature(stat: BigIntStats | undefined): string | null {
   if (stat === undefined) return "-";
   if (BigInt(Date.now()) * 1_000_000n - stat.mtimeNs < RACY_WINDOW_NS) return null;
-  return `${stat.ino}:${stat.size}:${stat.mtimeNs}`;
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+}
+
+/** Cache the identity of the descriptor that supplied each decoded schema input. */
+function readSchemaSource(file: string, sources: SchemaSources): unknown {
+  let capture: ReturnType<typeof readRegularFile>;
+  try {
+    capture = readRegularFile(realpathSync(file));
+  } catch (error) {
+    sources.push([file, (error as NodeJS.ErrnoException).code === "ENOENT" ? "-" : null]);
+    throw error;
+  }
+  sources.push([file, schemaSourceSignature(capture.stat)]);
+  return JSON.parse(capture.content.toString("utf8"));
 }
 
 /** Hydrate codec definitions for the synchronous native staging API; SDK codecs own their meaning.
@@ -71,18 +85,17 @@ function workingSchema(pmRoot: string): PmSettings["schema"] | undefined {
   try {
     const root = resolve(pmRoot);
     const cached = workingSchemaCache.get(root);
-    if (cached?.sources.every(([file, signature]) => schemaSourceSignature(file) === signature)) return cached.schema;
+    if (cached?.sources.every(([file, signature]) => schemaSourceSignature(statSync(file, { bigint: true, throwIfNoEntry: false })) === signature)) return cached.schema;
     workingSchemaCache.delete(root);
     const settingsPath = resolve(root, "settings.json");
-    const sources: Array<[string, string | null]> = [[settingsPath, schemaSourceSignature(settingsPath)]];
-    const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as { schema?: PmSettings["schema"] };
+    const sources: SchemaSources = [];
+    const settings = readSchemaSource(settingsPath, sources) as { schema?: PmSettings["schema"] };
     const inline = settings.schema;
     const statusesPath = resolve(root, inline?.files?.statuses?.trim() || "schema/statuses.json");
     const fieldsPath = resolve(root, inline?.files?.fields?.trim() || "schema/fields.json");
-    sources.push([statusesPath, schemaSourceSignature(statusesPath)], [fieldsPath, schemaSourceSignature(fieldsPath)]);
     const base = { version: 1, files: {}, statuses: [], fields: [], workflow: {}, unknown_field_policy: "allow" as const, ...inline };
-    const statuses = schemaDefinitions<PmSettings["schema"]["statuses"][number]>(statusesPath, "statuses");
-    const fields = schemaDefinitions<PmSettings["schema"]["fields"][number]>(fieldsPath, "fields");
+    const statuses = schemaDefinitions<PmSettings["schema"]["statuses"][number]>(statusesPath, "statuses", sources);
+    const fields = schemaDefinitions<PmSettings["schema"]["fields"][number]>(fieldsPath, "fields", sources);
     const schema = { ...base, statuses: [...resolveRuntimeStatusRegistry(base).definitions, ...statuses], fields: [...base.fields, ...fields] };
     if (sources.every(([, signature]) => signature !== null)) workingSchemaCache.set(root, { sources, schema });
     return schema;

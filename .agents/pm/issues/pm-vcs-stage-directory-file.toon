@@ -1,0 +1,16 @@
+id: pm-vcs-stage-directory-file
+title: Stage directory-to-file replacements without losing descendant index entries
+description: "A directory-to-file replacement predates PR #251 and is intentionally unchanged there. With an indexed a/b, replace a with a regular file and run stage-all. The alias preflight lstat of a/b throws ENOTDIR and leaves the index untouched."
+type: Issue
+status: open
+priority: 2
+tags[2]: follow-up,staging
+created_at: "2026-12-07T18:23:16.217Z"
+updated_at: "2026-12-07T18:23:16.217Z"
+author: codex-sol
+acceptance_criteria: "Determine the intended directory-to-file staging result and implement it without weakening alias fences, sparse-index retention, or descriptor race refusal. Cover the preflight and move inference paths."
+files[3]{path,scope}:
+  engine/repo.ts,project
+  engine/worktree.ts,project
+  test/repo.test.ts,project
+body: ""
