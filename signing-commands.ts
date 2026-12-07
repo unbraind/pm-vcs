@@ -1,5 +1,5 @@
 /** Explicit agent signing and receiver-administered trust/revocation commands. */
-import { readFileSync } from "node:fs";
+import { readCliInput } from "./cli-input-file.ts";
 import type { CommandHandlerContext, ExtensionApi } from "@unbrained/pm-cli/sdk/authoring";
 import { openRepository, requiredArgument, signatureFor } from "./vcs-commands.ts";
 import { ObjectStoreError } from "./engine/objects.ts";
@@ -8,7 +8,7 @@ import { updateTrustedKeys } from "./engine/signature-policy.ts";
 
 /** Read public input without forwarding filesystem errors or potentially sensitive path text. */
 function publicKeyFile(path: string): string {
-  try { return readFileSync(path, "utf8"); }
+  try { return readCliInput(path).toString("utf8"); }
   catch { throw new ObjectStoreError("bad_signature_policy", "Cannot read the public key file."); }
 }
 /** Register narrow commands: private keys are used only for explicit signing, never during push. */

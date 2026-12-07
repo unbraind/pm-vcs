@@ -1,12 +1,14 @@
 id: pm-vcs-github-c1741e698b48-249
 title: Identity audit can mask Git refusal when the streamed batch stdin gets EPIPE
-description: "GH issue #249: https://github.com/unbraind/pm-vcs/issues/249 · author @unbraind · created 2026-11-30T19:48:10Z · updated 2026-11-30T19:48:10Z"
+description: "GH issue #249: https://github.com/unbraind/pm-vcs/issues/249 · author @unbraind · state reason completed · created 2026-11-30T19:48:10Z · updated 2026-12-07T00:53:02Z"
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#249","github_author:unbraind"
 created_at: "2026-11-30T19:48:10Z"
-updated_at: "2026-12-06T23:07:38.331Z"
+updated_at: "2026-12-07T09:51:02.936Z"
+closed_at: "2026-12-07T00:53:02Z"
+completed_at: "2026-12-07T00:53:02Z"
 author: pm-github
 comments[3]{created_at,author,text}:
   "2026-12-06T23:03:06.421Z",codex-sol,"Verified on origin/main: the streamed stdin error settles before close can report Git refusal. Defer only EPIPE until close, classify one subprocess result, and prove precedence with a real Git child."
@@ -19,14 +21,15 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test test/audit-git-identities.test.ts,project,codex-sol,"2026-12-06T23:04:20.674Z",local_mutation,fix/pm-vcs-249-1206
 docs[1]{path,scope}:
   CHANGELOG.md,project
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-07T00:53:02Z; closing PR https://github.com/unbraind/pm-vcs/pull/261 (\"Preserve Git refusal when identity audit stdin breaks\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-07T00:53:02Z; closing PR https://github.com/unbraind/pm-vcs/pull/261 (\"Preserve Git refusal when identity audit stdin breaks\")"
+github_closed_at: "2026-12-07T00:53:02Z"
 github_created_at: "2026-11-30T19:48:10Z"
 github_link_only: false
 github_number: 249
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-11-30T19:48:10Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-07T00:53:02Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/249"
 body: "The identity audit's streamed Git subprocess can reject with `stdin failed: write EPIPE` before it handles the actual Git refusal. The stdin error handler in `scripts/audit-git-identities.ts` settles the promise immediately, while Git's exit and stderr are handled later in the close callback.\n\nA direct call to `streamProcess` with `git --no-replace-objects cat-file --batch`, a directory outside any Git repository, and a request larger than the stdin pipe reproduced the early EPIPE. Git refuses that directory with a nonzero exit and a fatal no-repository diagnostic.\n\nPreserve Git's stderr when an early EPIPE accompanies a confirmed nonzero exit. Add deterministic coverage for that combination and preserve refusal for other input errors, signal termination, timeout and missing executables. The separate synchronous reader is tracked by #245."
