@@ -60,6 +60,8 @@ jobs:
           - 6
           - 7
           - 8
+          - 9
+          - 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -81,7 +83,7 @@ jobs:
         run: echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Run quick shard
         env:
-          SHARD: ${{ matrix.shard }}/8
+          SHARD: ${{ matrix.shard }}/10
         run: |
           exec node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
             npm run build
@@ -110,6 +112,8 @@ jobs:
           - 6
           - 7
           - 8
+          - 9
+          - 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -133,7 +137,7 @@ jobs:
         id: coverage
         env:
           NPM_CONFIG_USERCONFIG: /dev/null
-          SHARD: ${{ matrix.shard }}/8
+          SHARD: ${{ matrix.shard }}/10
         run: |
           exec node .github/scripts/run-storage-gate.ts --shard bash --noprofile --norc -e -o pipefail -c '
             npm run build
@@ -249,7 +253,7 @@ jobs:
           pattern: coverage-shard-*
           path: coverage/shards
       - name: Merge exact hits and enforce thresholds
-        run: node scripts/coverage-gate.ts --merge 8 coverage/shards/coverage-shard-*/hits.json
+        run: node scripts/coverage-gate.ts --merge 10 coverage/shards/coverage-shard-*/hits.json
       - name: Keep merged coverage
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -10,7 +10,7 @@ import { testEnvironment } from "./helpers/test-environment.ts";
 // by proving the silent path was taken.
 
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -379,20 +379,29 @@ test("concurrent instances share objects but never overwrite each other's state"
   // their commit loops genuinely overlap in time on the shared store.
   const goFile = join(parent, "go");
   const worker = join(packageRoot, "test", "helpers", "instance-worker.ts");
-  const child = (instanceRoot: string, label: string) => new Promise<void>((resolveRun, rejectRun) => {
-    execFile(
-      process.execPath,
-      [worker, instanceRoot, goFile, label, "30"],
-      // Child coverage is discarded, as everywhere in this suite: c8 would
-      // otherwise merge per-child V8 output and make the gate flaky.
-      { env: { ...testEnvironment(), NODE_V8_COVERAGE: "" } },
-      (error) => (error === null ? resolveRun() : rejectRun(error)),
-    );
+  const children = [ [aliceRoot, "alice"], [bobRoot, "bob"] ].map(([instanceRoot, label]) => {
+    const child = spawn(process.execPath, [worker, instanceRoot!, goFile, label!, "30"], {
+      env: { ...testEnvironment(), NODE_V8_COVERAGE: "" }, stdio: "inherit", timeout: 120_000, killSignal: "SIGKILL",
+    });
+    const done = new Promise<void>((resolve, reject) => {
+      let failure: Error | undefined;
+      child.once("error", error => { failure = error; });
+      child.once("close", (code, signal) => {
+        if (failure) reject(failure);
+        else if (code !== 0) reject(new Error(`instance-worker ${label}: stage/commit worker failed (${signal ?? code})`));
+        else resolve();
+      });
+    });
+    return { child, done };
   });
-  const aliceRun = child(aliceRoot, "alice");
-  const bobRun = child(bobRoot, "bob");
-  writeFileSync(goFile, "");
-  await Promise.all([aliceRun, bobRun]);
+  const completed = Promise.all(children.map(entry => entry.done));
+  try {
+    writeFileSync(goFile, "");
+    await completed;
+  } finally {
+    for (const { child } of children) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await Promise.allSettled([completed, ...children.map(entry => entry.done)]);
+  }
 
   const alice = Repository.open(aliceRoot);
   const bob = Repository.open(bobRoot);

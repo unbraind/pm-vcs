@@ -47,8 +47,8 @@ test("the coverage merge download selects only successful shard artifacts", () =
 });
 
 test("quick and coverage matrices retain all files and unchanged deep gates",()=>{
-  assert.deepEqual(jobs["quick-shard"].strategy.matrix,{"node-version":[22],shard:Array.from({length:8},(_,i)=>i+1)});
-  assert.deepEqual(jobs["coverage-shard"].strategy.matrix,{"node-version":[26],shard:Array.from({length:8},(_,i)=>i+1)});
+  assert.deepEqual(jobs["quick-shard"].strategy.matrix,{"node-version":[22],shard:Array.from({length:10},(_,i)=>i+1)});
+  assert.deepEqual(jobs["coverage-shard"].strategy.matrix,{"node-version":[26],shard:Array.from({length:10},(_,i)=>i+1)});
   const quick = jobs["quick-shard"].steps.at(-1);
   const coverage = jobs["coverage-shard"].steps.find((s: { name: string }) => s.name === "Collect coverage shard");
   assert.match(quick.run, /test\/helpers\/ci-shards\.ts "\$SHARD"/u);
@@ -57,7 +57,7 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
     [quick, 'node test/helpers/ci-shards.ts "$SHARD"'],
     [coverage, 'node scripts/coverage-gate.ts --shard "$SHARD" --output coverage/shard'],
   ] as const) {
-    assert.equal(step.env.SHARD, "${{ matrix.shard }}/8");
+    assert.equal(step.env.SHARD, "${{ matrix.shard }}/10");
     assertShardBuildScope(step.run, consumer);
     for (const commands of ["npm run build", "npm run build:test", "npm run build\n  npm run build:test"]) {
       const without = step.run.replace("  " + commands + "\n", "");
@@ -66,7 +66,7 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
       assert.throws(() => assertShardBuildScope(without + commands + "\n", consumer));
     }
   }
-  assert.match(jobs["coverage-merge"].steps.find((s:{name:string})=>s.name==="Merge exact hits and enforce thresholds").run,/--merge 8 /);
+  assert.match(jobs["coverage-merge"].steps.find((s:{name:string})=>s.name==="Merge exact hits and enforce thresholds").run,/--merge 10 /);
   assert.deepEqual(jobs["coverage-merge"].needs,["changes","coverage-shard"]);
   assert.deepEqual(jobs.test.needs,["changes","quick-shard","release-gate","coverage-merge"]);
   assert.equal(jobs.test.if,"${{ always() }}");
@@ -79,14 +79,33 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
   assert.ok(!release.includes("npm run coverage"));
 });
 
-test("balanced shards discover every test once and fit the measured twelve-minute budget", () => {
+test("balanced shards discover every test once and fit the measured coverage budget", () => {
   const weights: Record<string, number> = JSON.parse(readFileSync("test/ci-shard-times.json", "utf8"));
   assert.ok(Object.values(weights).every(cost => Number.isFinite(cost) && cost > 0));
-  const groups = Array.from({ length: 8 }, (_, index) => shardTestFiles(process.cwd(), `${index + 1}/8`));
+  const groups = Array.from({ length: 10 }, (_, index) => shardTestFiles(process.cwd(), `${index + 1}/10`));
   assert.deepEqual(groups.flat().sort(), globSync("test/*.test.ts").sort());
-  assert.deepEqual(groups[0], shardTestFiles(process.cwd(), "1/8"));
+  assert.deepEqual(groups[0], shardTestFiles(process.cwd(), "1/10"));
   const costs = groups.map(files => files.reduce((sum, file) => sum + testFileWeight(file, weights), 0));
-  assert.ok(Math.max(...costs) + 120 <= 720, "eight shards fit with two minutes of setup reserve");
+  const timeoutSeconds = jobs["coverage-shard"]["timeout-minutes"] * 60;
+  assert.ok(Math.max(...costs) + 120 <= timeoutSeconds * 0.6, "shards fit 60% of the deadline with two minutes of setup reserve");
+  assert.ok(weights["test/first-class-conflicts-packed-raw.test.ts"]! >= 574, "retain the interrupted job’s measured cost");
+  assert.ok(groups.some(files => files.length === 1 && files[0] === "test/first-class-conflicts-packed-raw.test.ts"), "the packed raw case has a shard to itself");
+});
+
+test("the expensive packed case uses the storage gate's fast scratch", t => {
+  const parent = mkdtempSync(join(tmpdir(), "packed-ci-scratch-"));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const fast = join(parent, "fast");
+  mkdirSync(fast);
+  const program = `process.argv[1] = 'test/first-class-conflicts-packed-raw.test.ts';
+    await import(${JSON.stringify(new URL("./helpers/tmp.ts", import.meta.url).href)});
+    process.stdout.write(process.env.TMPDIR);`;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+    env: testEnvironment({ TMPDIR: parent, TMP: parent, TEMP: parent, PM_VCS_CRASH_TMPDIR: fast }),
+    encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL",
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(join(child.stdout, ".."), fast);
 });
 
 test("Windows native paths use POSIX timing keys and retain the unknown-file reserve", () => {

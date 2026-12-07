@@ -40,7 +40,8 @@
   "test/exact-gates.test.ts": 31.198,
   "test/explicit-moves.test.ts": 37.68,
   "test/feature-edges.test.ts": 10.046,
-  "test/first-class-conflicts-consumer.test.ts": 177.308,
+  "test/first-class-conflicts-consumer.test.ts": 149,
+  "test/first-class-conflicts-packed-raw.test.ts": 574.159,
   "test/first-class-conflicts.test.ts": 223.943,
   "test/fixture-lifetime.test.ts": 5.985,
   "test/fragments.test.ts": 9.816,
@@ -147,7 +148,7 @@
   "test/verify-pack-privacy.test.ts": 7.653,
   "test/verify-release-changelog-date.test.ts": 5.578,
   "test/verify-release-publish-attestation.test.ts": 1.624,
-  "test/worktree-races.test.ts": 121.001,
+  "test/worktree-races.test.ts": 164,
   "test/worktree-walk-race.test.ts": 4.788,
   "test/worktree.test.ts": 2.982,
   "test/writer-lease-batch-publication.test.ts": 25.544

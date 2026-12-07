@@ -198,11 +198,11 @@
 
 ### Dependencies
 
+- Bump the dependencies group across 1 directory with 5 updates ([#268](https://github.com/unbraind/pm-vcs/pull/268))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.18 to 2026.11.27 ([#259](https://github.com/unbraind/pm-vcs/pull/259))
 - Bump the codeql-action group across 1 directory with 2 updates ([#234](https://github.com/unbraind/pm-vcs/pull/234))
 - Bump actions/download-artifact from 8.0.1 to 8.0.2 ([#225](https://github.com/unbraind/pm-vcs/pull/225))
 - Bump the pm-github-workflows group with 2 updates ([#260](https://github.com/unbraind/pm-vcs/pull/260))
-- Bump the dependencies group across 1 directory with 5 updates
 - Bump minimatch from 11.0.9 to 11.0.10 ([#264](https://github.com/unbraind/pm-vcs/pull/264))
 - Bump @babel/core ([#231](https://github.com/unbraind/pm-vcs/pull/231))
 - Bump unbraind/pm-github/.github/workflows/pm-github-closeout.yml ([#226](https://github.com/unbraind/pm-vcs/pull/226))

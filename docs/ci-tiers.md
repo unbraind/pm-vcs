@@ -232,13 +232,13 @@ Failures, cancellations and skipped prerequisites fail the code aggregate.
 Docs/tracker changes select the same quick shards and release gates as other
 source changes because their contents are test inputs.
 
-There are **8 shards per Node line**, reducing a code CI run from 35 to 23 jobs.
+There are **10 shards per Node line**.
 Both matrices call the same deterministic file allocator in
 `test/helpers/ci-shards.ts`. It discovers every `test/*.test.ts` at runtime,
 then assigns the largest measured files to the least-loaded shard. Timing
 entries affect placement only: new files receive a 60-second estimate and still
 run, while removed files are never selected. No test file is omitted. The
-22-minute hard cap stays unchanged; the projection target is at most 12 minutes,
+22-minute hard cap stays unchanged; the projection target is at most 60% of that cap,
 including a conservative two-minute setup reserve.
 
 Sizing uses complete [run 43808985868](https://github.com/unbraind/pm-vcs/actions/runs/43808985868)
@@ -269,6 +269,28 @@ shards were selected from the observed inventory and setup reserve above; the
 live test constrains only the maximum eight-shard projection. These are projections; queueing,
 WAN setup variance and future file growth require new hosted measurements.
 The Windows acceptance launcher jobs are unchanged.
+
+### December 7 rebalance (#271)
+
+Two Node 26 shard 6 attempts were interrupted at the job deadline. The
+[interrupted #234 job](https://github.com/unbraind/pm-vcs/actions/runs/47914484131/job/146960751464)
+reported the packed raw-values case at 574.158 seconds and then printed
+`Interrupted while running` immediately before Node cancelled the active and
+queued worktree files. The latter report is not evidence that a fixture was
+awaiting an event it missed. The [#234 rerun](https://github.com/unbraind/pm-vcs/actions/runs/47914484131/job/146982988398)
+completed in 17m47s, with the packed case alone taking 417.730 seconds.
+The independent [#251 rerun](https://github.com/unbraind/pm-vcs/actions/runs/47849236108/job/146793529477)
+completed in 15m26s.
+
+The packed raw-values case keeps all ten real-host input kinds, with one pack
+and installation. Its own entrypoint gets the fast scratch routing intended
+for packed resolution tests and lands alone using the measured slow cost of
+574.159 seconds. The remaining consumer weight is rounded up from the top-level
+cases in the interrupted #234 job. The race-file weight budgets 164 seconds based on the
+interrupted attempt. The unchanged largest-first allocator now projects
+10m49s–11m34s across ten shards, including 120 seconds of setup and collection
+reserve. This is sizing evidence, not a hosted duration result. The inventory,
+22-minute cap, required aggregates and coverage thresholds are unchanged.
 
 Each coverage artifact contains repository-relative per-file line, branch and
 function hits plus original V8 offset ranges. Merge uses the same runtime merger
