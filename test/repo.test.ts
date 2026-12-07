@@ -1,6 +1,6 @@
 import "./helpers/isolate-session.ts";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { parseItemDocument, serializeItemDocument, type ItemDocument } from "@unbrained/pm-cli/sdk";
@@ -297,6 +297,59 @@ test("stage stages all, stages a deletion, and refuses an explicitly-named ignor
   // Now delete it and stage the deletion.
   removeFile(join(root, "b.txt"));
   assert.deepEqual(repo.stage(["b.txt"]), ["b.txt"]);
+});
+
+test("stage replaces an indexed file with its directory's child", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const path = join(root, "a");
+  writeFileSync(path, "old file");
+  repo.stage([]);
+
+  rmSync(path);
+  mkdirSync(path);
+  writeFileSync(join(path, "b"), "new child");
+
+  assert.deepEqual(repo.stage([]), ["a", "a/b"]);
+  const entries = repo.readIndex();
+  assert.deepEqual(entries.map(entry => entry.path), ["a/b"]);
+  assert.deepEqual(repo.objects.read(entries[0].id).payload, Buffer.from("new child"));
+});
+
+test("stage preserves the index when a directory is replaced by a file", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const path = join(root, "a");
+  mkdirSync(path);
+  writeFileSync(join(path, "b"), "old child");
+  repo.stage([]);
+  const before = repo.readIndex();
+
+  rmSync(path, { recursive: true });
+  writeFileSync(path, "new file");
+
+  // The existing alias preflight cannot traverse a/b through the new file.
+  assert.throws(() => repo.stage([]), { code: "ENOTDIR" });
+  assert.deepEqual(repo.readIndex(), before);
+});
+
+test("stage replaces a file with symlink target text and preserves its FileId", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const path = join(root, "a");
+  writeFileSync(path, "old file");
+  repo.stage([]);
+  const previous = repo.readIndex()[0];
+
+  rmSync(path);
+  symlinkSync("absent-target", path);
+
+  assert.deepEqual(repo.stage([]), ["a"]);
+  const entries = repo.readIndex();
+  assert.deepEqual(entries.map(entry => entry.path), ["a"]);
+  assert.equal(entries[0].fileId, previous.fileId);
+  assert.equal(entries[0].mode, "100644");
+  assert.deepEqual(repo.objects.read(entries[0].id).payload, Buffer.from("absent-target"));
 });
 
 test("stage skips content work for a stable cached index entry", () => {

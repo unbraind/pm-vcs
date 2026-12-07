@@ -1,7 +1,8 @@
+import { openRegularFile } from "./regular-file.ts";
 import { durability } from "./durability.ts";
 // Credentials are clone-local secrets; public remote locations never contain them.
 import { randomBytes } from "node:crypto";
-import { chmodSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, fchmodSync, fstatSync, readFileSync, writeFileSync } from "node:fs";
 import { ObjectStoreError } from "./objects.ts";
 
 /** Remove URL userinfo even from malformed URLs and embedded diagnostic text. */
@@ -46,21 +47,24 @@ export function writeRemoteMap(path: string, map: Record<string, string>, privat
 
 /** Read a secret map without ever reflecting corrupt values into diagnostics. */
 export function readCredentials(path: string): Record<string, string> {
-  let text: string;
+  let fd: number;
   try {
-    text = readFileSync(path, "utf8");
+    ({ fd } = openRegularFile(path));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return {};
   }
-  // Repair permissions on an existing file too; Windows requires filesystem ACLs.
+  let text: string;
   try {
-    chmodSync(path, 0o600);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    // Non-owners and read-only mounts may retain an already private file, but
-    // a failed repair must never allow group/world access to a returned secret.
-    if ((code !== "EPERM" && code !== "EROFS") || (statSync(path).mode & 0o077) !== 0) throw error;
+    try {
+      fchmodSync(fd, 0o600);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if ((code !== "EPERM" && code !== "EROFS") || (fstatSync(fd).mode & 0o077) !== 0) throw error;
+    }
+    text = readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
   }
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { throw new ObjectStoreError("bad_credentials", "The credentials file is not valid JSON."); }

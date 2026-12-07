@@ -11,9 +11,10 @@
 // under a name that does not describe it — after which every identity check in
 // the system is reasoning about a lie.
 
+import { readRegularFile } from "./regular-file.ts";
+import { realpathSync } from "node:fs";
 import { decodeConflict, conflictReferences } from "./conflicts.ts";
 import { historyOptions, omissionIds, type HistoryOptions } from "./partial.ts";
-import { readFileSync } from "node:fs";
 
 import { compareByteOrder, decodeCommit, decodeSeries, decodeTree, decodeManifest, readCommit, readTree } from "./model.ts";
 import {
@@ -432,7 +433,7 @@ export function importBundle(store: ObjectStore, refs: RefStore, bytes: Buffer):
  */
 export function readBundle(path: string): Buffer {
   try {
-    return readFileSync(path);
+    return readRegularFile(realpathSync(path)).content;
   } catch {
     throw new ObjectStoreError("bundle_not_found", `Could not read a bundle at ${path}.`);
   }

@@ -1,6 +1,6 @@
 /** Receiver-owned trust policy, serialized with publication by the shared store write lease. */
+import { readRegularText } from "./regular-file.ts";
 import { createPublicKey } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readConfig, writeConfig } from "./config.ts";
 import { writePrivateJson } from "./composition.ts";
@@ -39,7 +39,7 @@ export function parseTrustedKeys(raw: unknown): TrustedKeys {
 /** Reload configuration and policy on every call, including publication through an already-open server. */
 export function readTrustedKeys(control: string): TrustedKeys | null {
   if (readConfig(join(control, "config.json")).trustedKeysFile === undefined) return null;
-  try { return parseTrustedKeys(JSON.parse(readFileSync(join(control, TRUSTED_KEYS_FILE), "utf8"))); }
+  try { return parseTrustedKeys(JSON.parse(readRegularText(join(control, TRUSTED_KEYS_FILE)))); }
   catch { throw new ObjectStoreError("bad_signature_policy", "Trusted-key policy is unavailable or malformed; publication refused."); }
 }
 /** Positive receipts cover complete ancestry under one exact receiver policy and clock interval. */
