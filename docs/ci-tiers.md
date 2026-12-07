@@ -241,7 +241,7 @@ run, while removed files are never selected. No test file is omitted. The
 22-minute hard cap stays unchanged; the projection target is at most 60% of that cap,
 including a conservative two-minute setup reserve.
 
-Sizing uses complete [run 43808985868](https://github.com/unbraind/pm-vcs/actions/runs/43808985868)
+The original eight-shard sizing used complete [run 43808985868](https://github.com/unbraind/pm-vcs/actions/runs/43808985868)
 at `c342e00`. Coverage collection took 4,145 seconds across the 14 shards;
 Node 22 tests took 3,457 seconds. `test/ci-shard-times.json` records seconds per
 file, taking the larger Node 22/26 cost. The weights also retain the slower
@@ -263,10 +263,8 @@ Their observed case totals are 222.742 and 176.107 seconds. No case, seed or
 assertion was removed. The largest remaining file is about 260 seconds, below
 the per-shard collection budget. Workflow tests
 prove complete, unique discovery, consistent matrix/merge counts, deterministic
-assignment and the eight-shard upper budget. The seven-shard lower bound is
-historical sizing evidence only: a speed-up must not fail the contract. Eight
-shards were selected from the observed inventory and setup reserve above; the
-live test constrains only the maximum eight-shard projection. These are projections; queueing,
+assignment and the current upper timing budget. The seven- and eight-shard
+projections are historical sizing evidence only. Queueing,
 WAN setup variance and future file growth require new hosted measurements.
 The Windows acceptance launcher jobs are unchanged.
 

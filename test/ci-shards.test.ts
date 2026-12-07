@@ -2,7 +2,7 @@ import "./helpers/isolate-session.ts";
 /** Required aggregates must fail closed and every shard must retain the complete suite. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { globSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob } from "node:path";
 import test from "node:test";
@@ -105,7 +105,7 @@ test("the expensive packed case uses the storage gate's fast scratch", t => {
     encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL",
   });
   assert.equal(child.status, 0, child.stderr);
-  assert.equal(join(child.stdout, ".."), fast);
+  assert.equal(join(child.stdout, ".."), realpathSync(fast));
 });
 
 test("Windows native paths use POSIX timing keys and retain the unknown-file reserve", () => {

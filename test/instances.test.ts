@@ -1,5 +1,6 @@
 import "./helpers/isolate-session.ts";
 import { testEnvironment } from "./helpers/test-environment.ts";
+import { testTime } from "./support/depth.ts";
 // Sparse linked instances over a shared immutable object store.
 //
 // Every test here runs against real directories and real child processes:
@@ -381,7 +382,7 @@ test("concurrent instances share objects but never overwrite each other's state"
   const worker = join(packageRoot, "test", "helpers", "instance-worker.ts");
   const children = [ [aliceRoot, "alice"], [bobRoot, "bob"] ].map(([instanceRoot, label]) => {
     const child = spawn(process.execPath, [worker, instanceRoot!, goFile, label!, "30"], {
-      env: { ...testEnvironment(), NODE_V8_COVERAGE: "" }, stdio: "inherit", timeout: 120_000, killSignal: "SIGKILL",
+      env: { ...testEnvironment(), NODE_V8_COVERAGE: "" }, stdio: "inherit", timeout: testTime(120_000), killSignal: "SIGKILL",
     });
     const done = new Promise<void>((resolve, reject) => {
       let failure: Error | undefined;

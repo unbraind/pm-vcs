@@ -6,12 +6,13 @@ status: open
 priority: 2
 tags[1]: "gh:unbraind/pm-vcs#271"
 created_at: "2026-12-07T22:47:26.625Z"
-updated_at: "2026-12-07T22:52:42.637Z"
+updated_at: "2026-12-07T23:06:39.953Z"
 author: codex-sol
-comments[3]{created_at,author,text}:
+comments[4]{created_at,author,text}:
   "2026-12-07T22:47:32.014Z",codex-sol,"Compare interrupted and successful Node 26 coverage logs, audit completion ownership in the named files, and balance against the existing deadline."
   "2026-12-07T22:50:54.404Z",codex-sol,"Node 26 job 146960751464 logs runner interruption before active and queued file cancellations. The named synchronous worktree fixture has no asynchronous children, timers or watchers. The walk suite has one synchronous Node child, now deadline-bounded. Shard 8 job 146689539702 shows instance-worker staging refused before acquiring its lease, so retry only that typed pre-entry condition and reap both workers."
   "2026-12-07T22:52:34.748Z",codex-sol,Node 26 workflow regressions passed 11/11. Reverting fast scratch routing alone made the scratch-path regression fail. The exact focused test command and loaded repeat run have started; hosted timings will distinguish projection from actual wall time.
+  "2026-12-07T23:05:35.914Z",codex-sol,"Review follow-up on b78ab32: preserve fast scratch for the core packed suite, canonicalize the expected scratch directory, keep child watchdogs compatible with PM_TEST_TIME_SCALE, and observe rather than wrap the repository method in an extra lease. Historical eight-shard projections are labeled separately from the active ten-shard contract. An externally interrupted local run reproduced the Node cancellation wording; completed loaded repeats so far had 291 passed and no cancellations per iteration."
 files[10]{path,scope}:
   .github/workflows/ci.yml,project
   test/ci-codeql.test.ts,project
@@ -23,8 +24,9 @@ files[10]{path,scope}:
   test/helpers/tmp.ts,project
   test/instances.test.ts,project
   test/worktree-walk-race.test.ts,project
-tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TEST_DEPTH=quick node --test --test-concurrency=1 test/ci-shards.test.ts test/ci-codeql.test.ts test/first-class-conflicts-consumer.test.ts test/first-class-conflicts-packed-raw.test.ts test/instances.test.ts test/ref-publication-recovery.test.ts test/release-preparation.test.ts test/rewrite.test.ts test/served-repositories.test.ts test/vcs-commands-edges.test.ts test/worktree-races.test.ts test/worktree-walk-race.test.ts,project,codex-sol,"2026-12-07T22:50:58.824Z",local_mutation,fix/271-coverage-reliability
+  "PM_TEST_DEPTH=quick node --test --test-concurrency=2 --test-name-pattern=\"expensive packed case|concurrent instances|native staging excludes installation runtime\" test/ci-shards.test.ts test/instances.test.ts test/worktree-walk-race.test.ts",project,codex-sol,"2026-12-07T23:05:48.886Z",local_mutation,fix/271-coverage-reliability
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
 github_number: 271

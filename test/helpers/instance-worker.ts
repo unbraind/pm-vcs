@@ -38,16 +38,27 @@ const author = { name: `Worker ${label}`, email: "worker@local", timestamp: 1_00
 // Identical bytes from every worker: both compute one object id and both race
 // to write it into the shared store, which must end with one intact object.
 writeFileSync(join(root, "shared.txt"), "identical bytes from every worker\n");
+const acquire = repository.objects.withWriteLock.bind(repository.objects);
+let requested = false;
+let entered = false;
+// Observe the repository method's own lease without taking one for it.
+repository.objects.withWriteLock = <T>(action: () => T): T => {
+  requested = true;
+  return acquire(() => { entered = true; return action(); });
+};
+
 /** Retry only a refused acquisition, not an operation that entered the writer lease. */
 async function publish(stage: string, operation: () => void): Promise<void> {
   const maxAttempts = 3;
   for (let attempt = 1; ; attempt++) {
-    let entered = false;
+    requested = false;
+    entered = false;
     try {
-      repository.objects.withWriteLock(() => { entered = true; operation(); });
+      operation();
+      if (!entered) throw new Error("The repository method did not enter its writer lease.");
       break;
     } catch (error) {
-      if (entered || !(error instanceof ObjectStoreError) || error.code !== "store_locked" || attempt >= maxAttempts) {
+      if (!requested || entered || !(error instanceof ObjectStoreError) || error.code !== "store_locked" || attempt >= maxAttempts) {
         throw new Error(`instance-worker ${label}: ${stage}`, { cause: error });
       }
       await delay(attempt * 25);
