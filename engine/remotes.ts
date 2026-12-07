@@ -9,7 +9,7 @@
 // the two together would make every `remote add` look like a change to how the
 // repository merges.
 
-import { readFileSync } from "node:fs";
+import { readRegularText } from "./regular-file.ts";
 import { dirname, join, resolve } from "node:path";
 import { environmentToken, readCredentials, redactRemoteUrl, redactUserinfo, splitRemoteCredentials, writeRemoteMap } from "./credentials.ts";
 
@@ -108,7 +108,7 @@ export class RemoteStore {
   list(): Remote[] {
     let contents: string;
     try {
-      contents = readFileSync(this.path, "utf8");
+      contents = readRegularText(this.path);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       return [];

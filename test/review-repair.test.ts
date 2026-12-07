@@ -1,9 +1,10 @@
 import "./helpers/isolate-session.ts";
+import { watchReadPath } from "./helpers/read-path.ts";
 /** Native regressions for the remaining actionable pack/provenance review findings. */
 import assert from "node:assert/strict";
 import fs, { chmodSync, existsSync, fstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import crypto, { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import path, { dirname, join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
 import { spawnSync } from "node:child_process";
@@ -22,6 +23,9 @@ import { recordNativeOutput, nativeOutputs } from "../engine/native-outputs.ts";
 import { erasurePurge, planErasureStorage } from "../engine/erasure-accountability.ts";
 import { erasureScanBoundary, fingerprintJournal } from "../engine/erasure-scan.ts";
 import { validateErasureRequest } from "../engine/erasure.ts";
+import { objectPayloadChunks } from "../engine/object-stream.ts";
+import { publicationRootsFromFd } from "../engine/publication.ts";
+import { PackStorage } from "../engine/packs.ts";
 import { PublicationLeases } from "../engine/publication-leases.ts";
 import { writeBundleFile } from "../engine/managed-exports.ts";
 import { exportBundle } from "../engine/bundle.ts";
@@ -71,6 +75,43 @@ test("invalid direct payload ownership refuses before publishing provenance stor
   assert.throws(() => recordPayloadOwner(control, "a".repeat(64), fileId), { code: "invalid_file_id" });
   assert.deepEqual(readdirSync(control), []);
  }
+});
+
+test("borrowed nonregular descriptors refuse empty fragment ranges and metadata reads before I/O", async () => {
+  const { repo } = await fixture();
+  const path = join(repo.controlDirectory, "upload-roots.json");
+  const pack = new PackStorage(repo.objects.storageRoot());
+  const fd = fs.openSync(devNull, "r");
+  try {
+    const read = fs.readFileSync;
+    const range = fs.readSync;
+    const calls: string[] = [];
+    mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
+      if (args[0] === fd) calls.push("readFile");
+      return read(...args);
+    });
+    mock.method(fs, "readSync", (...args: Parameters<typeof fs.readSync>) => {
+      if (args[0] === fd) calls.push("read");
+      return range(...args);
+    });
+    syncBuiltinESMExports();
+    assert.throws(() => publicationRootsFromFd(fd, path), { code: "not_regular_file" });
+    assert.throws(() => writeFragmentsFromFd(repo.objects, fd, 0, 8, "source"), { code: "not_regular_file" });
+    assert.throws(() => writeCdcFragmentsFromFd(repo.objects, fd, 0, DEFAULT_CDC_PARAMS, "source"), { code: "not_regular_file" });
+    assert.throws(() => pack.verifyFile(fd, "fixture.pack", () => assert.fail()), { code: "corrupt_pack" });
+    const fixtureObject = repo.readIndex()[0].id;
+    const handle = repo.objects.resolveLocation(fixtureObject)!;
+    try {
+      let retired = false;
+      const transferred = { ...handle, fd, close() { retired = true; } };
+      assert.throws(() => [...objectPayloadChunks(transferred, fixtureObject, "blob")], { code: "not_regular_file" });
+      assert.ok(retired);
+    } finally { handle.close(); }
+    assert.deepEqual(calls, []);
+    assert.equal(fs.fstatSync(fd).isFile(), false);
+  } finally {
+    fs.closeSync(fd);
+  }
 });
 
 test("pending erasure refuses both fragment buffer and descriptor producers before any publication", async () => {
@@ -288,6 +329,37 @@ test("erasure lease audit classification pins native bytes and directory kinds",
  }
 });
 
+test("erasure refuses a nonregular audit descriptor before reading bytes", async () => {
+ const f = await fixture();
+ f.repo.setAuthority("fixture", "read-fixture", "erase-fixture");
+ const control = f.repo.controlDirectory;
+ const fileId = f.entry.fileId!;
+ new PublicationLeases(f.repo.objects, control).change({ action: "acquire", fileId, refs: ["refs/heads/main"], ttlMs: 1000 });
+ const audit = join(control, "leases", `${fileId}.jsonl`);
+ const matches = watchReadPath(audit);
+ const stat = fs.fstatSync;
+ const read = fs.readFileSync;
+ let classified = false;
+ let reads = 0;
+ mock.method(fs, "fstatSync", (...args: Parameters<typeof fs.fstatSync>) => {
+  const observed = stat(...args);
+  if (!matches(args[0])) return observed;
+  classified = true;
+  return Object.assign(Object.create(observed), { isFile: () => false });
+ });
+ mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
+  if (matches(args[0])) reads++;
+  return read(...args);
+ });
+ syncBuiltinESMExports();
+ assert.throws(() => f.repo.objects.withWriteLock(() =>
+  validateErasureRequest(f.repo, [f.repo], fileId, "erase-fixture", "lease-proof", new Date(1), {})),
+ { code: "unsupported_erasure_storage" });
+ assert.ok(classified);
+ assert.equal(reads, 0);
+ assert.deepEqual(f.repo.objects.denials(), []);
+});
+
 test("erasure audit reports bounded raw storage and opaque record diagnostics without gating completion", async () => {
  const f = await fixture(); f.repo.setAuthority("fixture", "read-fixture", "erase-fixture");
  const opaque = f.repo.objects.write("record", Buffer.from("legacy non-JSON record content"), "c".repeat(32));
@@ -429,10 +501,10 @@ test("native process lock control entries remain recognized without acquiring op
 
 test("erasure refuses a lease directory changed after its native control entry was captured", async () => {
  const f = await fixture(); f.repo.setAuthority("fixture", "read-fixture", "erase-fixture"); const leases = join(f.repo.controlDirectory, "leases"); mkdirSync(leases);
- const authority = join(f.repo.controlDirectory, "authority.json"); const read = fs.readFileSync; let reads = 0; let injected = false;
+ const authority = join(f.repo.controlDirectory, "authority.json"); const read = fs.readFileSync; const observes = watchReadPath(authority); let reads = 0; let injected = false;
  mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
   const value = Reflect.apply(read, fs, args);
-  if (args[0] === authority && ++reads === 2) { injected = true; fs.renameSync(leases, join(f.dir.root, "original-leases")); writeFileSync(leases, "foreign changed namespace"); }
+  if (observes(args[0]) && ++reads === 2) { injected = true; fs.renameSync(leases, join(f.dir.root, "original-leases")); writeFileSync(leases, "foreign changed namespace"); }
   return value;
  }); syncBuiltinESMExports();
  assert.throws(() => f.repo.objects.withWriteLock(() => validateErasureRequest(f.repo, [f.repo], f.entry.fileId!, "erase-fixture", "lease-directory", new Date(1), {})), { code: "unsupported_erasure_storage" });

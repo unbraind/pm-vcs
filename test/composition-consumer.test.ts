@@ -22,18 +22,18 @@ const consumer = `
 import { testEnvironment } from ${JSON.stringify(new URL("./helpers/test-environment.ts", import.meta.url).href)};
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { PmClient } from "@unbrained/pm-cli/sdk";
-import { createExtensionTestHarness } from "@unbrained/pm-cli/sdk/testing";
+import { createExtensionTestHarness, decodeToon } from "@unbrained/pm-cli/sdk/testing";
 import extension from "pm-vcs";
 import { Repository } from "pm-vcs/dist/engine/repo.js";
-import { writeFragmented, writeFragmentedFile, writeFragmentsFromFd, writeCdcFragmented, writeCdcFragmentedFile, writeCdcFragmentsFromFd, readFragmented } from "pm-vcs/dist/engine/fragments.js";
+import { writeFragmented, writeFragmentedFile, writeFragmentsFromFd, writeCdcFragmented, writeCdcFragmentedFile, writeCdcFragmentsFromFd, readFragmented, matchesFragmentedFile } from "pm-vcs/dist/engine/fragments.js";
 import { writeManifest, encodeRecord, migratedFileId } from "pm-vcs/dist/engine/model.js";
 import { mergeTrees } from "pm-vcs/dist/engine/rewrite.js";
-import { buildTree, flattenTree } from "pm-vcs/dist/engine/worktree.js";
+import { buildTree, flattenTree, readWorkingStat } from "pm-vcs/dist/engine/worktree.js";
 import { authorize, encodeLink } from "pm-vcs/dist/engine/composition.js";
 import { cloneFrom, fetchFrom } from "pm-vcs/dist/engine/sync.js";
 import { FileTransport } from "pm-vcs/dist/engine/transport.js";
@@ -123,6 +123,7 @@ writeFileSync(join(target.root, "asset.bin"), Buffer.from([0, 255, 128, 19, 47])
 const pin = target.commit({ message: "pin", author }, new Date());
 const link = { version: 1, repository: target.identity(), revision: pin, mappings: [{ source: "asset.bin", destination: "vendor/asset.bin" }] };
 const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+process.env.PM_SOURCE_WORKSPACE_ROOT = root;
 // Random temporary names must recover the original pending publication in every shipped runtime.
 const retryTarget=join(repo.controlDirectory,"retry-publication.json");let retryCrash=true;
 destructionBoundary.visit=(step)=>{if(retryCrash&&step==="deleted"&&existsSync(retryTarget)){retryCrash=false;throw new Error("consumer publication interruption");}};
@@ -140,6 +141,18 @@ try{
  const packed=packs.compact(store);assert.equal(packed.objects,1);assert.equal(packed.packs,1);assert.equal(packed.destruction.status,"completed");assert.deepEqual(shared.read(id).payload,bytes);packs.unpack(store);assert.equal(store.compact().destruction.status,"completed");assert.equal(collectGarbage(captured,true).destruction.status,"completed");assert.deepEqual(store.read(id).payload,bytes);assert.equal(existsSync(join(shadow,".pmvcs")),false);
  if(process.argv[2]==="node-project-cli"){
   const install=spawnSync(process.execPath,[cliExecutable,"package","install",process.argv[3],"--project"],{env:testEnvironment(),cwd:pathRoot,encoding:"utf8"});assert.equal(install.status,0,install.stderr);
+  const selectedPath = "descriptor-fixture.txt";
+  writeFileSync(join(pathRoot, selectedPath), "staged bytes");
+  captured.stage([selectedPath]);
+  writeFileSync(join(pathRoot, selectedPath), "changed after staging");
+  const expected = captured.status().unstaged;
+  assert.ok(expected.some(change => change.path === selectedPath));
+  for (const format of [[], ["--json"]]) {
+    const status = spawnSync(process.execPath, [cliExecutable, ...format, "vcs", "status"], { cwd: pathRoot, env: testEnvironment(), encoding: "utf8" });
+    assert.equal(status.status, 0, status.stdout + status.stderr);
+    const report = format.length ? JSON.parse(status.stdout) : decodeToon(status.stdout);
+    assert.deepEqual(report.status.unstaged, expected);
+  }
   const recoveryName="refs/metadata/cli-recovery";const recoveryB=store.write("blob",Buffer.from("CLI retained pending root"));captured.refs.compareAndSwap(recoveryName,null,id);
   const recoveryTarget=join(captured.controlDirectory,recoveryName);const recoverySource=join(captured.controlDirectory,"refs/metadata/ref-"+process.pid+"-654321fedcba.lock");writeFileSync(recoverySource,recoveryB+"\\n");const interruption=Object.assign(new Error("CLI prepared interruption"),{code:"EINJECTED"});destructionBoundary.visit=(step,path)=>{if(step==="before-delete"&&resolve(captured.controlDirectory,path)===recoverySource)throw interruption;};try{assert.throws(()=>durability.rename(recoverySource,recoveryTarget),error=>error===interruption);}finally{destructionBoundary.visit=()=>{};}
   for(const format of [[],["--json"]]){const preview=spawnSync(process.execPath,[cliExecutable,...format,"vcs","gc"],{env:testEnvironment(),cwd:pathRoot,encoding:"utf8"});assert.equal(preview.status,0,preview.stderr+preview.stdout);if(format.length){assert.equal(JSON.parse(preview.stdout).gc.publications.pending,1);assert.ok(!JSON.parse(preview.stdout).gc.candidates.includes(recoveryB));}else assert.match(preview.stdout,/publications/);assert.equal(captured.refs.read(recoveryName),id);}
@@ -170,7 +183,10 @@ proofRepo.objects.accept([{type:"blob",id:hashObject("blob",nestedProof),payload
 for(const packed of [false,true]){
  if(packed)proofRepo.objects.compact();
  assert.throws(()=>proofRepo.obliterate("asset","proof-erase","incident",new Date()),error=>error.status==="unverified"&&error.bound==="uncatalogued_provenance");
- const refused=await harness.runCommand({command:"vcs obliterate",args:["asset"],pmRoot:proofRoot,options:{eraseTokenFile:proofToken,reason:"incident"}});assert.match(String(refused.errorMessage),/Native provenance is unknown/);assert.equal(refused.handled,false);assert.equal(proofRepo.objects.denials().length,0);
+ process.env.PM_SOURCE_WORKSPACE_ROOT = proofRoot;
+ const refused=await harness.runCommand({command:"vcs obliterate",args:["asset"],pmRoot:proofRoot,options:{eraseTokenFile:proofToken,reason:"incident"}}).finally(() => {
+   process.env.PM_SOURCE_WORKSPACE_ROOT = root;
+ });assert.match(String(refused.errorMessage),/Native provenance is unknown/);assert.equal(refused.handled,false);assert.equal(proofRepo.objects.denials().length,0);
 }
 const liveProof=proofRepo.objects.write("blob",Buffer.from("newly protected proof object"));const deadProof=proofRepo.objects.write("blob",Buffer.from("collectible proof object"));
 let interrupted=false;destructionBoundary.visit=(step,path)=>{if(!interrupted&&step==="intent-persisted"&&path.startsWith(join(proofRepo.controlDirectory,"destruction"))&&JSON.parse(readFileSync(path,"utf8")).entries.some(entry=>entry.path.endsWith(liveProof.slice(2)))){interrupted=true;throw new Error("interrupt proof GC");}};
@@ -233,6 +249,7 @@ writeFileSync(join(root,"guarded-secret.bin"),"consumer guard refusal marker 876
 assert.throws(()=>repo.obliterate("guarded-secret.bin","consumer-erase","incident",new Date()),{code:"unsupported_erasure_storage"});
 assert.equal(readFileSync(uncertainSource,"utf8"),"foreign replacement");assert.equal(repo.objects.denials().length,0);
 root=join(process.cwd(),process.argv[2]+"-erasure");mkdirSync(root);
+process.env.PM_SOURCE_WORKSPACE_ROOT = root;
 await new PmClient({cwd:root,pmRoot:join(root,".agents/pm"),noExtensions:true}).init("erasure",{defaults:true,author:"fixture"});
 repo=Repository.init(root);repo.identity();repo.setAuthority("fixture","consumer-read","consumer-erase");
 repo.stageLink("dependency.link",link);repo.commit({message:"known native origin",author},new Date());
@@ -298,6 +315,10 @@ for (const cdc of [false, true]) {
   } finally { closeSync(fd); }
 }
 for (const result of fragmentResults) assert.deepEqual(readFragmented(repaired.objects, result.manifestId), fragmentBytes);
+const fragmentObservation = readWorkingStat(process.cwd(), process.argv[2] + ".fragment-source").stat;
+renameSync(fragmentSource, fragmentSource + ".original"); writeFileSync(fragmentSource, fragmentBytes);
+assert.throws(() => matchesFragmentedFile(repaired.objects, fragmentResults[0].manifestId, fragmentSource, fragmentObservation), { code: "worktree_path_changed" });
+renameSync(fragmentSource + ".original", fragmentSource);
 assert.throws(() => writeFragmented(repaired.objects, fragmentBytes, 64, selectedOwner.fileId), { code: "file_obliterated" });
 assert.throws(() => writeCdcFragmented(repaired.objects, selectedBytes, fragmentParams, owner.fileId), { code: "object_obliterated" });
 assert.throws(() => writeFragmented(repaired.objects, fragmentBytes, 64), { code: "unattributed_arrival" });

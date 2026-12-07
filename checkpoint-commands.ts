@@ -1,5 +1,5 @@
 /** Native checkpoint commands delegate receipt history and rendering to the pm host. */
-import { readFileSync } from "node:fs";
+import { readCliInput } from "./cli-input-file.ts";
 import { resolve } from "node:path";
 import type { CommandHandlerContext, ExtensionApi } from "@unbrained/pm-cli/sdk/authoring";
 import { CheckpointRefusal, inspectCheckpoints, loadCheckpointReceipt, parseCheckpointRequest, readCheckpointPolicy, updateCheckpointPolicy } from "./engine/checkpoints.ts";
@@ -11,8 +11,7 @@ function input(context: CommandHandlerContext, root: string): unknown {
   const path = optionalString(context.options, "input");
   if (path === undefined) throw new CheckpointRefusal("checkpoint_input_required", "Pass --input with a checkpoint request or receiver policy JSON file.");
   try {
-    const bytes = readFileSync(resolve(root, path));
-    if (bytes.length > 262144) throw new Error("Oversized input.");
+    const bytes = readCliInput(resolve(root, path), 256 * 1024);
     return JSON.parse(bytes.toString("utf8"));
   } catch { throw new CheckpointRefusal("invalid_checkpoint_input", "Supply readable valid checkpoint JSON of at most 256 KiB."); }
 }

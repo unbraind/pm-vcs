@@ -1,0 +1,15 @@
+id: pm-vcs-50s7
+title: Isolate npm and Bun verification storage in shared Daily Release
+description: The reusable pm-ops Daily Release preparation step invokes npm then Bun in the same workspace and temporary scope. Track measurements and cleanup of disposable data while preserving the release build and exact publication artifact.
+type: Issue
+status: open
+priority: 2
+tags[3]: ci,follow-up,"gh:unbraind/pm-ops#355"
+created_at: "2026-12-01T06:44:27.479Z"
+updated_at: "2026-12-01T06:44:27.479Z"
+author: codex-agent
+dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
+  pm-vcs-github-c1741e698b48-154,related,"2026-12-01T06:44:27.479Z",codex-agent,"cli:create:dep",detected
+docs[1]{path,scope}:
+  "https://github.com/unbraind/pm-ops/issues/355",project
+body: ""

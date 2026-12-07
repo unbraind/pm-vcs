@@ -1,7 +1,8 @@
 import "./helpers/isolate-session.ts";
 import { testEnvironment } from "./helpers/test-environment.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, test } from "node:test";
@@ -18,6 +19,17 @@ import {
   type GitObject,
 } from "../scripts/audit-git-identities.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
+import { ModuleMocks } from "./helpers/self-host-mocks.ts";
+
+/**
+ * The suite builds real repositories, real allowlists and real subprocesses,
+ * so the README's no-mocks rule holds for everything under test. One
+ * documented exception: launch and stream-outcome failures (EMFILE/ENFILE, a
+ * broken pipe paired with a chosen exit) cannot be produced deterministically
+ * by a real child, so those tests substitute a controlled child at the
+ * `child_process` boundary — the transport under test stays the production
+ * code path, and every observable outcome it reports is asserted.
+ */
 
 /**
  * The maintainer's approved public authoring identity, as checked in.
@@ -277,6 +289,21 @@ test("batch parser rejects malformed protocol headers", () => {
   );
 });
 
+test("identity batch parser rejects zero-padded sizes with complete payloads", () => {
+  const entries = [
+    { id: "a".repeat(40), type: "commit", body: "author A <a@example.test> 0 +0000\ncommitter A <a@example.test> 0 +0000\n\nmessage" },
+    { id: "b".repeat(40), type: "tag", body: "tagger A <a@example.test> 0 +0000\n\nmessage" },
+  ] as const;
+  for (const object of entries) {
+    const parser = new IdentityBatchParser([object]);
+    parser.consume(Buffer.from(`${object.id} ${object.type} 0`));
+    assert.throws(
+      () => parser.consume(Buffer.from(`${Buffer.byteLength(object.body)}\n${object.body}\n`)),
+      /invalid header/,
+    );
+  }
+});
+
 test("batch parser rejects malformed tag identities and oversized tag headers", () => {
   const object = { id: "b".repeat(40), type: "tag" } as const;
   const malformed = new IdentityBatchParser([object]);
@@ -347,6 +374,21 @@ test("stream transport reports real spawn, exit, signal, consumer, and timeout f
   );
 });
 
+test("stream transport preserves a real early Git refusal with a full stdin pipe", async () => {
+  dir = makeTempDir();
+  const args = ["--no-replace-objects", "cat-file", "--batch"];
+  const env = testEnvironment({ LC_ALL: "C", GIT_CEILING_DIRECTORIES: resolve(dir.root, "..") });
+  const control = spawnSync("git", args, { cwd: dir.root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  assert.ifError(control.error);
+  assert.equal(control.status, 128);
+  assert.match(control.stderr, /not a git repository/);
+  await assert.rejects(
+    streamProcess("git", args, { cwd: dir.root, env, input: `${"0".repeat(40)}\n`.repeat(100_000), timeoutMs: 30_000 },
+      () => assert.fail("refused Git command must not emit stdout")),
+    { message: `git ${args.join(" ")} failed: ${control.stderr.trim()}` },
+  );
+});
+
 test("stream transport reports a real broken stdin pipe", async () => {
   dir = makeTempDir();
   await assert.rejects(
@@ -358,6 +400,44 @@ test("stream transport reports a real broken stdin pipe", async () => {
     ),
     /stdin failed/,
   );
+});
+
+test("stream transport preserves a launch error when spawn returns without pipes", async () => {
+  dir = makeTempDir();
+  const mocks = new ModuleMocks();
+  for (const code of ["EMFILE", "ENFILE"]) {
+    const child = Object.assign(new EventEmitter(), { stdin: null, stdout: null, stderr: null, kill: () => false });
+    mocks.method(childProcess, "spawn", () => {
+      process.nextTick(() => child.emit("error", Object.assign(new Error(`spawn ${code}`), { code })));
+      return child;
+    });
+    try {
+      await assert.rejects(streamProcess("git", ["cat-file", "--batch"], {
+        cwd: dir.root,
+        input: "object-id\n",
+        timeoutMs: 1000,
+      }, () => assert.fail("a failed launch emits no output")), new RegExp(`could not run git .*launch failed: spawn ${code}`));
+    } finally {
+      mocks.restoreAll();
+    }
+  }
+});
+
+test("stream transport refuses other stdin errors without waiting for the child deadline", async () => {
+  dir = makeTempDir();
+  const spawn = childProcess.spawn;
+  const mocks = new ModuleMocks();
+  mocks.method(childProcess, "spawn", (...args: Parameters<typeof spawn>) => {
+    const child = spawn(...args);
+    child.once("spawn", () => { child.stdin!.emit("error", Object.assign(new Error("input I/O failure"), { code: "EIO" })); });
+    return child;
+  });
+  try {
+    await assert.rejects(
+      streamProcess(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: dir.root, input: "x", timeoutMs: 30_000 }, () => {}),
+      /stdin failed: input I\/O failure/u,
+    );
+  } finally { mocks.restoreAll(); }
 });
 
 test("main invocation detection resolves matching, different, and absent scripts", () => {

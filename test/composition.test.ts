@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { inflateSync, deflateSync } from "node:zlib";
 import { PmClient } from "@unbrained/pm-cli/sdk";
-import { createExtensionTestHarness } from "@unbrained/pm-cli/sdk/testing";
+import { createWorkspaceHarness } from "./helpers/workspace-harness.ts";
 import extension from "../index.ts";
 import { openRepository } from "../vcs-commands.ts";
 import { erasureScanBoundary } from "../engine/erasure-scan.ts";
@@ -30,7 +30,7 @@ import { flattenTree, RACY_WINDOW_NS } from "../engine/worktree.ts";
 import { registerInstance } from "../engine/instances.ts";
 import { LeasedFileTransport as FileTransport } from "./helpers/publication-consumers.ts";
 import { cloneFrom, fetchFrom } from "../engine/sync.ts";
-import { makeTempDir } from "./helpers/tmp.ts";
+import { disposeFixtures, makeManagedTempDir as makeTempDir } from "./helpers/managed-temp.ts";
 import { discardChildCoverage } from "./helpers/sandbox.ts";
 import { installPackedExtension, pmExecutable } from "../scripts/pm-environment.ts";
 
@@ -40,10 +40,10 @@ const processFixtureTimeout = 120_000;
 
 const temps: ReturnType<typeof makeTempDir>[] = [];
 /** Remove only each scenario's disposable directories. */
-afterEach(() => { for (const temp of temps.splice(0)) temp.cleanup(); });
+afterEach(() => disposeFixtures(temps));
 
 /** Initialize a real SDK tracker and repository under one disposable scenario root. */
-async function fixture(): Promise<{ root: string; repo: Repository; parent: string; client: PmClient }> {
+async function fixture(): Promise<{ root: string; repo: Repository; parent: string; client: PmClient; lifetime: ReturnType<typeof makeTempDir> }> {
   const temp = makeTempDir(); temps.push(temp);
   const root = join(temp.root, "repo"); mkdirSync(root);
   const client = new PmClient({ cwd: root, pmRoot: join(root, ".agents", "pm"), noExtensions: true });
@@ -52,7 +52,7 @@ async function fixture(): Promise<{ root: string; repo: Repository; parent: stri
   repo.setAuthority("fixture", "read-fixture", "erase-fixture");
   repo.identity();
   repo.stage([]); repo.commit({ message: "real tracker baseline", author: signature }, new Date(0));
-  return { root, repo, parent: temp.root, client };
+  return { root, repo, parent: temp.root, client, lifetime: temp };
 }
 
 /** Commit real arbitrary bytes with stable identity and return the new revision. */
@@ -313,7 +313,7 @@ test("typed reads and verification distinguish missing and corrupt from oblitera
 test("the real extension harness runs link, layer, authority and erasure operations with a real tracker", /** Exercise the scenario using a real tracker and disposable storage. */ async () => {
   const { repo, parent, client } = await fixture();
   const item = await client.create({ type: "Task", title: "Composition fixture", author: "fixture" }); assert.ok(item.item.id);
-  const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   const pmRoot = repo.root;
   const readToken = join(parent, "read-token"); const eraseToken = join(parent, "erase-token");
   writeFileSync(readToken, "read-fixture"); writeFileSync(eraseToken, "erase-fixture");
@@ -520,12 +520,12 @@ test("series and standalone object arrivals preserve structural boundaries and f
 });
 
 test("concurrent explicit identity creation and empty clones keep one immutable repository identity", /** Exercise the scenario using a real tracker and disposable storage. */ async () => {
-  const { repo, parent } = await fixture(); const empty = Repository.init(join(parent, "empty"));
+  const { repo, parent, lifetime } = await fixture(); const empty = Repository.init(join(parent, "empty"));
   rmSync(join(empty.controlDirectory, "identity"), { force: true });
   const run = promisify(execFile);
   const moduleUrl = pathToFileURL(join(process.cwd(), "engine", "repo.ts")).href;
   const source = `import { Repository } from ${JSON.stringify(moduleUrl)}; process.stdout.write(Repository.open(process.argv[1]).identity());`;
-  const children = await Promise.all(Array.from({ length: 4 }, /** Real independent processes race the identity creation lease. */ () => run(process.execPath, ["--input-type=module", "-e", source, empty.root])));
+  const children = await Promise.all(Array.from({ length: 4 }, /** Real independent processes race the identity creation lease. */ () => lifetime.task(run(process.execPath, ["--input-type=module", "-e", source, empty.root], { timeout: processFixtureTimeout }))));
   const identities = children.map(/** Capture only the returned immutable identity. */ (child) => child.stdout);
   assert.equal(new Set(identities).size, 1); assert.equal(empty.identity(), identities[0]);
   const clone = await cloneFrom(empty.root, join(parent, "clone"), new Date()); assert.equal(Repository.open(clone.root).identity(), empty.identity());
@@ -569,7 +569,7 @@ test("history inspection propagates real I/O faults and refuses a denied fragmen
 });
 
 test("native CLI requires explicit composition options and can explicitly recover an absent writer lock", /** Exercise the scenario using a real tracker and disposable storage. */ async () => {
-  const { repo, parent } = await fixture(); const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const { repo, parent } = await fixture(); const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   const token = join(parent, "erase-token"); writeFileSync(token, "erase-fixture");
   for (const request of [
     { command: "vcs authority", options: {} },
@@ -922,7 +922,7 @@ test("obliteration refuses forged ownership inside a nested control directory", 
 
 test("sparse-view CLI preserves operational errors from control metadata publication", /** A working-tree mutation refusal and a metadata I/O fault retain their separate error contracts. */ async () => {
   const { repo } = await fixture();
-  const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   mkdirSync(join(repo.controlDirectory, "view.json"));
   const index = repo.readIndex();
   const result = await harness.runCommand({ command: "vcs view", args: ["**"], pmRoot: repo.root });
@@ -1028,7 +1028,7 @@ test("review ordinary crashed writers recover without erase authority and empty 
   const program = `import { Repository } from ${JSON.stringify(repoUrl)}; import { writeFileSync } from "node:fs"; Repository.open(process.argv[1]).objects.withWriteLock(()=>{writeFileSync(process.argv[2],String(process.pid)); process.kill(process.pid,"SIGKILL")});`;
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", program, repo.root, marker], { env: testEnvironment(), encoding: "utf8", timeout: processFixtureTimeout });
   assert.equal(child.signal, "SIGKILL"); assert.equal(existsSync(marker), true); rmSync(marker);
-  const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   let recovered: Awaited<ReturnType<typeof harness.runCommand>> | undefined;
   await assert.doesNotReject(async () => { recovered = await harness.runCommand({ command: "vcs recover-lock", pmRoot: repo.root }); });
   assert.ok(recovered);
@@ -1066,9 +1066,9 @@ test("review null identity and denial control files are corrupt rather than abse
 });
 
 /** Pause actual native syscalls to coordinate real filesystem races without changing returned data or errno. */
-async function nativeRace(root: string, program: string, syscall: string, boundary: string, mutate: () => void, filter?: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
+async function nativeRace(lifetime: ReturnType<typeof makeTempDir>, root: string, program: string, syscall: string, boundary: string, mutate: () => void, filter?: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn("strace", ["-y", "-e", `trace=${syscall}`, `--inject=${syscall}:delay_exit=1s`, ...(filter === undefined ? [] : ["-P", filter]), process.execPath, "--input-type=module", "-e", program, root], { env: testEnvironment() });
+    const child = lifetime.child(spawn("strace", ["-y", "-e", `trace=${syscall}`, `--inject=${syscall}:delay_exit=1s`, ...(filter === undefined ? [] : ["-P", filter]), process.execPath, "--input-type=module", "-e", program, root], { env: testEnvironment() }));
     let stdout = ""; let stderr = ""; let changed = false;
     const timeout = setTimeout(() => { child.kill("SIGKILL"); reject(new Error("Native race did not finish")); }, processFixtureTimeout);
     child.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
@@ -1085,13 +1085,13 @@ async function nativeRace(root: string, program: string, syscall: string, bounda
 }
 
 test("review recovery preserves replaced owners and tolerates disappearing dead leases", /** Real processes change lease metadata while the dead-owner syscall is paused. */ async () => {
-  const { repo } = await fixture(); const lock = join(repo.controlDirectory, "objects.lock");
+  const { repo, lifetime } = await fixture(); const lock = join(repo.controlDirectory, "objects.lock");
   const url = pathToFileURL(join(process.cwd(), "engine/repo.ts")).href;
   const program = `import { Repository } from ${JSON.stringify(url)}; try { Repository.open(process.argv[1]).objects.recoverWriterLock(); process.stdout.write("recovered"); } catch (error) { process.stdout.write(error.code); }`;
   const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { env: testEnvironment(), encoding: "utf8" }); assert.equal(dead.status, 0);
   for (const replacement of ["missing", "new-owner", "changed-owner"] as const) {
     writeFileSync(lock, dead.stdout);
-    const child = await nativeRace(repo.root, program, "kill", "kill(", () => {
+    const child = await nativeRace(lifetime, repo.root, program, "kill", "kill(", () => {
       if (replacement !== "changed-owner") rmSync(lock);
       if (replacement !== "missing") writeFileSync(lock, String(process.pid));
     });
@@ -1099,17 +1099,17 @@ test("review recovery preserves replaced owners and tolerates disappearing dead 
     if (replacement !== "missing") { assert.equal(readFileSync(lock, "utf8"), String(process.pid)); rmSync(lock); }
   }
   writeFileSync(lock, dead.stdout);
-  const disappeared = await nativeRace(repo.root, program, "statx", "(DELAYED)", () => rmSync(lock), lock);
+  const disappeared = await nativeRace(lifetime, repo.root, program, "statx", "(DELAYED)", () => rmSync(lock), lock);
   assert.equal(disappeared.code, 0, disappeared.stderr); assert.match(disappeared.stderr, /statx[^\n]*= 0[^\n]*\(DELAYED\)/); assert.equal(disappeared.stdout, "recovered");
   const alias = join(repo.root, "lock-owner.txt"); writeFileSync(alias, dead.stdout); symlinkSync(alias, lock);
   refuses(() => repo.objects.recoverWriterLock(), "store_locked"); assert.equal(readFileSync(alias, "utf8"), dead.stdout); rmSync(lock);
 });
 
 test("review atomic publication preserves native permission failures and known orphan owner metadata", /** Change real directory permissions after fsynced owner creation, before publication. */ async () => {
-  const { repo, parent } = await fixture(); const url = pathToFileURL(join(process.cwd(), "engine/repo.ts")).href;
+  const { repo, parent, lifetime } = await fixture(); const url = pathToFileURL(join(process.cwd(), "engine/repo.ts")).href;
   const program = `import { Repository } from ${JSON.stringify(url)}; try { Repository.open(process.argv[1]).objects.withWriteLock(()=>process.stdout.write("held")); } catch (error) { process.stdout.write(error.code); }`;
   try {
-    const child = await nativeRace(repo.root, program, "write", ".tmp>", () => chmodSync(repo.controlDirectory, 0o555));
+    const child = await nativeRace(lifetime, repo.root, program, "write", ".tmp>", () => chmodSync(repo.controlDirectory, 0o555));
     assert.equal(child.code, 0, child.stderr); assert.equal(child.stdout, "EACCES"); assert.equal(existsSync(join(repo.controlDirectory, "objects.lock")), false);
   } finally { chmodSync(repo.controlDirectory, 0o755); }
   const owners = readdirSync(repo.controlDirectory).filter(name => /^objects\.lock\.[0-9]+\.[0-9a-f]{12}\.tmp$/.test(name));
@@ -1133,7 +1133,7 @@ test("review ordinary recovery retains pending erasure and first denial attribut
   repo.objects.recordDenials([{ ...denial, pending: true }, { id: hashObject("tombstone", encodeTombstone(tombstone)), tombstone, pending: false }]);
   const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { env: testEnvironment(), encoding: "utf8" }); assert.equal(dead.status, 0);
   writeFileSync(join(repo.controlDirectory, "objects.lock"), dead.stdout); rmSync(join(repo.controlDirectory, "authority.json"));
-  const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   const result = await harness.runCommand({ command: "vcs recover-lock", pmRoot: repo.root }); assert.equal(result.errorMessage, undefined);
   assert.equal(repo.objects.denials()[0].pending, true); assert.equal(repo.objects.denial(denial.tombstone.roots[0])?.id, denial.id);
   refuses(() => repo.objects.write("blob", Buffer.from("new publication"), "b".repeat(32)), "erasure_incomplete");
@@ -1406,16 +1406,16 @@ test("renewed scan and status read one private layer snapshot per operation", /*
 });
 
 test("renewed live writer lasting beyond one second completes before a bounded waiter", /** Two real processes contend on the native lease without engine deadline changes or recovery of a live owner. */ async () => {
-  const { repo } = await fixture(); const url = pathToFileURL(join(process.cwd(), "engine/repo.ts")).href;
+  const { repo, lifetime } = await fixture(); const url = pathToFileURL(join(process.cwd(), "engine/repo.ts")).href;
   const ownerProgram = `import { Repository } from ${JSON.stringify(url)}; Repository.open(process.argv[1]).objects.withWriteLock(()=>{process.stdout.write("ready"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,2500);});`;
   const waiterProgram = `import { Repository } from ${JSON.stringify(url)}; const repo=Repository.open(process.argv[1]); process.stdout.write("ready"); await new Promise(resolve=>process.stdin.once("data",resolve)); const start=performance.now(); repo.objects.withWriteLock(()=>process.stdout.write(String(performance.now()-start)));`;
-  const waiter = spawn(process.execPath, ["--input-type=module", "-e", waiterProgram, repo.root], { env: testEnvironment(), stdio: ["pipe", "pipe", "pipe"], timeout: processFixtureTimeout });
+  const waiter = lifetime.child(spawn(process.execPath, ["--input-type=module", "-e", waiterProgram, repo.root], { env: testEnvironment(), stdio: ["pipe", "pipe", "pipe"], timeout: processFixtureTimeout }));
   let output = ""; let errors = "";
   waiter.stdout.on("data", (chunk: Buffer) => { output += chunk.toString(); }); waiter.stderr.on("data", (chunk: Buffer) => { errors += chunk.toString(); });
-  const waiterCompleted = new Promise<number | null>((resolve, reject) => { waiter.on("error", reject); waiter.on("close", resolve); });
+  const waiterCompleted = lifetime.task(new Promise<number | null>((resolve, reject) => { waiter.on("error", reject); waiter.on("close", resolve); }));
   await new Promise<void>((resolve, reject) => { waiter.stdout.once("data", () => resolve()); waiter.once("error", reject); waiter.once("close", code => reject(new Error(`waiter exited ${code} before readiness: ${errors}`))); });
-  const owner = spawn(process.execPath, ["--input-type=module", "-e", ownerProgram, repo.root], { env: testEnvironment(), stdio: ["ignore", "pipe", "pipe"], timeout: processFixtureTimeout });
-  const completed = new Promise<number | null>((resolve, reject) => { owner.on("error", reject); owner.on("close", resolve); });
+  const owner = lifetime.child(spawn(process.execPath, ["--input-type=module", "-e", ownerProgram, repo.root], { env: testEnvironment(), stdio: ["ignore", "pipe", "pipe"], timeout: processFixtureTimeout }));
+  const completed = lifetime.task(new Promise<number | null>((resolve, reject) => { owner.on("error", reject); owner.on("close", resolve); }));
   await new Promise<void>((resolve, reject) => { owner.stdout.once("data", () => resolve()); owner.once("error", reject); owner.once("close", code => reject(new Error(`owner exited ${code} before readiness`))); });
   refuses(() => repo.objects.recoverWriterLock(), "store_locked"); waiter.stdin.end("go");
   const [waiterCode, ownerCode] = await Promise.all([waiterCompleted, completed]);
@@ -1512,7 +1512,7 @@ test("renewed listing skips unrelated sparse and malformed prefixes while preser
 
 test("renewed CLI reports missing arguments and audited retired prune explicitly", /** Real installed SDK command contexts exercise public argument grammar and authority boundaries. */ async () => {
   const { repo, parent } = await fixture();
-  const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   const link = await harness.runCommand({ command: "vcs link", pmRoot: repo.root });
   assert.match(String(link.errorMessage), /requires a descriptor path/); assert.doesNotMatch(String(link.errorMessage), /requires a a/);
   const layer = await harness.runCommand({ command: "vcs layer", pmRoot: repo.root }); assert.match(String(layer.errorMessage), /requires a layer name/);
@@ -1583,7 +1583,7 @@ for (const linked of [false, true]) test(`renewal erasure recovery authorizes be
   const crash = spawnSync(process.execPath, ["--input-type=module", "-e", `import { Repository } from ${JSON.stringify(url)}; Repository.open(process.argv[1]).objects.withWriteLock(()=>process.kill(process.pid,"SIGKILL"));`, repo.root], { env: testEnvironment(), encoding: "utf8", timeout: processFixtureTimeout });
   assert.equal(crash.signal, "SIGKILL");
   const lock = join(hub.controlDirectory, "objects.lock"); const owner = readFileSync(lock);
-  const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   writeFileSync(join(repo.root, "erase-token"), "wrong-erase-grant");
   const denied = await harness.runCommand({ command: "vcs obliterate", args: ["selected.bin"], options: { recoverLock: true, eraseTokenFile: "erase-token", reason: "incident" }, pmRoot: repo.root });
   assert.match(String(denied.errorMessage), /authority|credential|Unauthorized/i);
@@ -1652,7 +1652,8 @@ test("renewal closure discards leaf bytes with native memory and one physical ha
   const closureUrl = pathToFileURL(join(process.cwd(), "engine/closure.ts")).href;
   const trace = join(parent, "memory.strace");
   const program = `import { Repository } from ${JSON.stringify(repoUrl)}; import { inspectClosure } from ${JSON.stringify(closureUrl)}; const r=Repository.open(process.argv[1]); global.gc(); const before=process.memoryUsage(); const peakBefore=process.resourceUsage().maxRSS*1024; const report=r.objects.withWriteLock(()=>inspectClosure(r.objects,[process.argv[2],process.argv[2]])); const after=process.memoryUsage(); process.stdout.write(JSON.stringify({report,before,after,peakBefore,peakAfter:process.resourceUsage().maxRSS*1024}));`;
-  const child = spawnSync("strace", ["-yy", "-e", "trace=openat,read,pread64", "-o", trace, process.execPath, "--expose-gc", "--max-old-space-size=32", "--input-type=module", "-e", program, repo.root, target], { env: testEnvironment(), encoding: "utf8", timeout: processFixtureTimeout });
+  // The cold-process heap and RSS budget measures closure traversal without V8 coverage overhead.
+  const child = spawnSync("strace", ["-yy", "-e", "trace=openat,read,pread64", "-o", trace, process.execPath, "--expose-gc", "--max-old-space-size=32", "--input-type=module", "-e", program, repo.root, target], { env: testEnvironment({ NODE_V8_COVERAGE: "" }), encoding: "utf8", timeout: processFixtureTimeout });
   assert.equal(child.status, 0, child.stderr);
   const result = JSON.parse(child.stdout) as { report: ReturnType<typeof inspectClosure>; before: NodeJS.MemoryUsage; after: NodeJS.MemoryUsage; peakBefore: number; peakAfter: number };
   assert.deepEqual(result.report.missing, []); assert.deepEqual(result.report.corrupt, []);
@@ -1799,7 +1800,7 @@ test("grant repair distinguishes absent legacy invalid and unreadable authority 
 });
 
 test("grant repair CLI keeps current credentials separate from new tokens and legacy migration", /** Execute registered commands with real token files and unchanged grant bytes on refusal. */ async () => {
-  const { repo, parent } = await fixture(); const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const { repo, parent } = await fixture(); const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   const readToken = join(parent, "new-read-token"); const eraseToken = join(parent, "new-erase-token"); const currentToken = join(parent, "current-token");
   writeFileSync(readToken, "new-read"); writeFileSync(eraseToken, "new-erase"); writeFileSync(currentToken, "erase-fixture");
   const options = { principal: "replacement", readTokenFile: readToken, eraseTokenFile: eraseToken };
@@ -1975,7 +1976,7 @@ test("grant repair installed CLI parses separate current and legacy flags and pr
 
 
 test("sparse-view CLI retains native publication failures after guarded worktree mutation", async t => {
- const {repo}=await fixture();const harness=await createExtensionTestHarness(extension,{capabilities:["commands","schema"]});const before=repo.readIndex();const rename=fs.renameSync;const destination=join(repo.controlDirectory,"view.json");const failure=Object.assign(new Error("native view publication failed"),{code:"EIO"});
+ const {repo}=await fixture();const harness=await createWorkspaceHarness(extension,{capabilities:["commands","schema"]});const before=repo.readIndex();const rename=fs.renameSync;const destination=join(repo.controlDirectory,"view.json");const failure=Object.assign(new Error("native view publication failed"),{code:"EIO"});
  t.mock.method(fs,"renameSync",(...args:Parameters<typeof fs.renameSync>)=>{if(args[1]===destination)throw failure;return rename(...args);});
  try{const result=await harness.runCommand({command:"vcs view",args:["**"],pmRoot:repo.root});assert.match(String(result.errorMessage),/native view publication failed/);assert.deepEqual(repo.readIndex(),before);assert.equal(existsSync(join(repo.controlDirectory,"objects.lock")),false);}finally{t.mock.restoreAll();}
 });

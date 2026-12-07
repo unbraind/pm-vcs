@@ -10,7 +10,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, renameSync, 
 import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
 import { normalizeStatusInput, resolveRuntimeStatusRegistry, appendHistoryEntry, createHistoryEntry, PmClient, readHistorySnapshot, verifyHistoryEntries, readLocatedItem, locateItem, readSettings, resolveItemTypeRegistry, serializeItemDocument, commitItemMutations, commitWorkspaceTransaction, type ItemDocument, type PmClientFullMutationOptions } from "@unbrained/pm-cli/sdk";
-import { createExtensionTestHarness, encodeToon } from "@unbrained/pm-cli/sdk/testing";
+import { encodeToon } from "@unbrained/pm-cli/sdk/testing";
+import { createWorkspaceHarness } from "./helpers/workspace-harness.ts";
 import extension, { TrackerCapture, TrackerAdmissionRefusal, parseTrackerAdmissionRequest } from "../index.ts";
 import { trackerAdmissionBoundary } from "../engine/tracker-admission.ts";
 import { generateKeyPairSync } from "node:crypto";
@@ -22,16 +23,16 @@ import { parseWorkingRecord, renderWorkingRecord } from "../engine/record-format
 import { buildTree, flattenTree } from "../engine/worktree.ts";
 import { exportBundle, importBundle } from "../engine/bundle.ts";
 import { cloneFrom, fetchFrom } from "../engine/sync.ts";
-import { makeTempDir } from "./helpers/tmp.ts";
+import { disposeFixtures, makeManagedTempDir as makeTempDir } from "./helpers/managed-temp.ts";
 process.env.NPM_CONFIG_USERCONFIG = devNull;
 const author: Signature = { name: "fixture", email: "fixture@example.invalid", timestamp: 1, timezoneOffsetMinutes: 0 };
 const options = { message: "Capture tracker", author, allowEmpty: true };
 const scope = { unset: ["parent", "sprint", "release"], author: "fixture" };
 const owned: ReturnType<typeof makeTempDir>[] = [];
 const defaultBoundary = trackerAdmissionBoundary.visit;
-afterEach(() => { trackerAdmissionBoundary.visit = defaultBoundary; for (const dir of owned.splice(0)) dir.cleanup(); });
+afterEach(async () => { trackerAdmissionBoundary.visit = defaultBoundary; await disposeFixtures(owned); });
 /** Allocate only disposable, non-git tracker state. */
-function temp() { const dir = makeTempDir(process.env.PM_VCS_CRASH_TMPDIR); owned.push(dir); return dir.root; }
+function temp() { const dir = makeTempDir(); owned.push(dir); return dir.root; }
 /** Initialize real custom or native SDK documents without ambient relationship defaults. */
 async function fixture(format: "toon" | "json" = "toon", custom = false) {
   const root = temp(); const pmRoot = join(root, ".agents/pm");
@@ -160,7 +161,7 @@ test("settings changes during capture invalidate all certificates, including tho
 });
 
 test("CLI uses the same strict admission path and exposes a compact retry rather than a torn tip", async () => {
-  const f = await fixture(); const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const f = await fixture(); const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   writeFileSync(join(f.root, "selection.json"), JSON.stringify({ items: [f.a], expectedTip: null }));
   const context = { pmRoot: f.pmRoot, repoRoot: f.root, args: ["Certified tracker"], command: "vcs commit-tracker" };
   const report = await harness.runCommand({ ...context, options: { input: join(f.root, "selection.json") } }); assert.equal(report.errorMessage, undefined); assert.equal((report.result as { ok: boolean }).ok, true);
@@ -314,10 +315,14 @@ test("one capture session refuses overlapping attempts and releases its local gu
   let release: () => void = () => {}; const paused = new Promise<void>(resolve => { release = resolve; });
   let signal: () => void = () => {}; const entered = new Promise<void>(resolve => { signal = resolve; });
   trackerAdmissionBoundary.visit = async step => { if (step === "item") { signal(); await paused; } };
-  const active = capture.commit(options, new Date(1)); await entered;
-  const overlapping = capture.commit(options, new Date(1));
-  release(); await assert.rejects(overlapping, { code: "tracker_capture_busy" });
-  assert.ok((await active).ok);
+  const active = capture.commit(options, new Date(1));
+  try {
+    await Promise.race([entered, active.then(() => assert.fail("Capture completed before its gate"))]);
+    const overlapping = assert.rejects(capture.commit(options, new Date(1)), { code: "tracker_capture_busy" });
+    // Release even when the busy guard regresses and both attempts reach the gate.
+    release();
+    await overlapping;
+  } finally { release(); assert.ok((await active).ok); }
 });
 
 test("structured native capture preserves SDK fields and refuses sparse/conflicted/private paths", async () => {
@@ -497,12 +502,15 @@ test("receipt steps missing from a coherent earlier history snapshot force a res
   trackerAdmissionBoundary.visit = async step => { if (step === "history") { entered(); await committed; } };
   const capture = new TrackerCapture(f.repo, f.pmRoot, { items: [f.a], expectedTip: null });
   let report: ReturnType<TrackerCapture["commit"]> | undefined;
-  await commitItemMutations({ pmRoot: f.pmRoot, transactionId: "same-item-twice", author: "fixture", mutations: [
+  try { await commitItemMutations({ pmRoot: f.pmRoot, transactionId: "same-item-twice", author: "fixture", mutations: [
     { op: "update", id: f.a, options: { ...scope, title: "First step" } }, { op: "update", id: f.a, options: { ...scope, title: "Later step" } },
   ], onTransition: async ({ transition }) => {
-    if (transition === "step_recorded" && report === undefined) { report = capture.commit(options, new Date(1)); await capturedHistory; }
-  } });
-  release(); const result = await report!; assert.equal(result.ok, false); if (result.ok) assert.fail();
+    if (transition === "step_recorded" && report === undefined) {
+      report = capture.commit(options, new Date(1));
+      await Promise.race([capturedHistory, report.then(() => assert.fail("Capture completed before its gate"))]);
+    }
+  } }); } finally { release(); await report; }
+  const result = await report!; assert.equal(result.ok, false); if (result.ok) assert.fail();
   assert.deepEqual(result.retry, [{ id: f.a, reason: "transaction_unverified" }]); assert.equal(f.repo.refs.readHead().target, null);
   trackerAdmissionBoundary.visit = defaultBoundary;
   assert.ok((await capture.commit(options, new Date(2))).ok);
@@ -568,7 +576,7 @@ test("relative selection files use the same workspace root precedence as opening
   const f = await fixture(); const other = temp();
   writeFileSync(join(f.root, "selection.json"), JSON.stringify({ items: [f.a], expectedTip: null }));
   writeFileSync(join(other, "selection.json"), JSON.stringify({ items: [f.b], expectedTip: null }));
-  const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   const handler = harness.activation.commands.handlers.find(entry => entry.command === "vcs commit-tracker")!;
   const result = await handler.run({ command: "vcs commit-tracker", args: ["Local selection"], options: { input: "selection.json" }, global: {}, pm_root: f.pmRoot, repo_root: f.root, source_workspace_root: other }) as { ok: boolean; revision: string };
   assert.ok(result.ok);

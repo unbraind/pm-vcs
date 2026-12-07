@@ -17,8 +17,9 @@ permissions:
 jobs:
   gated-closeout:
     if: github.repository == 'unbraind/pm-vcs'
-    uses: unbraind/pm-github/.github/workflows/pm-github-closeout.yml@a3a2e7ccbee2bbd23933d10be578422b967a519c # pm-github 2026.11.15
+    uses: unbraind/pm-github/.github/workflows/pm-github-closeout.yml@d3ef365daacaf9a6e7999319bfd59fcd8da5146d # pm-github 2026.11.29
     with:
       npm-project-dir: "." # Use tools/oracle or another contained npm project when needed.
-      post-closeout-script: "changelog:full" # Missing script skips; "" disables it.
+      post-closeout-script: self-host:tracker-candidate
+      generated-paths: selfhost.bundle
       ci-workflows: "ci.yml" # Whitespace-separated workflow filenames; "" disables dispatch.

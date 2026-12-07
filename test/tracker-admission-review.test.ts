@@ -7,7 +7,8 @@ import { syncBuiltinESMExports } from "node:module";
 import nativePath, { join, relative, win32 } from "node:path";
 import { afterEach, mock, test } from "node:test";
 import { PmClient, parseItemDocument, readSettings, readLocatedItem, serializeItemDocument, splitFrontMatter } from "@unbrained/pm-cli/sdk";
-import { createExtensionTestHarness, decodeToon, encodeToon } from "@unbrained/pm-cli/sdk/testing";
+import { decodeToon, encodeToon } from "@unbrained/pm-cli/sdk/testing";
+import { createWorkspaceHarness } from "./helpers/workspace-harness.ts";
 import extension from "../index.ts";
 import { TrackerCapture, trackerWorkspacePath } from "../engine/tracker-admission.ts";
 import { flattenTree } from "../engine/worktree.ts";
@@ -16,6 +17,7 @@ import { parseWorkingRecord } from "../engine/record-format.ts";
 import { ObjectStoreError } from "../engine/objects.ts";
 import { Repository } from "../engine/repo.ts";
 import { trackerAdmissionDigest } from "./helpers/tracker-admission-digest.ts";
+import { observeReadPaths } from "./helpers/read-path.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
 
 const owned: ReturnType<typeof makeTempDir>[] = [];
@@ -45,8 +47,10 @@ test("working schema cache reuses resolved roots and invalidates every configure
   const raw = Buffer.from(encodeToon({ front_matter: { ...f.item, status: "active_alias", ticket_code: "ABC" }, body: "" }));
   const sources = new Set([settingsPath, statusesPath, fieldsPath]); const reads: string[] = [];
   const read = fs.readFileSync;
+  const observed = observeReadPaths();
   mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
-    if (typeof args[0] === "string" && sources.has(args[0])) reads.push(args[0]);
+    const path = observed(args[0]);
+    if (path && sources.has(path)) reads.push(path);
     return Reflect.apply(read, fs, args);
   }); syncBuiltinESMExports();
   const parse = (pmRoot = f.pmRoot) => parseWorkingRecord("item.toon", raw, pmRoot);
@@ -68,7 +72,23 @@ test("working schema cache reuses resolved roots and invalidates every configure
   assert.equal(parse().status, "custom_longer");
 
   writeFileSync(fieldsPath, "[]"); assert.equal(parse().status, "active_alias", "A removed strict-schema field must invalidate cached decoding.");
-  rmSync(fieldsPath); assert.equal(parse().status, "active_alias");
+  rmSync(fieldsPath);
+  for (const path of [settingsPath, statusesPath]) utimesSync(path, stableTime, stableTime);
+  const realpath = fs.realpathSync;
+  const refused = mock.method(fs, "realpathSync", (...args: Parameters<typeof realpath>) => {
+    if (args[0] === fieldsPath) throw Object.assign(new Error("Optional schema lookup refused."), { code: "EACCES" });
+    return Reflect.apply(realpath, fs, args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(parse().status, "active_alias");
+  } finally { refused.mock.restore(); syncBuiltinESMExports(); }
+  reads.length = 0;
+  assert.equal(parse().status, "active_alias");
+  assert.deepEqual(reads, [settingsPath, statusesPath], "A refused lookup must not cache incomplete decoding.");
+  assert.equal(parse().status, "active_alias");
+  assert.deepEqual(reads, [settingsPath, statusesPath], "An absent optional file can be cached without rereading the present files.");
+
   writeFileSync(fieldsPath, JSON.stringify([{ key: "ticket_code", type: "string" }])); assert.equal(parse().status, "custom_longer");
   const redirected = join(f.pmRoot, "redirected.json"); writeFileSync(redirected, JSON.stringify([{ id: "redirected", aliases: ["active_alias"] }]));
   writeFileSync(settingsPath, JSON.stringify({ ...settings, schema: { ...schema, files: { ...schema.files, statuses: "redirected.json" } } }));
@@ -164,7 +184,7 @@ test("tracker byte validation includes nested custom folders named like root run
 });
 
 test("commit-tracker stores exactly the same terminated message as the vcs commit handler", async () => {
-  const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   for (const message of ["Review message", "  Multiple lines\n\nwith detail\n\n  "]) {
     const f = await fixture(); const repo = Repository.init(f.root);
     const ordinary = await harness.runCommand({ command: "vcs commit", pmRoot: f.pmRoot, options: { message, allowEmpty: true } });
