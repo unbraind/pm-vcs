@@ -1,0 +1,16 @@
+id: pm-vcs-test-timeout-scratch
+title: Reap owned test namespaces after a supervised timeout
+description: "A local affected-suite run exceeded its configured deadline under shared disk contention. The linked-test supervisor terminated the process group with SIGTERM before Node exit hooks ran, and two process-owned test namespaces remained. The verified abandoned roots were removed separately. This is external process termination, not a failure of ordinary or retry-bounded teardown."
+type: Issue
+status: open
+priority: 3
+tags[2]: follow-up,testing
+created_at: "2026-12-06T23:43:42.165Z"
+updated_at: "2026-12-06T23:43:43.778Z"
+author: codex-sol
+acceptance_criteria: "Have a surviving test supervisor retire only the namespaces it owns after the timed-out children stop, retaining the primary timeout result.; Use a synthetic timeout control to verify the cancelled run leaves no owned fixture directory and never removes sibling or foreign scratch space."
+parent: pm-vcs-jxe5
+files[2]{path,scope}:
+  test/helpers/release-suite.ts,project
+  test/helpers/tmp.ts,project
+body: ""

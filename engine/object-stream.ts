@@ -1,4 +1,5 @@
 /** Verified bounded synchronous streams over the loose zlib store. */
+import { regularDescriptorStat } from "./regular-file.ts";
 import { createHash } from "node:crypto";
 import { readSync } from "node:fs";
 import { Inflate } from "pako";
@@ -23,6 +24,7 @@ function* verifiedPayloadChunks(path: string | ObjectLocation, id: ObjectId, typ
   if (location === undefined) throw new ObjectStoreError("object_not_found", `No object ${id} in a stable storage generation.`);
   try {
     location.check();
+    regularDescriptorStat(location.fd);
     // A 64-byte compressed push expands by at most the DEFLATE ratio, with 16 KiB output slots.
     // The synchronous decoder owns only JS memory: no worker, native stream, or deferred close.
     const pending: Buffer[] = [];

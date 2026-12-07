@@ -7,7 +7,8 @@
 // history would be internally inconsistent in a way no later command could
 // detect, let alone repair.
 
-import { lstatSync, readFileSync } from "node:fs";
+import { readRegularText } from "./regular-file.ts";
+import { lstatSync, realpathSync, type BigIntStats } from "node:fs";
 
 import { writeAtomicJson } from "./composition.ts";
 
@@ -164,15 +165,16 @@ export function parseConfig(raw: unknown): RepositoryConfig {
  * @throws ObjectStoreError When the file exists but is not valid configuration.
  */
 export function readConfig(path: string): RepositoryConfig {
+  let observed: BigIntStats;
   try {
-    lstatSync(path);
+    observed = lstatSync(path, { bigint: true });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return DEFAULT_CONFIG;
     throw new ObjectStoreError("bad_config", `Repository config at ${path} cannot be read.`);
   }
   let contents: string;
   try {
-    contents = readFileSync(path, "utf8");
+    contents = observed.isSymbolicLink() ? readRegularText(realpathSync(path)) : readRegularText(path, observed);
   } catch {
     throw new ObjectStoreError("bad_config", `Repository config at ${path} cannot be read.`);
   }

@@ -1,6 +1,6 @@
 /** Test-owned tasks and handles settle before asynchronous, retry-bounded fixture removal. */
 import { type ChildProcess } from "node:child_process";
-import { type FSWatcher } from "node:fs";
+import { lstatSync, type FSWatcher } from "node:fs";
 import { rm } from "node:fs/promises";
 import { makeTempDir } from "./tmp.ts";
 
@@ -15,7 +15,7 @@ export function makeManagedTempDir() {
     /** Register asynchronous fixture work at creation, before beginning teardown. */
     task<T>(work: Promise<T>): Promise<T> { own(work); return work; },
     /** Child close follows exit and pipe closure; a synchronous-looking exit alone is insufficient. */
-    child(child: ChildProcess): ChildProcess {
+    child<T extends ChildProcess>(child: T): T {
       const done = new Promise<void>((resolve, reject) => { let failure: Error | undefined; child.once("error", error => { failure = error; }); child.once("close", () => { if (failure === undefined) resolve(); else reject(failure); }); });
       own(done, () => { const grace = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM"); }, 500); const force = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 1000); grace.unref(); force.unref(); void done.finally(() => { clearTimeout(grace); clearTimeout(force); }).catch(() => {}); }); return child;
     },
@@ -36,4 +36,15 @@ export function makeManagedTempDir() {
       if (failures.length > 0) throw new AggregateError(failures, "Fixture teardown failed after settling owned resources.");
     },
   };
+}
+
+/** Settle and dispose every owned root before surfacing any teardown failure. */
+export async function disposeFixtures(owned: ReturnType<typeof makeManagedTempDir>[]): Promise<void> {
+  const results = await Promise.allSettled(owned.splice(0).map(async (fixture) => {
+    await fixture.cleanup();
+    if (lstatSync(fixture.root, { throwIfNoEntry: false }) !== undefined) throw new Error("Owned fixture root remains after teardown.");
+  }));
+  const failures = results.flatMap(result => result.status === "rejected" ? [result.reason] : []);
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, "Multiple owned fixture teardowns failed.");
 }

@@ -1,3 +1,4 @@
+import { readRegularFile, readRegularText } from "./regular-file.ts";
 import { writeAtomicBytes } from "./composition.ts";
 import { durability } from "./durability.ts";
 // Operation log and undo.
@@ -11,7 +12,7 @@ import { durability } from "./durability.ts";
 // payload bytes permanently; undo can restore a pointer but cannot restore its
 // intentionally absent content.
 
-import { appendFileSync, mkdirSync, readFileSync, } from "node:fs";
+import { appendFileSync, mkdirSync, } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import type { ObjectId, ObjectStore } from "./objects.ts";
@@ -63,7 +64,7 @@ export interface Operation {
 /** Strict erasure ownership check, while ordinary log reads retain their torn-line compatibility. */
 export function erasureOperations(path: string): Operation[] {
   let text: string;
-  try { text = readFileSync(path, "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+  try { text = readRegularText(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
   const operations: Operation[] = [];
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
@@ -119,7 +120,7 @@ export class OperationLog {
   read(): Operation[] {
     let contents: string;
     try {
-      contents = readFileSync(this.path, "utf8");
+      contents = readRegularText(this.path);
     } catch (error) {
       // No log yet is the ordinary state of a fresh repository. A log that exists
       // and cannot be read is not: reporting it as "no operations" would make
@@ -207,7 +208,7 @@ export class OperationLog {
       }));
       const bytes = Buffer.from(redacted.map(operation => `${JSON.stringify(operation)}\n`).join(""));
       lease.verify();
-      if (operations.length > 0 && !readFileSync(this.path).equals(bytes)) writeAtomicBytes(this.path, bytes, 0o600);
+      if (operations.length > 0 && !readRegularFile(this.path).content.equals(bytes)) writeAtomicBytes(this.path, bytes, 0o600);
     } finally { lease.release(); }
   }
 

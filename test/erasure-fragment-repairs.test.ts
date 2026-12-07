@@ -3,6 +3,7 @@ import "./helpers/isolate-session.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs, { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { afterEach, mock, test } from "node:test";
 import { PmClient } from "@unbrained/pm-cli/sdk";
@@ -14,11 +15,12 @@ import { Repository } from "../engine/repo.ts";
 import { mergePath, mergeTrees } from "../engine/rewrite.ts";
 import { buildTree, flattenTree } from "../engine/worktree.ts";
 import { WorktreeMutation } from "../engine/worktree-mutation.ts";
+import { observeReadPaths } from "./helpers/read-path.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
 
 const author: Signature = { name: "Fixture", email: "fixture@example.invalid", timestamp: 1, timezoneOffsetMinutes: 0 };
 const temporary: ReturnType<typeof makeTempDir>[] = [];
-afterEach(() => { mock.restoreAll(); for (const fixture of temporary.splice(0)) fixture.cleanup(); });
+afterEach(() => { mock.restoreAll(); syncBuiltinESMExports(); for (const fixture of temporary.splice(0)) fixture.cleanup(); });
 
 /** Initialize actual SDK and native storage inside one disposable fixture. */
 async function fixture(): Promise<{ repo: Repository; scratch: string }> {
@@ -54,8 +56,14 @@ for (const name of [".git", "CVS", "node_modules"]) for (const link of [false, t
       inspected.push(path); leases.add(lstatSync(join(repo.controlDirectory, "objects.lock"), { bigint: true }).ino); return inspect.call(this, path);
     });
     const read = fs.readFileSync; const reads: string[] = [];
-    mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => { if (typeof args[0] === "string") reads.push(args[0]); return read(...args); });
-    assert.doesNotThrow(() => repo.obliterate("secret", "erase-fixture", "incident", new Date())); mock.restoreAll();
+    const observed = observeReadPaths();
+    mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
+      const path = observed(args[0]);
+      if (path) reads.push(path);
+      return read(...args);
+    });
+    syncBuiltinESMExports();
+    assert.doesNotThrow(() => repo.obliterate("secret", "erase-fixture", "incident", new Date())); mock.restoreAll(); syncBuiltinESMExports();
     assert.equal(inspected.includes(`vendor/lib/${name}`), false); assert.equal(reads.includes(leaf), false); assert.equal(reads.includes(target), false);
     assert.equal(reads.some(path => path.startsWith(join(repo.root, ".git") + "/")), false); assert.equal(leases.size, 1);
     if (link) { assert.equal(lstatSync(leaf).isSymbolicLink(), true); assert.equal(readlinkSync(leaf), target); }
