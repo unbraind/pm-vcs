@@ -198,6 +198,8 @@
 
 ### Dependencies
 
+- Bump the codeql-action group across 1 directory with 2 updates ([#234](https://github.com/unbraind/pm-vcs/pull/234))
+- Bump actions/download-artifact from 8.0.1 to 8.0.2 ([#225](https://github.com/unbraind/pm-vcs/pull/225))
 - Bump the pm-github-workflows group with 2 updates ([#260](https://github.com/unbraind/pm-vcs/pull/260))
 - Bump minimatch from 11.0.9 to 11.0.10 ([#264](https://github.com/unbraind/pm-vcs/pull/264))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml
