@@ -86,6 +86,16 @@ jobs:
         run: npm ci
       - name: Expose local test commands
         run: echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Reclaim hosted runner disk
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          # These toolchains are unused in storage-gate jobs. CodeQL has its own job.
+          echo "Before reclaiming runner disk"
+          df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          echo "After reclaiming runner disk"
+          df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
       - name: Run quick shard
         env:
           SHARD: ${{ matrix.shard }}/10
@@ -138,6 +148,16 @@ jobs:
         run: npm ci
       - name: Expose local test commands
         run: echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Reclaim hosted runner disk
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          # These toolchains are unused in storage-gate jobs. CodeQL has its own job.
+          echo "Before reclaiming runner disk"
+          df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          echo "After reclaiming runner disk"
+          df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
       - name: Collect coverage shard
         id: coverage
         env:
@@ -215,6 +235,16 @@ jobs:
           # `--strict-exit` is load-bearing: non-strict health may report findings while
           # still exiting successfully.
           ./node_modules/.bin/pm health --check-only --strict-exit --require-merge-drivers
+      - name: Reclaim hosted runner disk
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          # These toolchains are unused in storage-gate jobs. CodeQL has its own job.
+          echo "Before reclaiming runner disk"
+          df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          echo "After reclaiming runner disk"
+          df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
       - name: Non-coverage release gates
         shell: bash
         env:

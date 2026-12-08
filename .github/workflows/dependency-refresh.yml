@@ -55,6 +55,16 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Reclaim hosted runner disk
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted' && steps.refresh.outputs.changed == 'true'
+        shell: bash
+        run: |
+          # These toolchains are unused in storage-gate jobs. CodeQL has its own job.
+          echo "Before reclaiming runner disk"
+          df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          echo "After reclaiming runner disk"
+          df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
       - name: Run release checks
         if: steps.refresh.outputs.changed == 'true'
         env:

@@ -95,6 +95,30 @@ jobs:
           # still exiting successfully.
           ./node_modules/.bin/pm health --check-only --strict-exit --require-merge-drivers
 
+      - name: Reclaim hosted runner disk
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          {
+            # These toolchains are unused in storage-gate jobs. CodeQL has its own job.
+            echo "Before reclaiming runner disk"
+            df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+            sudo rm -rf -- /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+            echo "After reclaiming runner disk"
+            df -B1 -- "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          } | tee "$RUNNER_TEMP/pm-vcs-hosted-disk.log"
+
+      # Make the preflight evidence available while the long release gate runs.
+      - name: Keep hosted runner disk measurements
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deep-disk-${{ matrix.node-version }}-${{ matrix.package-manager }}
+          path: ${{ runner.temp }}/pm-vcs-hosted-disk.log
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Full release gate
         id: gate
         env:

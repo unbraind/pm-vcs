@@ -74,6 +74,11 @@ refuses the gate with both readings in the log.
 [Runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-public-repositories) ·
 [Hosted job](https://github.com/unbraind/pm-vcs/actions/runs/46594944381/job/142461607260)
 
+Before preflight, GitHub-hosted Linux gate jobs remove unused preinstalled
+toolchains and log the before and after free bytes for both paths. Each hosted
+Deep job uploads that log before starting its full gate. The separate CodeQL
+workflow, Windows jobs and self-hosted runtimes are untouched.
+
 The launcher logs again before starting the command, before cleanup after
 the command finishes, and after cleanup. A preflight refusal goes directly
 to the after-cleanup report. Each step uses `exec` so runner cancellation

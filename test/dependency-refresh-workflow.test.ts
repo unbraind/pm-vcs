@@ -587,6 +587,48 @@ async function runGroupWitness(
   }
 }
 
+test("hosted Linux jobs reclaim only unused toolchains before storage preflight", { skip: process.platform !== "linux" }, t => {
+  const root = mkdtempSync(join(tmpdir(), "pm-vcs-hosted-reclaim-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const workspace = join(root, "workspace with spaces");
+  const commands = [
+    'df() { printf "df <%s> <%s> <%s> <%s>\\n" "$@"; }',
+    'sudo() { printf "sudo"; printf " <%s>" "$@"; printf "\\n"; }',
+  ].join("\n");
+  const df = `df <-B1> <--> <${workspace}> <${root}>`;
+  const remove = [
+    "rm", "-rf", "--", "/usr/local/lib/android", "/usr/share/dotnet",
+    "/opt/ghc", "/usr/local/.ghcup", "/opt/hostedtoolcache/CodeQL", "/usr/share/swift",
+  ].map(arg => `<${arg}>`).join(" ");
+  const expected = `Before reclaiming runner disk\n${df}\nsudo ${remove}\nAfter reclaiming runner disk\n${df}\n`;
+  let guardedJobs = 0;
+  for (const file of ["ci.yml", "ci-deep.yml", "dependency-refresh.yml", "codeql.yml"]) {
+    const workflow = parseDocument(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"), { uniqueKeys: true });
+    assert.deepEqual(workflow.errors, []);
+    const jobs = workflow.toJS().jobs as Record<string, { steps?: (Partial<GateStep> & { name?: string; if?: string; shell?: string })[] }>;
+    for (const [job, { steps = [] }] of Object.entries(jobs)) {
+      const location = `${file} / ${job}`;
+      const gate = steps.findIndex(step => step.run?.includes(".github/scripts/run-storage-gate.ts"));
+      const reclaim = steps.filter(step => step.name === "Reclaim hosted runner disk");
+      assert.equal(reclaim.length, gate === -1 ? 0 : 1, location);
+      if (gate === -1) continue;
+      guardedJobs++;
+      const [step] = reclaim;
+      assert.ok(steps.indexOf(step) < gate, location);
+      const refresh = file === "dependency-refresh.yml" ? " && steps.refresh.outputs.changed == 'true'" : "";
+      assert.equal(step.if, "runner.os == 'Linux' && runner.environment == 'github-hosted'" + refresh, location);
+      assert.equal(step.shell, "bash", location);
+      const result = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", `${commands}\n${step.run}`], {
+        env: testEnvironment({ GITHUB_WORKSPACE: workspace, RUNNER_TEMP: root }), encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, expected, location);
+    }
+  }
+  assert.equal(guardedJobs, 5);
+  assert.equal(readFileSync(join(root, "pm-vcs-hosted-disk.log"), "utf8"), expected);
+});
+
 test("every storage step receives runner cancellation and forwards escalation after its leader exits", { skip: process.platform !== "linux" }, async t => {
   for (const file of ["ci.yml", "ci-deep.yml", "dependency-refresh.yml"]) {
     const workflow = parseDocument(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"), { uniqueKeys: true });
