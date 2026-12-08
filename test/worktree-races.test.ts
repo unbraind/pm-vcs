@@ -17,7 +17,10 @@ import { destructionBoundary } from "../engine/destruction.ts";
 import { durability } from "../engine/durability.ts";
 import { WorktreeMutation, worktreeMutationCapabilities } from "../engine/worktree-mutation.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
+import { boundRaceSuite } from "./helpers/race-deadline.ts";
 import { watchReadPath } from "./helpers/read-path.ts";
+
+boundRaceSuite("worktree-races.test.ts");
 
 let betweenSteps = false;
 let fixture: ReturnType<typeof makeTempDir> | undefined;
