@@ -167,19 +167,37 @@ for (const at of ["descriptor", "open"] as const) {
   });
 }
 
-for (const stage of ["open", "read"] as const) {
-  test(`stage refuses an in-place rewrite at descriptor ${stage}`, () => {
+for (const [stage, sameSize] of [["open", false], ["read", false], ["open", true], ["read", true]] as const) {
+  test(`stage refuses an in-place ${sameSize ? "same-size " : ""}rewrite at descriptor ${stage}`, () => {
     const { repo } = setup();
     const path = join(repo.root, "branch/leaf.txt");
     writeFileSync(path, "selected bytes");
+    const replacement = sameSize ? "rewritten data" : "replacement bytes of a different size";
+    const mtime = new Date("2000-01-01T00:00:00Z");
+    if (sameSize) fs.utimesSync(path, mtime, mtime);
     const index = repo.readIndex();
-    const inode = fs.lstatSync(path).ino;
+    const before = fs.lstatSync(path, { bigint: true });
     const open = fs.openSync;
     const read = fs.readFileSync;
     let descriptor: number | undefined;
     let rewritten = false;
-    /** Force changed metadata and bytes without replacing the inode. */
-    const rewrite = () => { writeFileSync(path, "replacement bytes of a different size"); rewritten = true; };
+    let reads = 0;
+    /** Change the bytes in place, restoring mtime for the ctime-only case. */
+    const rewrite = () => {
+      writeFileSync(path, replacement);
+      if (sameSize) fs.utimesSync(path, mtime, mtime);
+      rewritten = true;
+    };
+    if (sameSize) {
+      const fstat = fs.fstatSync;
+      mock.method(fs, "fstatSync", (fd: number, options?: { bigint?: boolean }) => {
+        const stat = fstat(fd, options);
+        // A coarse filesystem may report both observations in one tick.
+        if (fd === descriptor && rewritten && "ctimeNs" in stat && stat.dev === before.dev
+          && stat.ino === before.ino && stat.ctimeNs === before.ctimeNs) stat.ctimeNs += 1n;
+        return stat;
+      });
+    }
     mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
       if (args[0] !== path) return open(...args);
       if (stage === "open") rewrite();
@@ -187,8 +205,12 @@ for (const stage of ["open", "read"] as const) {
       return descriptor;
     });
     mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
-      if (stage === "read" && descriptor !== undefined && args[0] === descriptor) rewrite();
-      return read(...args);
+      const bytes = read(...args);
+      if (descriptor !== undefined && args[0] === descriptor) {
+        reads++;
+        if (stage === "read") rewrite();
+      }
+      return bytes;
     });
     syncBuiltinESMExports();
     try {
@@ -198,7 +220,15 @@ for (const stage of ["open", "read"] as const) {
       syncBuiltinESMExports();
     }
     assert.ok(rewritten);
-    assert.equal(fs.lstatSync(path).ino, inode);
+    assert.equal(reads, stage === "open" ? 0 : 1);
+    assert.equal(readFileSync(path, "utf8"), replacement);
+    const after = fs.lstatSync(path, { bigint: true });
+    assert.equal(after.dev, before.dev);
+    assert.equal(after.ino, before.ino);
+    if (sameSize) {
+      assert.equal(after.size, before.size);
+      assert.equal(after.mtimeNs, before.mtimeNs);
+    }
     assert.deepEqual(repo.readIndex(), index);
   });
 }
