@@ -97,7 +97,38 @@ const rawResolutionCases = [
 ] as const;
 
 /** Register disjoint core or real-consumer cases without reducing either depth. */
-export function registerConflictCases(kind: "core" | "consumers"): void {
+export function registerConflictCases(kind: "core" | "consumers" | "packed-raw"): void {
+if (kind === "packed-raw") {
+test("packed CLI resolves literal empty strings, spaces and EOF newlines through the real host", async () => {
+  const { repo } = await resolutionFixture(); const coverage = process.env.NODE_V8_COVERAGE;
+  process.env.NODE_V8_COVERAGE = "";
+  try { installPackedExtension(repo.root); } finally {
+    if (coverage === undefined) delete process.env.NODE_V8_COVERAGE;
+    else process.env.NODE_V8_COVERAGE = coverage;
+  }
+  repo.stage([]); repo.commit({ message: "install resolution consumer", author }, now);
+  const head = repo.resolve("HEAD");
+  const cases = testKinds(rawResolutionCases, entry => entry[3]);
+  assert.deepEqual([...new Set(cases.map(entry => entry[3]))].sort(), [
+    "field:boolean", "field:empty", "field:null", "field:number", "field:raw", "field:whitespace",
+    "text:empty", "text:json-string", "text:raw", "text:whitespace",
+  ]);
+  for (const [path, value, expected] of cases) {
+    repo.reset(head, "hard", now);
+    const result = JSON.parse(execFileSync(process.execPath, [pmExecutable, "--json", "vcs", "resolve", path, "--value", value], {
+      cwd: repo.root, env: { ...testEnvironment(), ...discardChildCoverage(), PM_AUTHOR: "consumer-agent" },
+      encoding: "utf8", timeout: 120_000,
+    }));
+    assert.equal(result.ok, true);
+    const actual = readFileSync(join(repo.root, path), "utf8");
+    assert.deepEqual(path === "text.txt" ? actual : JSON.parse(actual).status, expected);
+    assert.equal(repo.status().conflicts?.length, 1);
+    assert.notEqual(repo.resolve("HEAD"), head);
+    assert.deepEqual(repo.verify().missing, []); assert.deepEqual(repo.verify().corrupt, []);
+  }
+});
+return;
+}
 if (kind === "consumers") {
 test("real PM worktrees: two PM_AUTHOR identities keep working, a third resolves exactly one status unit", async () => {
   const { repo, client, parent, root } = await fixture();
@@ -172,35 +203,6 @@ test("resolve command preserves raw empty and whitespace values before optional 
     assert.equal(result.errorMessage, undefined);
     const actual = readFileSync(join(repo.root, path), "utf8");
     assert.deepEqual(path === "text.txt" ? actual : JSON.parse(actual).status, expected, `${path}: ${JSON.stringify(value)}`);
-    assert.equal(repo.status().conflicts?.length, 1);
-    assert.notEqual(repo.resolve("HEAD"), head);
-    assert.deepEqual(repo.verify().missing, []); assert.deepEqual(repo.verify().corrupt, []);
-  }
-});
-
-test("packed CLI resolves literal empty strings, spaces and EOF newlines through the real host", async () => {
-  const { repo } = await resolutionFixture(); const coverage = process.env.NODE_V8_COVERAGE;
-  process.env.NODE_V8_COVERAGE = "";
-  try { installPackedExtension(repo.root); } finally {
-    if (coverage === undefined) delete process.env.NODE_V8_COVERAGE;
-    else process.env.NODE_V8_COVERAGE = coverage;
-  }
-  repo.stage([]); repo.commit({ message: "install resolution consumer", author }, now);
-  const head = repo.resolve("HEAD");
-  const cases = testKinds(rawResolutionCases, entry => entry[3]);
-  assert.deepEqual([...new Set(cases.map(entry => entry[3]))].sort(), [
-    "field:boolean", "field:empty", "field:null", "field:number", "field:raw", "field:whitespace",
-    "text:empty", "text:json-string", "text:raw", "text:whitespace",
-  ]);
-  for (const [path, value, expected] of cases) {
-    repo.reset(head, "hard", now);
-    const result = JSON.parse(execFileSync(process.execPath, [pmExecutable, "--json", "vcs", "resolve", path, "--value", value], {
-      cwd: repo.root, env: { ...testEnvironment(), ...discardChildCoverage(), PM_AUTHOR: "consumer-agent" },
-      encoding: "utf8", timeout: 120_000,
-    }));
-    assert.equal(result.ok, true);
-    const actual = readFileSync(join(repo.root, path), "utf8");
-    assert.deepEqual(path === "text.txt" ? actual : JSON.parse(actual).status, expected);
     assert.equal(repo.status().conflicts?.length, 1);
     assert.notEqual(repo.resolve("HEAD"), head);
     assert.deepEqual(repo.verify().missing, []); assert.deepEqual(repo.verify().corrupt, []);

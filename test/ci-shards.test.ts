@@ -2,7 +2,7 @@ import "./helpers/isolate-session.ts";
 /** Required aggregates must fail closed and every shard must retain the complete suite. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { globSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob } from "node:path";
 import test from "node:test";
@@ -47,8 +47,8 @@ test("the coverage merge download selects only successful shard artifacts", () =
 });
 
 test("quick and coverage matrices retain all files and unchanged deep gates",()=>{
-  assert.deepEqual(jobs["quick-shard"].strategy.matrix,{"node-version":[22],shard:Array.from({length:8},(_,i)=>i+1)});
-  assert.deepEqual(jobs["coverage-shard"].strategy.matrix,{"node-version":[26],shard:Array.from({length:8},(_,i)=>i+1)});
+  assert.deepEqual(jobs["quick-shard"].strategy.matrix,{"node-version":[22],shard:Array.from({length:10},(_,i)=>i+1)});
+  assert.deepEqual(jobs["coverage-shard"].strategy.matrix,{"node-version":[26],shard:Array.from({length:10},(_,i)=>i+1)});
   const quick = jobs["quick-shard"].steps.at(-1);
   const coverage = jobs["coverage-shard"].steps.find((s: { name: string }) => s.name === "Collect coverage shard");
   assert.match(quick.run, /test\/helpers\/ci-shards\.ts "\$SHARD"/u);
@@ -57,7 +57,7 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
     [quick, 'node test/helpers/ci-shards.ts "$SHARD"'],
     [coverage, 'node scripts/coverage-gate.ts --shard "$SHARD" --output coverage/shard'],
   ] as const) {
-    assert.equal(step.env.SHARD, "${{ matrix.shard }}/8");
+    assert.equal(step.env.SHARD, "${{ matrix.shard }}/10");
     assertShardBuildScope(step.run, consumer);
     for (const commands of ["npm run build", "npm run build:test", "npm run build\n  npm run build:test"]) {
       const without = step.run.replace("  " + commands + "\n", "");
@@ -66,7 +66,7 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
       assert.throws(() => assertShardBuildScope(without + commands + "\n", consumer));
     }
   }
-  assert.match(jobs["coverage-merge"].steps.find((s:{name:string})=>s.name==="Merge exact hits and enforce thresholds").run,/--merge 8 /);
+  assert.match(jobs["coverage-merge"].steps.find((s:{name:string})=>s.name==="Merge exact hits and enforce thresholds").run,/--merge 10 /);
   assert.deepEqual(jobs["coverage-merge"].needs,["changes","coverage-shard"]);
   assert.deepEqual(jobs.test.needs,["changes","quick-shard","release-gate","coverage-merge"]);
   assert.equal(jobs.test.if,"${{ always() }}");
@@ -79,14 +79,72 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
   assert.ok(!release.includes("npm run coverage"));
 });
 
-test("balanced shards discover every test once and fit the measured twelve-minute budget", () => {
+test("manual race stress covers thirty pinned repetitions without adding a PR prerequisite", () => {
+  const input = document.toJS().on.workflow_dispatch.inputs.race_stress;
+  assert.equal(input.type, "boolean");
+  assert.equal(input.default, false);
+  const stress = jobs["worktree-race-stress"];
+  assert.equal(stress.if, "github.event_name == 'workflow_dispatch' && inputs.race_stress");
+  assert.deepEqual(stress.strategy.matrix.batch, Array.from({ length: 10 }, (_, index) => index + 1));
+  assert.equal(stress.env.PM_TEST_DEPTH, "quick");
+  const step = stress.steps.at(-1);
+  assert.match(step.run, /for repeat in 1 2 3; do/u);
+  assert.match(step.run, /taskset -c "\$cpu" node --test --test-concurrency=1 test\/worktree-races\.test\.ts test\/worktree-walk-race\.test\.ts/u);
+  assert.ok(!jobs.test.needs.includes("worktree-race-stress"));
+});
+
+test("balanced shards discover every test once and fit the measured coverage budget", () => {
   const weights: Record<string, number> = JSON.parse(readFileSync("test/ci-shard-times.json", "utf8"));
   assert.ok(Object.values(weights).every(cost => Number.isFinite(cost) && cost > 0));
-  const groups = Array.from({ length: 8 }, (_, index) => shardTestFiles(process.cwd(), `${index + 1}/8`));
+  const groups = Array.from({ length: 10 }, (_, index) => shardTestFiles(process.cwd(), `${index + 1}/10`));
   assert.deepEqual(groups.flat().sort(), globSync("test/*.test.ts").sort());
-  assert.deepEqual(groups[0], shardTestFiles(process.cwd(), "1/8"));
+  assert.deepEqual(groups[0], shardTestFiles(process.cwd(), "1/10"));
   const costs = groups.map(files => files.reduce((sum, file) => sum + testFileWeight(file, weights), 0));
-  assert.ok(Math.max(...costs) + 120 <= 720, "eight shards fit with two minutes of setup reserve");
+  const timeoutSeconds = jobs["coverage-shard"]["timeout-minutes"] * 60;
+  assert.ok(Math.max(...costs) + 120 <= timeoutSeconds * 0.6, "shards fit 60% of the deadline with two minutes of setup reserve");
+  assert.ok(weights["test/first-class-conflicts-packed-raw.test.ts"]! >= 574, "retain the interrupted job’s measured cost");
+  assert.ok(groups.some(files => files.length === 1 && files[0] === "test/first-class-conflicts-packed-raw.test.ts"), "the packed raw case has a shard to itself");
+});
+
+test("the expensive packed case uses the storage gate's fast scratch", t => {
+  const parent = mkdtempSync(join(tmpdir(), "packed-ci-scratch-"));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const fast = join(parent, "fast");
+  mkdirSync(fast);
+  const program = `process.argv[1] = 'test/first-class-conflicts-packed-raw.test.ts';
+    await import(${JSON.stringify(new URL("./helpers/tmp.ts", import.meta.url).href)});
+    process.stdout.write(process.env.TMPDIR);`;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
+    env: testEnvironment({ TMPDIR: parent, TMP: parent, TEMP: parent, PM_VCS_CRASH_TMPDIR: fast }),
+    encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL",
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(join(child.stdout, ".."), realpathSync(fast));
+});
+
+test("the race suite deadline can report a blocked main thread and cleans up on success", t => {
+  const root = mkdtempSync(join(tmpdir(), "race-watchdog-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "race.test.mjs");
+  const watchdog = new URL("./helpers/race-deadline.ts", import.meta.url).href;
+  // Keep the subprocess in a fresh test-runner context and leave its default scale independent of the caller.
+  const env = testEnvironment({ PM_TEST_TIME_SCALE: "1" });
+  for (const blocked of [true, false]) {
+    writeFileSync(file, `import test from "node:test";
+      import { boundRaceSuite } from ${JSON.stringify(watchdog)};
+      boundRaceSuite("blocked fixture", ${blocked ? 1000 : 20_000});
+      test("race fixture", () => { ${blocked ? "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5000);" : ""} });
+    `);
+    const child = spawnSync(process.execPath, ["--test", file], {
+      env, encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL",
+    });
+    if (blocked) {
+      assert.equal(child.status, 1, child.stderr);
+      assert.match(child.stdout + child.stderr, /blocked fixture exceeded its 1000ms suite deadline/u);
+    } else {
+      assert.equal(child.status, 0, child.stderr + child.stdout);
+    }
+  }
 });
 
 test("Windows native paths use POSIX timing keys and retain the unknown-file reserve", () => {
