@@ -2,17 +2,22 @@ id: pm-vcs-github-c1741e698b48-269
 title: Isolate conversion probes and harden self-host snapshot receipts
 description: ""
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-vcs#269"
 created_at: "2026-12-07T22:52:27.119Z"
-updated_at: "2026-12-07T23:17:35.903Z"
+updated_at: "2026-12-08T11:53:15.290Z"
+closed_at: "2026-12-08T00:42:17Z"
+completed_at: "2026-12-08T00:42:17Z"
 author: codex-sol
-comments[4]{created_at,author,text}:
+comments[7]{created_at,author,text}:
+  "2026-12-07T18:53:54Z",unbraind,"3. **Run filtered probes against the original captured index** (`scripts/self-host.ts` ~1246, from CodeRabbit on #240). When a required clean filter reads another path from the index, it sees the changes the earlier probe `git add` made. In a Git-only fixture, `consumer.txt` used a filter that read `:settings.txt`. Both working files held `new setting` while the index held `old setting`, the probe returned `new setting` and matched the captured bytes, but one ordinary `git add` of both paths staged `old setting` for `consumer.txt`. Give every probe a fresh copy of the captured index (for example a temporary `GIT_INDEX_FILE`). Regression: that fixture refuses, or produces the bytes a single `git add` stages.\n\n<!-- pm-github:comment:7492770014 -->"
+  "2026-12-07T19:52:06Z",unbraind,"More Minor findings from CodeRabbit on the self-host reader PR (19:31Z review):\n\n4. **Decode stderr across chunk boundaries** (`scripts/audit-git-identities.ts` ~110). A multibyte character split across two stderr chunks is replaced with U+FFFD (`fatal: résumé` → `fatal: r��sumé`), and `readTreeBlobs` shows that text through `StreamFailure.reason`. Set the stream encoding to `utf8` before attaching the listener, or use a `StringDecoder`. Regression: split a multibyte character across two chunks.\n5. **Request each selected Git blob once** (`scripts/self-host.ts` ~978). 40 paths sharing one 33 MiB blob request and retain 40 copies (~1.3 GiB live), which can exhaust a 1 GiB runner. Group requests by OID, verify each payload once, and map it to every path, keeping each path's mode and the strict framing check for every request sent.\n6. **Check the staged mode of `self-host.json`, not only its hash** (`scripts/self-host.ts` ~1237). With `core.symlinks=false`, an indexed symlink appears as a regular working file, so working capture succeeds, `git add` keeps mode `120000`, and the probe accepts the hash. The committed candidate is then rejected later (~1013). Require mode `100644` (or `100755`) in the probe. Regression: the `core.symlinks=false` fixture refuses at probe time.\n\n<!-- pm-github:comment:7494165519 -->"
   "2026-12-07T22:52:45.953Z",codex-sol,"Class map: item 1 refreshes the guarded symlink fixture tracker evidence; 2 seals completed bootstrap replacement authority in recoverBootstrapBundle; 3 and 6 share the captured-index conversion probe; 4 decodes stderr in streamProcess; 5 groups OIDs in BlobBatch while preserving path mode metadata in readTreeSnapshot."
   "2026-12-07T23:01:11.536Z",codex-sol,"All six items accounted for. The Windows file-link guards are already present, and pm-vcs-gm4m now tracks the missing privilege-free Windows suite receipt. On origin/main, focused regressions fail for the post-digest edit, original-index filter, split UTF-8 stderr, unique blob and regular staged configuration mode. Reverting only the final receipt rehash also fails the post-validation test. Source and receipt bytes are compared independently of path mode."
   "2026-12-07T23:12:16.750Z",codex-sol,"Each individual conversion command that can write now owns a separate disposable index copy, including each external clean filter. The sibling-filter isolation test fails when only per-filter copying is reverted. Final focused reader and staging regressions passed 14/14."
   "2026-12-07T23:16:54.898Z",codex-sol,"Node 26 full named self-host and identity-audit files passed 212 tests through pm test. Final focused reader and staging regressions passed 14 tests, including private index mutation and both staged configuration variants."
+  "2026-12-07T23:27:42Z",unbraind,"Item 1 is already guarded on main at `ea92c66`. The raw-byte and POSIX-only file-link tests in `test/self-host.test.ts` skip win32. The portable configuration and shared-base file-link fixtures skip Windows `EPERM` or `EACCES`, and the directory-alias fixture uses a junction. The Windows acceptance workflow only runs selected storage tests, so there is still no full self-host-suite receipt on a Windows runner without link privileges.\n\nPR #273 updates the open `pm-vcs-gm4m` item to track that verification gap and addresses the other five items here.\n\n<!-- pm-github:comment:7499451451 -->"
 files[5]{path,scope}:
   .agents/pm/issues/pm-vcs-gm4m.toon,project
   scripts/audit-git-identities.ts,project
@@ -23,6 +28,14 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TEST_DEPTH=quick node --test --test-concurrency=2 test/self-host.test.ts test/audit-git-identities.test.ts,project,codex-sol,"2026-12-07T22:59:19.826Z",local_mutation,fix/267-269-270-self-host-readers
 docs[1]{path,scope}:
   ARCHITECTURE.md,project
+github_close_reason: "Closed on GitHub as completed on 2026-12-08T00:42:17Z; closing PR https://github.com/unbraind/pm-vcs/pull/273 (\"Harden self-host probes and staged descriptor reads\")"
+github_closed_at: "2026-12-08T00:42:17Z"
+github_created_at: "2026-12-07T16:54:16Z"
+github_link_only: false
 github_number: 269
+github_release: ""
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-08T00:42:17Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/269"
 body: ""

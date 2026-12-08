@@ -2,11 +2,13 @@ id: pm-vcs-github-c1741e698b48-267
 title: Handle disabled filters and portable execute-bit expectations
 description: ""
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-vcs#267"
 created_at: "2026-12-07T22:52:20.982Z"
-updated_at: "2026-12-07T23:04:42.761Z"
+updated_at: "2026-12-08T11:53:12.907Z"
+closed_at: "2026-12-08T00:42:16Z"
+completed_at: "2026-12-08T00:42:16Z"
 author: codex-sol
 comments[2]{created_at,author,text}:
   "2026-12-07T22:52:43.496Z",codex-sol,"Class map: the Git conversion probe interprets filter states, and the working-source mode fixture derives its expected mode from the same platform-dependent working-tree execute bit while separately proving the Git index mode."
@@ -18,6 +20,14 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "PM_TEST_DEPTH=quick node --test --test-name-pattern=\"unset filter|executable file.s mode\" test/self-host.test.ts",project,codex-sol,"2026-12-07T22:59:33.499Z",local_mutation,fix/267-269-270-self-host-readers
 docs[1]{path,scope}:
   ARCHITECTURE.md,project
+github_close_reason: "Closed on GitHub as completed on 2026-12-08T00:42:16Z; closing PR https://github.com/unbraind/pm-vcs/pull/273 (\"Harden self-host probes and staged descriptor reads\")"
+github_closed_at: "2026-12-08T00:42:16Z"
+github_created_at: "2026-12-07T15:54:03Z"
+github_link_only: false
 github_number: 267
+github_release: ""
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-08T00:42:16Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/267"
 body: ""

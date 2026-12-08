@@ -2,19 +2,23 @@ id: pm-vcs-github-c1741e698b48-271
 title: Keep Node 26 coverage shards within budget
 description: ""
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-vcs#271"
 created_at: "2026-12-07T22:47:26.625Z"
-updated_at: "2026-12-07T23:33:37.135Z"
+updated_at: "2026-12-08T11:53:14.769Z"
+closed_at: "2026-12-08T00:24:20Z"
+completed_at: "2026-12-08T00:24:20Z"
 author: codex-sol
-comments[6]{created_at,author,text}:
+comments[8]{created_at,author,text}:
+  "2026-12-07T21:16:31Z",unbraind,"Second occurrence, same shard and signature: #251 run 47849236108 (head 72edfef), job coverage-shard (26, 6). It was interrupted at ~21 min while running test/ref-publication-recovery.test.ts (59.9 s). Seven files were cancelled with \"Promise resolution is still pending but the event loop has already resolved\": ref-publication-recovery, release-preparation, rewrite, served-repositories, vcs-commands-edges, worktree-races, worktree-walk-race. tests 217, pass 210, fail 0, cancelled 7, duration 1,282 s. A rerun of the failed jobs passed. Earlier on #264, shard (26, 8) failed once on a store_locked 5 s wait. Together: shard 6 runs too close to its 22-min budget, and the race tests leave work pending when the runner is slow. Acceptance should cover both the shard balance/timeout and the pending-promise exits.\n\n<!-- pm-github:comment:7496385448 -->"
   "2026-12-07T22:47:32.014Z",codex-sol,"Compare interrupted and successful Node 26 coverage logs, audit completion ownership in the named files, and balance against the existing deadline."
   "2026-12-07T22:50:54.404Z",codex-sol,"Node 26 job 146960751464 logs runner interruption before active and queued file cancellations. The named synchronous worktree fixture has no asynchronous children, timers or watchers. The walk suite has one synchronous Node child, now deadline-bounded. Shard 8 job 146689539702 shows instance-worker staging refused before acquiring its lease, so retry only that typed pre-entry condition and reap both workers."
   "2026-12-07T22:52:34.748Z",codex-sol,Node 26 workflow regressions passed 11/11. Reverting fast scratch routing alone made the scratch-path regression fail. The exact focused test command and loaded repeat run have started; hosted timings will distinguish projection from actual wall time.
   "2026-12-07T23:05:35.914Z",codex-sol,"Review follow-up on b78ab32: preserve fast scratch for the core packed suite, canonicalize the expected scratch directory, keep child watchdogs compatible with PM_TEST_TIME_SCALE, and observe rather than wrap the repository method in an extra lease. Historical eight-shard projections are labeled separately from the active ten-shard contract. An externally interrupted local run reproduced the Node cancellation wording; completed loaded repeats so far had 291 passed and no cancellations per iteration."
   "2026-12-07T23:21:31.408Z",codex-sol,"Node 26 coverage shards at b78ab32 all passed. Shard 6 took 9m12s and the longest took 9m52s, with the original 22-minute cap. The Node 22 aggregate was superseded. The next review head revealed a lint-parser failure in the worker observer, now corrected with function syntax. A separately scheduled file watchdog reports an actual blocked synchronous stage and joins on teardown. Local combined named run hit its outer harness cutoff under host load; the focused worker gate passed 3/3 with the existing local scale set to 3, and the focused watchdog, scratch and walk gate passed 3/3."
   "2026-12-07T23:33:11.530Z",codex-sol,"Node 22 and 26 both pass the blocked-thread watchdog regression. The final workflow regression run passed 13 tests. This host completed eight CPU-pinned repeats without cancellations, but file-system wait stretched batches to roughly fifteen minutes per run. Add a manual CI input for an exact-head set of thirty one-CPU quick repeats on hosted workers. Normal PR runs do not schedule the added jobs, and all required checks remain in manual CI."
+  "2026-12-08T00:10:33Z",unbraind,"Hosted timing for [#272](https://github.com/unbraind/pm-vcs/pull/272), head `52b21b125200b85fb68c1f9393d20eadb2dd7b07`, [CI run 47946587799](https://github.com/unbraind/pm-vcs/actions/runs/47946587799), attempt 1 (green):\n\n- [Node 26 coverage shard 6](https://github.com/unbraind/pm-vcs/actions/runs/47946587799/job/147073730255): 9m16s job wall time (8m44s collection), against the 22-minute cap.\n- [Node 22 quick shard 6](https://github.com/unbraind/pm-vcs/actions/runs/47946587799/job/147073730164): 8m15s job wall time (7m50s test step).\n- Across the ten shards in each matrix, the longest quick job was 10m27s and longest coverage job was 10m42s. Full workflow creation to the final job finishing was **25m54s**. Shard headroom did improve relative to the deadline failures in this issue; the whole workflow is still longer than 20 minutes in this sample.\n\nTimes are from [GitHub's job timestamps](https://api.github.com/repos/unbraind/pm-vcs/actions/runs/47946587799/jobs?per_page=100). This is one hosted run, not the separate 30-repeat race acceptance check or a controlled estimate of CI speedup.\n\n<!-- pm-github:comment:7500348977 -->"
 files[12]{path,scope}:
   .github/workflows/ci.yml,project
   test/ci-codeql.test.ts,project
@@ -34,6 +38,14 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "PM_TEST_DEPTH=quick node --test --test-concurrency=2 --test-name-pattern=\"deadline can report|expensive packed case|native staging excludes installation runtime\" test/ci-shards.test.ts test/worktree-walk-race.test.ts",project,codex-sol,"2026-12-07T23:21:47.746Z",local_mutation,fix/271-coverage-reliability
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
+github_close_reason: "Closed on GitHub as completed on 2026-12-08T00:24:20Z; closing PR https://github.com/unbraind/pm-vcs/pull/272 (\"Keep quick coverage shards inside the runner budget\")"
+github_closed_at: "2026-12-08T00:24:20Z"
+github_created_at: "2026-12-07T21:16:14Z"
+github_link_only: false
 github_number: 271
+github_release: ""
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-08T00:24:20Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/271"
 body: ""
