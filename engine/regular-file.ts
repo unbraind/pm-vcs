@@ -38,11 +38,23 @@ export function openRegularFile(path: string, expected?: Pick<BigIntStats, "dev"
   }
 }
 
+type FileStamp = Pick<BigIntStats, "dev" | "ino" | "size" | "mtimeNs" | "ctimeNs">;
+
+/** Compare the inode and the content stamp without counting read-induced atime changes. */
+export function sameFileStamp(left: FileStamp, right: FileStamp): boolean {
+  return left.size === right.size && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs
+    && left.dev === right.dev && left.ino === right.ino;
+}
+
 /** Read bytes and metadata from one validated regular descriptor. */
-export function readRegularFile(path: string, expected?: BigIntStats): { content: Buffer; stat: BigIntStats } {
+export function readRegularFile(path: string, expected?: BigIntStats, selected?: FileStamp): { content: Buffer; stat: BigIntStats } {
   const { fd, stat } = openRegularFile(path, expected);
   try {
-    return { content: fs.readFileSync(fd), stat };
+    if (selected === undefined) return { content: fs.readFileSync(fd), stat };
+    if (!sameFileStamp(selected, stat)) throw new ObjectStoreError("worktree_path_changed", "Working file changed before its descriptor was read.");
+    const content = fs.readFileSync(fd);
+    if (!sameFileStamp(stat, regularDescriptorStat(fd))) throw new ObjectStoreError("worktree_path_changed", "Working file changed while its descriptor was read.");
+    return { content, stat };
   } finally {
     fs.closeSync(fd);
   }

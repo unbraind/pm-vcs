@@ -87,6 +87,7 @@ test("native metadata readers validate the opened kind before reading any replac
       const read = fs.readFileSync;
       let swapped = false;
       let descriptor: number | undefined;
+      let observedFlags: number | undefined;
       let reads = 0;
       /** Compare direct paths and the worktree mutation's anchored leaf address. */
       const matches = (address: unknown): boolean => typeof address === "string"
@@ -101,8 +102,7 @@ test("native metadata readers validate the opened kind before reading any replac
       mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
         if (!matches(args[0])) return open(...args);
         replace();
-        const flags = Number(args[1]);
-        assert.equal(flags & (fs.constants.O_NONBLOCK ?? 0), fs.constants.O_NONBLOCK ?? 0);
+        observedFlags = Number(args[1]);
         descriptor = open(...args);
         return descriptor;
       });
@@ -126,6 +126,8 @@ test("native metadata readers validate the opened kind before reading any replac
         if (path === worker || path === lease) fs.unlinkSync(path);
       }
       assert.ok(swapped, path);
+      assert.notEqual(observedFlags, undefined, path);
+      assert.equal(observedFlags! & (fs.constants.O_NONBLOCK ?? 0), fs.constants.O_NONBLOCK ?? 0, path);
       assert.equal(reads, 0, path);
     }
   } finally {
@@ -162,6 +164,42 @@ for (const at of ["descriptor", "open"] as const) {
     assert.deepEqual(repo.stage([]), ["branch/leaf.txt", "branch/leaf.txt/child"]);
     assert.equal(openings, 2, "the directory was selected before the second open");
     assert.deepEqual(repo.readIndex().map(entry => entry.path), ["branch/leaf.txt/child"]);
+  });
+}
+
+for (const stage of ["open", "read"] as const) {
+  test(`stage refuses an in-place rewrite at descriptor ${stage}`, () => {
+    const { repo } = setup();
+    const path = join(repo.root, "branch/leaf.txt");
+    writeFileSync(path, "selected bytes");
+    const index = repo.readIndex();
+    const inode = fs.lstatSync(path).ino;
+    const open = fs.openSync;
+    const read = fs.readFileSync;
+    let descriptor: number | undefined;
+    let rewritten = false;
+    /** Force changed metadata and bytes without replacing the inode. */
+    const rewrite = () => { writeFileSync(path, "replacement bytes of a different size"); rewritten = true; };
+    mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
+      if (args[0] !== path) return open(...args);
+      if (stage === "open") rewrite();
+      descriptor = open(...args);
+      return descriptor;
+    });
+    mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
+      if (stage === "read" && descriptor !== undefined && args[0] === descriptor) rewrite();
+      return read(...args);
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => repo.stage(["branch/leaf.txt"]), { code: "worktree_path_changed" });
+    } finally {
+      mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    assert.ok(rewritten);
+    assert.equal(fs.lstatSync(path).ino, inode);
+    assert.deepEqual(repo.readIndex(), index);
   });
 }
 
