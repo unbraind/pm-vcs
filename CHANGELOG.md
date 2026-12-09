@@ -65,6 +65,8 @@
 
 ### Fixed
 
+- Node 22 release gate fails in annotation fixture cleanup with ENOTEMPTY on PM locks ([pm-vcs-github-c1741e698b48-151](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-151.toon))
+- Sequential release gates exhaust hosted runner storage and cascade into ENOSPC test failures ([pm-vcs-github-c1741e698b48-154](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-154.toon))
 - Descriptor checks: add a same-size rewrite regression at both boundaries ([pm-vcs-bjl1](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-bjl1.toon))
 - Isolate conversion probes and harden self-host snapshot receipts ([pm-vcs-github-c1741e698b48-269](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-269.toon))
 - Refuse buffered staging reads rewritten after selection ([pm-vcs-github-c1741e698b48-270](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-270.toon))
