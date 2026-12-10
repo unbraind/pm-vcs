@@ -95,12 +95,12 @@ jobs:
           # still exiting successfully.
           ./node_modules/.bin/pm health --check-only --strict-exit --require-merge-drivers
 
-      - name: Full release gate
+      - name: Wrapped release checks
         id: gate
         env:
           NPM_CONFIG_USERCONFIG: /dev/null
           PACKAGE_MANAGER: ${{ matrix.package-manager }}
-        run: exec node .github/scripts/run-storage-gate.ts --lcov "$PACKAGE_MANAGER" run release:check
+        run: exec node .github/scripts/run-storage-gate.ts --lcov "$PACKAGE_MANAGER" run release:check:pre-changelog
 
       - name: Keep the coverage report when the gate fails
         if: failure() && steps.gate.outputs.reports != ''
@@ -110,6 +110,20 @@ jobs:
           path: ${{ steps.gate.outputs.reports }}/lcov.info
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Changelog date gates
+        # The release check's inner commands use npm on both matrix legs.
+        shell: bash
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: |
+          npm run changelog:check
+          npm run verify:release-changelog-date
+
+      - name: Publish attestation gate
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: exec node .github/scripts/run-storage-gate.ts npm run verify:release-publish-attestation
 
       - name: Native Bun contract tests
         if: matrix.package-manager == 'bun'

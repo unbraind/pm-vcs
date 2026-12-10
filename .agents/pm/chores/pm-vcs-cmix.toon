@@ -1,0 +1,40 @@
+id: pm-vcs-cmix
+title: Unblock and adopt pm-ops' shared changelog date verifier (#279)
+description: "pm-ops 2026.12.10 exports the changelog date verifier as pm-ops/release-changelog-date. The exported audit fails closed on the storage-gate wrapper around generator-reaching npm scripts in ci.yml and dependency-refresh.yml, so the migration needs a workflow restructure first. Track GitHub issue unbraind/pm-vcs#279."
+type: Chore
+status: open
+priority: 2
+tags[4]: changelog,ci,"gh:unbraind/pm-vcs#279",release
+created_at: "2026-12-10T18:08:43.363Z"
+updated_at: "2026-12-10T18:28:26.180Z"
+author: pi-glm
+comments[10]{created_at,author,text}:
+  "2026-12-10T18:08:51.799Z",pi-glm,"Reproduced on a worktree of origin/main with pm-ops 2026.12.10 installed no-save. The exported verify fails with exactly the 2 findings the fleet proof reported (identical with pm-ops origin/main incl. #421):\n1. .github/workflows/ci.yml:222 release_hook_unsupported_construct - the release-gate step runs npm run changelog:check and npm run verify:release-changelog-date through the run-storage-gate.ts wrapper.\n2. .github/workflows/dependency-refresh.yml:62 release_hook_unsupported_construct - the release-checks step runs npm run release:check through the same wrapper.\nThe package.json hooks pass (8 generator invocations, each with a date policy) and the behavioural probe passes, so the blockers are the two workflow constructs only. Plan: run the generator-reaching npm scripts as plain run lines outside the wrapper (wrapper keeps every other command), then bump pm-ops to 2026.12.10, replace the vendored verifier with the launcher over the export, and adopt the launcher tests from pm-linear#262."
+  "2026-12-10T18:09:25.542Z",pi-glm,"Workflow restructure done. ci.yml release-gate: the wrapped list keeps typecheck..pack:check and verify:release-publish-attestation (each still under the storage gate); changelog:check and verify:release-changelog-date moved out as plain npm run lines, same job, same relative order. dependency-refresh.yml: the wrapped npm run release:check was expanded in place into the same ordered components (wrapper keeps everything except the two generator-reaching scripts, which run as plain lines). The exported verify now passes on this tree with BOTH pm-ops 2026.12.10 and pm-ops origin/main (incl. the #421 audit): package.json 8 invocations all dated, behavioural probe ok, no release_hook_unsupported_construct findings."
+  "2026-12-10T18:11:45.066Z",pi-glm,"Migration in place: pm-ops bumped to 2026.12.10 (only pm-ops entries changed in the lockfile), scripts/verify-release-changelog-date.ts replaced by the launcher over pm-ops/release-changelog-date (re-export plus main() behind the shared main-invocation guard), vendored test replaced by the launcher tests from pm-linear#262 (4 tests: identity, checkout pass, two-state hook selection, pinned-hook fixture in a real temp tracker). Revert proofs, all recorded live: (1) restoring only the vendored verifier from origin/main made the identity test and the pinned-hook fixture test fail (2 of 4), restore passed 4/4; (2) reverting only the hook selection to the version-derived-only form made the pinned-state row fail (no hook selected in the prepared state), restore passed; (3) restoring only the two workflows from origin/main made the exported verify report the same 2 release_hook_unsupported_construct findings with BOTH pm-ops 2026.12.10 and pm-ops origin/main, and with the workflow change restored the exported verify passes with both builds (exit 0)."
+  "2026-12-10T18:19:12.752Z",codex-sol,"Continuing the interrupted draft in the same branch. The handoff recorded both baseline refusals and both revert proofs. I will independently verify the workflow command and storage coverage, the two manifest states, and the self-host snapshot before publishing."
+  "2026-12-10T18:22:46.051Z",codex-sol,"Independently reproduced the same two lines on untouched origin/main with pm-ops 2026.12.10 and pm-ops origin/main cf435b27ecc5. The same lines recur with the new manifest and only the old workflows restored:\n.github/workflows/ci.yml:222: release_hook_unsupported_construct: Unrecognized wrapper or executable \"node\" before possible pm-changelog command in hook \".github/workflows/ci.yml\". Simplify the hook to the supported forms, or move the logic into a script file. Use a direct pm-changelog invocation.: exec node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '\n  npm run typecheck && npm run build && npm run lint && npm run duplic"
+  "2026-12-10T18:22:50.095Z",codex-sol,"Dependency refresh is required by the audit, not incidental. The handoff draft used exec before later commands in the same step, making them unreachable. Each release segment now has its own step with the original condition and Bash failure semantics. CI Deep also ran the full command through a variable package manager, which the audit did not resolve. Its npm/Bun matrix still runs the first segment with its selected package manager, with explicit changelog steps on both legs. Every other command remains wrapped."
+  "2026-12-10T18:23:44.197Z",codex-sol,npm run typecheck && npm run build && npm run lint && npm run duplic
+  "2026-12-10T18:23:45.630Z",codex-sol,"Revert proof repeated independently. The final workflows pass both exports with eight package generator invocations, as checked in and with the exact pm-ops 2026.12.10 date rewrite applied to changelog:full and release:notes. Keeping the final manifest and restoring only the old workflows brings back both original refusals. Restoring the version-derived-only selector makes the prepared-state row fail with at least one changelog hook must be selected. Restoring the two-state selector passes the row. A parsed lockfile comparison confirms only the root pm-ops pin and its installed package entry changed."
+  "2026-12-10T18:24:05.451Z",codex-sol,".github/workflows/dependency-refresh.yml:62: release_hook_unsupported_construct: Unrecognized wrapper or executable \"node\" before possible pm-changelog command in hook \".github/workflows/dependency-refresh.yml\". Simplify the hook to the supported forms, or move the logic into a script file. Use a direct pm-changelog invocation.: exec node .github/scripts/run-storage-gate.ts npm run release:check"
+  "2026-12-10T18:28:23.070Z",codex-sol,"Targeted validation passed: 47 tests, including the 4 launcher tests and 43 workflow, pack-privacy and attestation tests, with no failures or skips. All three linked commands passed via pm test. Typecheck, build, build:test, lint, docstrings, duplicate detection, publish attestation, and strict YAML plus Bash syntax passed. The full local suite is intentionally delegated to CI. The self-host snapshot will be generated from the staged final tracker and code together."
+files[11]{path,scope}:
+  .github/workflows/ci-deep.yml,project
+  .github/workflows/ci.yml,project
+  .github/workflows/dependency-refresh.yml,project
+  package-lock.json,project
+  package.json,project
+  scripts/verify-release-changelog-date.ts,project
+  selfhost.bundle,project
+  test/ci-shards.test.ts,project
+  test/dependency-refresh-workflow.test.ts,project
+  test/verify-pack-privacy.test.ts,project
+  test/verify-release-changelog-date.test.ts,project
+tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/verify-release-changelog-date.test.ts,project,pi-glm,"2026-12-10T18:11:50.167Z",local_mutation,chore/unblock-and-adopt-pm-ops-changelog-date-export
+  "npm run verify:release-changelog-date",project,pi-glm,"2026-12-10T18:11:51.957Z",local_mutation,chore/unblock-and-adopt-pm-ops-changelog-date-export
+  node --test --test-concurrency=2 test/ci-shards.test.ts test/dependency-refresh-workflow.test.ts test/verify-pack-privacy.test.ts test/verify-release-publish-attestation.test.ts,project,codex-sol,"2026-12-10T18:24:37.820Z",local_mutation,chore/unblock-and-adopt-pm-ops-changelog-date-export
+docs[1]{path,scope}:
+  docs/ci-tiers.md,project
+body: ""

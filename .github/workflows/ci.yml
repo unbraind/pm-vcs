@@ -221,8 +221,21 @@ jobs:
           NPM_CONFIG_USERCONFIG: /dev/null
         run: |
           exec node .github/scripts/run-storage-gate.ts bash --noprofile --norc -e -o pipefail -c '
-            npm run typecheck && npm run build && npm run lint && npm run duplicates && npm run docstring && npm run accept:native-toon && npm run accept:stat-cache && npm run accept:self-host && npm run audit:prod && npm run audit:identities && npm run pack:dry-run && npm run pack:check && npm run changelog:check && npm run verify:release-changelog-date && npm run verify:release-publish-attestation
+            npm run typecheck && npm run build && npm run lint && npm run duplicates && npm run docstring && npm run accept:native-toon && npm run accept:stat-cache && npm run accept:self-host && npm run audit:prod && npm run audit:identities && npm run pack:dry-run && npm run pack:check
           '
+      - name: Changelog date gates
+        # Keep generator-reaching commands visible to the shared date verifier.
+        shell: bash
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: |
+          npm run changelog:check
+          npm run verify:release-changelog-date
+      - name: Publish attestation gate
+        shell: bash
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: exec node .github/scripts/run-storage-gate.ts npm run verify:release-publish-attestation
       - name: Bun and bunx install smoke
         run: |
           bun install --no-save
