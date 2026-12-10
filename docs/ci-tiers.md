@@ -86,8 +86,9 @@ owned paths, exits nonzero even when the command succeeds, and logs
 The report also measures build files, coverage, raw V8 data
 and test scratch, and counts native namespace roots in owned scratch. Only
 merge hits from successful quick coverage shards, compact diagnostics from
-failed shards, and lcov from failed deep storage-wrapped checks are kept for upload. Raw V8
-records and native fixture receipts leave the runner with their gate.
+failed shards, and lcov from a failed CI Deep `Wrapped release checks` step are
+kept for upload. Raw V8 records and native fixture receipts leave the runner with
+their gate.
 
 The [historical Node 22 failure](https://github.com/unbraind/pm-vcs/actions/runs/40407198356/job/121867905402)
 first surfaced while linking a native fixture receipt after the npm gate.

@@ -19,6 +19,7 @@ import test from "node:test";
 import { PmClient } from "@unbrained/pm-cli/sdk";
 import { main as sharedMain, verify as sharedVerify } from "pm-ops/release-changelog-date";
 import { main, runIfMain, verify } from "../scripts/verify-release-changelog-date.ts";
+import { testEnvironment } from "./helpers/test-environment.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
 
 const root = resolve(import.meta.dirname, "..");
@@ -32,7 +33,7 @@ test("the launcher re-exports the shared verify and main", () => {
 test("the launcher passes on this checkout as-is", () => {
   const { failures } = verify(root, today);
   assert.deepEqual(failures, [], failures.join("\n"));
-  const output = execFileSync(process.execPath, ["scripts/verify-release-changelog-date.ts"], { cwd: root, encoding: "utf8" });
+  const output = execFileSync(process.execPath, ["scripts/verify-release-changelog-date.ts"], { cwd: root, encoding: "utf8", env: testEnvironment() });
   assert.match(output, /^ok - the flag changes the heading:/m);
   assert.equal(runIfMain([process.execPath, join(root, "scripts/verify-release-changelog-date.ts")],
     new URL("../scripts/verify-release-changelog-date.ts", import.meta.url).href, root, today), true);
@@ -95,15 +96,14 @@ test("the launcher accepts changelog hooks pinned by release preparation", async
   writeFileSync(join(fixture.root, "package.json"), JSON.stringify({ version: "2026.1.2", scripts: pinned }, null, 2));
   symlinkSync(join(root, "node_modules"), join(fixture.root, "node_modules"), "junction");
 
-  // verify spawns git itself, and the session import already isolated the
-  // environment, so only the fixture setup is needed.
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: fixture.root });
+  // The session import also isolates descendants launched inside the shared verifier.
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: fixture.root, env: testEnvironment() });
   const pm = new PmClient({ cwd: fixture.root, pmRoot: join(fixture.root, ".agents/pm"), noExtensions: true, author: "fixture" });
   await pm.init("Pinned changelog", { defaults: true, author: "fixture" });
   // The verifier's own generator probe requires a nonempty pending release.
   const item = (await pm.create({ type: "Chore", title: "Delivered fixture change", author: "fixture" })).item;
   await pm.update(item.id, { status: "closed", closeReason: "Fixture change delivered", author: "fixture" });
-  execFileSync("git", ["add", "package.json"], { cwd: fixture.root });
+  execFileSync("git", ["add", "package.json"], { cwd: fixture.root, env: testEnvironment() });
   const { failures, notes } = verify(fixture.root, today);
   assert.deepEqual(failures, [], failures.join("\n"));
   // The audit reports a count, not names. This fixture has one invocation per hook.
