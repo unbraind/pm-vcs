@@ -1,0 +1,21 @@
+id: pm-vcs-github-c1741e698b48-279
+title: "Migrate to pm-ops/release-changelog-date: the exported verifier refuses the local .ts wrapper in ci.yml"
+description: "GH issue #279: https://github.com/unbraind/pm-vcs/issues/279 · author @unbraind · created 2026-12-10T00:09:29Z · updated 2026-12-10T00:09:29Z"
+type: Issue
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-vcs#279","github_author:unbraind"
+created_at: "2026-12-10T00:09:29Z"
+updated_at: "2026-12-10T15:23:54.692Z"
+author: pm-github
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-12-10T00:09:29Z"
+github_link_only: false
+github_number: 279
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-12-10T00:09:29Z"
+github_url: "https://github.com/unbraind/pm-vcs/issues/279"
+body: "pm-ops now exports the changelog date verifier as `pm-ops/release-changelog-date` (unbraind/pm-ops#417, fixing unbraind/pm-ops#415). Consumers can replace their vendored `scripts/verify-release-changelog-date.ts` with a three-line launcher (see pm-ops `docs/reusable-release.md`). The vendored copies still refuse the pinned `--date-fallback <ISO day>` that the reusable `daily-release.yml` commits when it re-prepares a stranded release, so every stranded-release recovery currently needs a verifier fix first.\n\n**What blocks the migration here.** #417 ran a read-only fleet proof: it ran the exported `verify` on this repository's `package.json` and `.github/workflows/*.yml` from main. It reports **2** finding(s): `ci.yml` launches a local `.ts` wrapper around npm scripts that reach the generator. The verifier refuses (fails closed on) workflow constructs it cannot audit, so switching to the export as-is would fail this repository's release check. The findings are the same before and after the `--date-fallback` rewrite, so they come from the construct, not from the new date policy.\n\n**Proposed fix.** Call the generator-reaching npm scripts directly from the workflow, or make the wrapper's generator calls visible to the audit (direct invocations with an explicit date policy). Then switch to the export once this repository's pm-ops pin includes #417 (the first pm-ops release after 2026-12-10).\n\n**Acceptance.** `verify(root, today)` from `pm-ops/release-changelog-date` passes on this repository's main with both the version-derived and the pinned `--date-fallback` hooks. The vendored verifier is replaced by the launcher, and the release workflow still certifies the changelog date."
