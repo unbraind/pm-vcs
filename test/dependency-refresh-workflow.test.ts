@@ -10,6 +10,7 @@ import { parseDocument } from "yaml";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { discardChildCoverage } from "./helpers/sandbox.ts";
+import { assertReleaseGateParity, flattenReleaseChecks } from "./helpers/release-gate-parity.ts";
 
 type GateStep = { run: string; env?: Record<string, string>; if?: string; shell?: string };
 
@@ -670,9 +671,9 @@ test("the shard gate never moves a coverage report through a directory symlink",
 
 test("release workflows preserve every command, order, storage scope and isolated npm config", { skip: process.platform !== "linux" }, t => {
   const { scripts } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { scripts: Record<string, string> };
-  const core = scripts["release:check:pre-changelog"].split(" && ");
+  const core = flattenReleaseChecks(["npm run release:check:pre-changelog"], scripts);
   const expectedTail = ["npm run changelog:check", "npm run verify:release-changelog-date", "npm run verify:release-publish-attestation"];
-  assert.deepEqual(scripts["release:check"].split(" && "), ["npm run release:check:pre-changelog", ...expectedTail]);
+  assert.deepEqual(flattenReleaseChecks(["npm run release:check"], scripts), [...core, ...expectedTail]);
   assert.deepEqual(core, ["typecheck", "build", "lint", "duplicates", "docstring", "coverage", "accept:native-toon", "accept:stat-cache",
     "accept:self-host", "audit:prod", "audit:identities", "pack:dry-run", "pack:check"].map(name => `npm run ${name}`));
   const root = mkdtempSync(join(tmpdir(), "pm-vcs-gate-userconfig-"));
@@ -690,9 +691,11 @@ test("release workflows preserve every command, order, storage scope and isolate
     ...["npm", "bun"].map(manager => ["ci-deep.yml", "deep", "Wrapped release checks", manager, [`${manager} run release:check:pre-changelog`]] as const),
   ] as const) {
     const names = [first, "Changelog date gates", "Publish attestation gate"];
-    const steps = gateJobSteps(file, job).filter(step => names.includes(step.name));
-    assert.deepEqual(steps.map(step => step.name), names);
-    for (const step of steps) assert.equal(step.if, job === "refresh" ? "steps.refresh.outputs.changed == 'true'" : undefined);
+    const jobSteps = gateJobSteps(file, job);
+    assertReleaseGateParity(jobSteps, scripts, {
+      core: first, coverage: job !== "release-gate", condition: job === "refresh" ? "steps.refresh.outputs.changed == 'true'" : undefined,
+    });
+    const steps = jobSteps.filter(step => names.includes(step.name));
     const withConfig = (commands: readonly string[]) => commands.map(command => `${command} /dev/null`);
     assert.deepEqual(steps.flatMap(step => run(step, { PACKAGE_MANAGER: manager })), withConfig([...expectedCore, ...expectedTail]));
     const changelog = steps[1];

@@ -6,9 +6,9 @@ status: open
 priority: 2
 tags[4]: changelog,ci,"gh:unbraind/pm-vcs#279",release
 created_at: "2026-12-10T18:08:43.363Z"
-updated_at: "2026-12-10T19:03:45.213Z"
+updated_at: "2026-12-10T19:54:28.366Z"
 author: pi-glm
-comments[12]{created_at,author,text}:
+comments[15]{created_at,author,text}:
   "2026-12-10T18:08:51.799Z",pi-glm,"Reproduced on a worktree of origin/main with pm-ops 2026.12.10 installed no-save. The exported verify fails with exactly the 2 findings the fleet proof reported (identical with pm-ops origin/main incl. #421):\n1. .github/workflows/ci.yml:222 release_hook_unsupported_construct - the release-gate step runs npm run changelog:check and npm run verify:release-changelog-date through the run-storage-gate.ts wrapper.\n2. .github/workflows/dependency-refresh.yml:62 release_hook_unsupported_construct - the release-checks step runs npm run release:check through the same wrapper.\nThe package.json hooks pass (8 generator invocations, each with a date policy) and the behavioural probe passes, so the blockers are the two workflow constructs only. Plan: run the generator-reaching npm scripts as plain run lines outside the wrapper (wrapper keeps every other command), then bump pm-ops to 2026.12.10, replace the vendored verifier with the launcher over the export, and adopt the launcher tests from pm-linear#262."
   "2026-12-10T18:09:25.542Z",pi-glm,"Workflow restructure done. ci.yml release-gate: the wrapped list keeps typecheck..pack:check and verify:release-publish-attestation (each still under the storage gate); changelog:check and verify:release-changelog-date moved out as plain npm run lines, same job, same relative order. dependency-refresh.yml: the wrapped npm run release:check was expanded in place into the same ordered components (wrapper keeps everything except the two generator-reaching scripts, which run as plain lines). The exported verify now passes on this tree with BOTH pm-ops 2026.12.10 and pm-ops origin/main (incl. the #421 audit): package.json 8 invocations all dated, behavioural probe ok, no release_hook_unsupported_construct findings."
   "2026-12-10T18:11:45.066Z",pi-glm,"Migration in place: pm-ops bumped to 2026.12.10 (only pm-ops entries changed in the lockfile), scripts/verify-release-changelog-date.ts replaced by the launcher over pm-ops/release-changelog-date (re-export plus main() behind the shared main-invocation guard), vendored test replaced by the launcher tests from pm-linear#262 (4 tests: identity, checkout pass, two-state hook selection, pinned-hook fixture in a real temp tracker). Revert proofs, all recorded live: (1) restoring only the vendored verifier from origin/main made the identity test and the pinned-hook fixture test fail (2 of 4), restore passed 4/4; (2) reverting only the hook selection to the version-derived-only form made the pinned-state row fail (no hook selected in the prepared state), restore passed; (3) restoring only the two workflows from origin/main made the exported verify report the same 2 release_hook_unsupported_construct findings with BOTH pm-ops 2026.12.10 and pm-ops origin/main, and with the workflow change restored the exported verify passes with both builds (exit 0)."
@@ -21,7 +21,10 @@ comments[12]{created_at,author,text}:
   "2026-12-10T18:28:23.070Z",codex-sol,"Targeted validation passed: 47 tests, including the 4 launcher tests and 43 workflow, pack-privacy and attestation tests, with no failures or skips. All three linked commands passed via pm test. Typecheck, build, build:test, lint, docstrings, duplicate detection, publish attestation, and strict YAML plus Bash syntax passed. The full local suite is intentionally delegated to CI. The self-host snapshot will be generated from the staged final tracker and code together."
   "2026-12-10T19:00:07.845Z",codex-sol,"Required CI coverage shard (26, 4) exposed a missing explicit subprocess environment in the new launcher test. The parent test session is isolated, but the repository-wide subprocess contract also requires testEnvironment() on each execFileSync call. Reproducing the failing contract locally before applying the fix."
   "2026-12-10T19:03:41.429Z",codex-sol,"Reproduced the exact CI assertion locally with only the environment-contract row selected. Passing testEnvironment() to all three child processes fixes it. The complete environment and launcher suites pass 10/10 via the linked PM test, including the contract that audits 247 launch sites and 10 embedded workers. Test typecheck and lint pass. The lcov docs now name the coverage-producing CI Deep step, as noted in review. Rebuilding the staged bundle and rerunning exact-head CI after the correction."
-files[11]{path,scope}:
+  "2026-12-10T19:48:55.746Z",codex-sol,"Review round 1 found the CI shard parity guard must be restored in the new split shape. Adding one manifest-driven contract for the PR, deep and dependency refresh release paths, with in-memory mutations for every dropped command and visibility boundary. The original implementation and its completed evidence are otherwise unchanged."
+  "2026-12-10T19:50:58.960Z",codex-sol,"Revert proof: removed npm run docstring from the parsed release-gate YAML in a disposable copy. The bc6498a shard test exited 0 on that dropped command. The restored parity row against the same mutant exited 1 with release command parity and identified npm run docstring. The new mutation rows also remove each of the 47 leaf command placements across CI, CI Deep and Dependency Refresh, and reject wrapped or duplicate changelog calls, stray PR coverage, and a changed refresh condition."
+  "2026-12-10T19:54:25.375Z",codex-sol,"Review round 1 validation passed: 39 tests through the linked PM test, including all workflow parity and subprocess policy cases. Rechecked the final CI shard suite (14/14) and the Linux workflow execution witness after expanding the parser to accept nested dotted release-part names and shell spacing. Typecheck, test typecheck, lint, and docstring gates passed. Fetched and checked origin/main, which is already integrated."
+files[12]{path,scope}:
   .github/workflows/ci-deep.yml,project
   .github/workflows/ci.yml,project
   .github/workflows/dependency-refresh.yml,project
@@ -31,13 +34,15 @@ files[11]{path,scope}:
   selfhost.bundle,project
   test/ci-shards.test.ts,project
   test/dependency-refresh-workflow.test.ts,project
+  test/helpers/release-gate-parity.ts,project
   test/verify-pack-privacy.test.ts,project
   test/verify-release-changelog-date.test.ts,project
-tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[5]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/verify-release-changelog-date.test.ts,project,pi-glm,"2026-12-10T18:11:50.167Z",local_mutation,chore/unblock-and-adopt-pm-ops-changelog-date-export
   "npm run verify:release-changelog-date",project,pi-glm,"2026-12-10T18:11:51.957Z",local_mutation,chore/unblock-and-adopt-pm-ops-changelog-date-export
   node --test --test-concurrency=2 test/ci-shards.test.ts test/dependency-refresh-workflow.test.ts test/verify-pack-privacy.test.ts test/verify-release-publish-attestation.test.ts,project,codex-sol,"2026-12-10T18:24:37.820Z",local_mutation,chore/unblock-and-adopt-pm-ops-changelog-date-export
   node --test --test-concurrency=2 test/test-environment.test.ts test/verify-release-changelog-date.test.ts,project,codex-sol,"2026-12-10T19:00:52.057Z",local_mutation,chore/unblock-and-adopt-pm-ops-changelog-date-export
+  node --test --test-concurrency=2 test/ci-shards.test.ts test/dependency-refresh-workflow.test.ts test/test-environment.test.ts,project,codex-sol,"2026-12-10T19:51:02.840Z",local_mutation,chore/unblock-and-adopt-pm-ops-changelog-date-export
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
 body: ""
