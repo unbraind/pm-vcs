@@ -6,14 +6,15 @@ export type ReleaseGateStep = {
   run?: string;
   if?: string;
   shell?: string;
+  "continue-on-error"?: unknown;
   env?: Record<string, string>;
 };
 
-export type ReleaseGateContract = { core: string; coverage: boolean; condition?: string };
+export type ReleaseGateContract = { core: string; coverage: boolean; lcov?: boolean; condition?: string };
 
 const coverage = "npm run coverage";
 const changelog = ["npm run changelog:check", "npm run verify:release-changelog-date"];
-const storagePrefix = /^exec node \.github\/scripts\/run-storage-gate\.ts (?:--lcov )?/u;
+const storagePrefix = /^exec node \.github\/scripts\/run-storage-gate\.ts (--lcov )?/u;
 const part = /^npm run (release:check(?::[\w:.-]+)?)$/u;
 
 /** Flatten the fail-fast command lists used by release:check and its named parts. */
@@ -33,8 +34,9 @@ export function flattenReleaseChecks(
 export function releaseStepCommands(step: ReleaseGateStep, scripts: Readonly<Record<string, string>>) {
   assert.ok(typeof step.run === "string", `${step.name} must be a run step`);
   const run = step.run.trim();
-  const wrapped = storagePrefix.test(run);
-  const child = run.replace(storagePrefix, "");
+  const storage = storagePrefix.exec(run);
+  const wrapped = storage !== null;
+  const child = run.slice(storage?.[0].length ?? 0);
   const shell = /^bash --noprofile --norc -e -o pipefail -c '([\s\S]*)'$/u.exec(child);
   let body = wrapped && shell ? shell[1] : child;
   if (wrapped && body.startsWith('"$PACKAGE_MANAGER" run ')) {
@@ -43,7 +45,7 @@ export function releaseStepCommands(step: ReleaseGateStep, scripts: Readonly<Rec
   }
   const commands = body.trim() ? body.trim().split(/\s*&&\s*|\n/u).map(command => command.trim()) : [];
   for (const command of commands) assert.match(command, /^npm run [\w:.-]+$/u, `unsupported release command in ${step.name}`);
-  return { wrapped, commands: flattenReleaseChecks(commands, scripts) };
+  return { wrapped, lcov: storage?.[1] !== undefined, commands: flattenReleaseChecks(commands, scripts) };
 }
 
 /** Require exact command parity and keep the audited generator calls outside storage wrappers. */
@@ -53,11 +55,16 @@ export function assertReleaseGateParity(
   const names = [contract.core, "Changelog date gates", "Publish attestation gate"];
   const selected = steps.filter(step => names.includes(step.name));
   assert.deepEqual(selected.map(step => step.name), names, "release gate step order");
-  for (const step of selected) assert.equal(step.if, contract.condition, `${step.name} release condition`);
+  for (const step of selected) {
+    assert.equal(step.if, contract.condition, `${step.name} release condition`);
+    assert.ok(!Object.hasOwn(step, "continue-on-error") || step["continue-on-error"] === false,
+      `${step.name} must not continue-on-error`);
+  }
   assert.equal(selected[1].shell, "bash", "plain changelog gates must keep Bash failure propagation");
   const groups = selected.map(step => releaseStepCommands(step, scripts));
   for (const [index, group] of groups.entries()) {
     assert.equal(group.wrapped, index !== 1, `${names[index]} must ${index === 1 ? "be plain" : "use the storage wrapper"}`);
+    assert.equal(group.lcov, index === 0 && contract.lcov === true, `${names[index]} lcov retention`);
     if (!contract.coverage) assert.ok(!group.commands.includes(coverage), "coverage must stay outside the release-gate steps");
     if (group.wrapped) for (const command of changelog) {
       assert.ok(!group.commands.includes(command), `${command} must be plain, not storage-wrapped`);

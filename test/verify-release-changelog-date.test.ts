@@ -18,6 +18,8 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { PmClient } from "@unbrained/pm-cli/sdk";
 import { main as sharedMain, verify as sharedVerify } from "pm-ops/release-changelog-date";
+// The tag-pinned preparation script uses this same helper, shipped in npm dist.
+import { rewriteReleaseHookDates } from "../node_modules/pm-ops/dist/release-changelog-options.js";
 import { main, runIfMain, verify } from "../scripts/verify-release-changelog-date.ts";
 import { testEnvironment } from "./helpers/test-environment.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
@@ -31,8 +33,9 @@ test("the launcher re-exports the shared verify and main", () => {
 });
 
 test("the launcher passes on this checkout as-is", () => {
-  const { failures } = verify(root, today);
+  const { failures, notes } = verify(root, today);
   assert.deepEqual(failures, [], failures.join("\n"));
+  assertSameDayProbe(notes);
   const output = execFileSync(process.execPath, ["scripts/verify-release-changelog-date.ts"], { cwd: root, encoding: "utf8", env: testEnvironment() });
   assert.match(output, /^ok - the flag changes the heading:/m);
   assert.equal(runIfMain([process.execPath, join(root, "scripts/verify-release-changelog-date.ts")],
@@ -65,22 +68,37 @@ function pinChangelogHooks(scripts: Readonly<Record<string, string>>, day: strin
   return pinned;
 }
 
+type HookManifest = { version: string; scripts: Record<string, string> };
+const releaseHooks = ["changelog:full", "changelog:check", "release:notes"];
+const releaseDay = "2026-01-04";
+
+/** Replay the date rewrite used by pm-ops' prepare-release-changelog.ts on this npm manifest. */
+function prepareManifest(manifest: HookManifest): HookManifest {
+  const allScripts = new Map(Object.entries(manifest.scripts));
+  const dated = rewriteReleaseHookDates(allScripts, releaseHooks, releaseDay, true, manifest.version);
+  return { ...manifest, scripts: Object.fromEntries([...allScripts, ...dated]) };
+}
+
+/** Require evidence that the actual generator completed both untagged behavioral probes. */
+function assertSameDayProbe(notes: readonly string[]): void {
+  const versions = notes.map((note) => /^ok - probing untagged releases (\d+\.\d+\.\d+) and (\S+)$/u.exec(note)).find(Boolean);
+  assert.ok(versions, notes.join("\n"));
+  const [, base, followUp] = versions;
+  assert.equal(followUp, `${base}-2`);
+  const day = base.split(".").map((part) => part.padStart(2, "0")).join("-");
+  for (const version of [base, followUp]) {
+    assert.ok(notes.includes(`ok - with the flag the heading is version-derived: ## ${version} - ${day}`), notes.join("\n"));
+  }
+  assert.equal(notes.filter((note) => note.startsWith("ok - the flag changes the heading:")).length, 2);
+}
+
 test("hook selection preserves already-pinned release hooks", () => {
-  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
-  // Daily Release selects these default hooks, then replaces each date policy
-  // with a literal fallback day. In this repository the operands are in the
-  // hook text itself, so the same replacement can be replayed in memory.
-  // https://github.com/unbraind/pm-ops/blob/v2026.12.10/.github/workflows/daily-release.yml#L61-L75
-  // https://github.com/unbraind/pm-ops/blob/v2026.12.10/.github/workflows/daily-release.yml#L781-L795
-  // https://github.com/unbraind/pm-ops/blob/v2026.12.10/scripts/prepare-release-changelog.ts#L17-L32
-  // https://github.com/unbraind/pm-ops/blob/v2026.12.10/release-changelog-options.ts#L1990-L1992
-  const releaseHooks = new Set(["changelog:full", "changelog:check", "release:notes"]);
-  const releasePin = "--date-fallback 2026-01-04";
-  const dateOption = /(?<!\S)--date-(?:from-version|fallback(?:[ \t]+|=)\d{4}-\d{2}-\d{2})(?!\S)/gu;
-  const prepared = Object.fromEntries(Object.entries(scripts).map(([name, script]) =>
-    [name, releaseHooks.has(name) ? script.replace(dateOption, releasePin) : script]));
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as HookManifest;
+  const { scripts } = manifest;
+  const { scripts: prepared } = prepareManifest(manifest);
+  const releasePin = `--date-fallback ${releaseDay}`;
   const releasePinned = Object.fromEntries(Object.entries(prepared).filter(([name, script]) =>
-    releaseHooks.has(name) && script.includes(releasePin)));
+    releaseHooks.includes(name) && script.includes(releasePin)));
   assert.ok(Object.keys(releasePinned).length > 0, "the release preparation replay must pin at least one hook");
 
   const checkedIn = pinChangelogHooks(scripts, fixtureDay);
@@ -88,11 +106,11 @@ test("hook selection preserves already-pinned release hooks", () => {
     "prepared hooks must stay selected and keep the release day");
 });
 
-test("the launcher accepts changelog hooks pinned by release preparation", async (t) => {
+test("the launcher verifies direct-pin controls and the prepared manifest with forwarding hooks", async (t) => {
   const fixture = makeTempDir();
   t.after(() => fixture.cleanup());
-  const { scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts: Record<string, string> };
-  const pinned = pinChangelogHooks(scripts, fixtureDay);
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as HookManifest;
+  const pinned = pinChangelogHooks(manifest.scripts, fixtureDay);
   writeFileSync(join(fixture.root, "package.json"), JSON.stringify({ version: "2026.1.2", scripts: pinned }, null, 2));
   symlinkSync(join(root, "node_modules"), join(fixture.root, "node_modules"), "junction");
 
@@ -109,4 +127,24 @@ test("the launcher accepts changelog hooks pinned by release preparation", async
   // The audit reports a count, not names. This fixture has one invocation per hook.
   const expectedAudit = `ok - package.json: ${Object.keys(pinned).length} generator invocation(s),`;
   assert.ok(notes.some((note) => note.startsWith(expectedAudit)), notes.join("\n"));
+  assertSameDayProbe(notes);
+
+  const prepared = prepareManifest(manifest);
+  for (const name of ["changelog:check", "release:changelog"]) {
+    assert.equal(prepared.scripts[name], manifest.scripts[name]);
+    assert.match(prepared.scripts[name], /^npm run changelog:full\b/u);
+  }
+  for (const name of ["changelog:full", "release:notes"]) {
+    assert.ok(prepared.scripts[name].includes(`--date-fallback ${releaseDay}`), name);
+    assert.equal(prepared.scripts[name].search(dateFromVersion), -1, name);
+  }
+  writeFileSync(join(fixture.root, "package.json"), JSON.stringify(prepared, null, 2));
+  const preparedResult = verify(fixture.root, today);
+  assert.deepEqual(preparedResult.failures, [], preparedResult.failures.join("\n"));
+  assertSameDayProbe(preparedResult.notes);
+  const preparedAudit = preparedResult.notes.find((note) => note.startsWith("ok - package.json:"));
+  assert.ok(preparedAudit, preparedResult.notes.join("\n"));
+  assert.ok(Number(/: (\d+) generator invocation/u.exec(preparedAudit)?.[1]) > Object.keys(pinned).length, preparedAudit);
+  t.diagnostic(preparedAudit);
+  t.diagnostic(preparedResult.notes.find((note) => note.includes("heading is version-derived") && note.includes("-2 -"))!);
 });

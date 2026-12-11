@@ -25,7 +25,7 @@ Windows jobs at 15 minutes. These are initial bounds pending PR measurements.
 | Bun graph installation and bunx ephemeral PM launcher | — | yes | graph install every job; bunx smoke in PR tier |
 | Native Bun tracker-lenses and change-bundles tests | — | — | both Bun jobs |
 | Windows installed PM launcher and native GC/root-case storage tests | separate Windows 22 job | separate Windows 26 job | retained in PR tier |
-| Failure coverage artifact, seven-day retention | on failure | on failure | on wrapped release-check failure, unique matrix names |
+| Failure coverage artifact, seven-day retention | on failure | on failure | when `Wrapped release checks` fails and produces `lcov.info`, unique matrix names |
 | CodeQL analysis | separate workflow for matching paths | separate workflow for matching paths | weekly scan also covers ignored paths |
 
 Every changed path selects code CI, including README-only, docs-only and
@@ -86,9 +86,9 @@ owned paths, exits nonzero even when the command succeeds, and logs
 The report also measures build files, coverage, raw V8 data
 and test scratch, and counts native namespace roots in owned scratch. Only
 merge hits from successful quick coverage shards, compact diagnostics from
-failed shards, and lcov from a failed CI Deep `Wrapped release checks` step are
-kept for upload. Raw V8 records and native fixture receipts leave the runner with
-their gate.
+failed shards, and `lcov.info` when CI Deep’s `Wrapped release checks` fails and
+produces that file are kept for upload. Raw V8 records and native fixture receipts
+leave the runner with their gate.
 
 The [historical Node 22 failure](https://github.com/unbraind/pm-vcs/actions/runs/40407198356/job/121867905402)
 first surfaced while linking a native fixture receipt after the npm gate.

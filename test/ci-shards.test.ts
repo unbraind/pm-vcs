@@ -77,7 +77,7 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
 
 const releaseCases = [
   ["ci.yml", "release-gate", { core: "Non-coverage release gates", coverage: false }],
-  ["ci-deep.yml", "deep", { core: "Wrapped release checks", coverage: true }],
+  ["ci-deep.yml", "deep", { core: "Wrapped release checks", coverage: true, lcov: true }],
   ["dependency-refresh.yml", "refresh", { core: "Run release checks", coverage: true, condition: "steps.refresh.outputs.changed == 'true'" }],
 ] as const satisfies readonly (readonly [string, string, ReleaseGateContract])[];
 const { scripts } = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
@@ -97,6 +97,14 @@ for (const [file, job, contract] of releaseCases) {
     const gateNames = [contract.core, "Changelog date gates", "Publish attestation gate"];
     for (const step of steps.filter(step => gateNames.includes(step.name))) {
       const { commands } = releaseStepCommands(step, scripts);
+      const toleratesFailure = structuredClone(steps);
+      const toggled = toleratesFailure.find(candidate => candidate.name === step.name)!;
+      toggled["continue-on-error"] = false;
+      assertReleaseGateParity(toleratesFailure, scripts, contract);
+      for (const value of [true, "${{ inputs.allow_failure }}"]) {
+        toggled["continue-on-error"] = value;
+        assert.throws(() => assertReleaseGateParity(toleratesFailure, scripts, contract), /must not continue-on-error/u);
+      }
       // Inline any alias without changing its transport, so each nested leaf
       // can be dropped from a copy of the parsed YAML, never from package.json.
       const inlined = structuredClone(steps);
@@ -112,6 +120,12 @@ for (const [file, job, contract] of releaseCases) {
     const core = reordered.find(step => step.name === contract.core)!;
     const dates = reordered.find(step => step.name === "Changelog date gates")!;
     const dateCommands = releaseStepCommands(dates, scripts).commands;
+    if ("lcov" in contract) {
+      const noReport = structuredClone(steps);
+      const deep = noReport.find(step => step.name === contract.core)!;
+      deep.run = deep.run!.replace(" --lcov", "");
+      assert.throws(() => assertReleaseGateParity(noReport, scripts, contract), /lcov retention/u);
+    }
     dates.run = withReleaseCommands(core, dateCommands);
     assert.throws(() => assertReleaseGateParity(reordered, scripts, contract), /must be plain/u);
     dates.run = dateCommands.join("\n");

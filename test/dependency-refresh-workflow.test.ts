@@ -30,15 +30,15 @@ function gateStep(file: string, job: string, name: string): GateStep {
 
 const launcher = fileURLToPath(new URL("../.github/scripts/run-storage-gate.ts", import.meta.url));
 
-/** Exercise the real workflow commands against a disposable checkout. */
-function gateScripts(): GateStep[] {
+/** Pair real workflow commands with report expectations independent of launcher flags. */
+function gateScripts(): (GateStep & { reports: "none" | "shard" | "lcov" })[] {
   const deep = gateStep("ci-deep.yml", "deep", "Wrapped release checks");
   return [
-    gateStep("ci.yml", "quick-shard", "Run quick shard"),
-    gateStep("ci.yml", "release-gate", "Non-coverage release gates"),
-    gateStep("ci.yml", "coverage-shard", "Collect coverage shard"),
-    gateStep("dependency-refresh.yml", "refresh", "Run release checks"),
-    ...["npm", "bun"].map(manager => ({ ...deep, env: { ...deep.env, PACKAGE_MANAGER: manager } })),
+    { ...gateStep("ci.yml", "quick-shard", "Run quick shard"), reports: "none" },
+    { ...gateStep("ci.yml", "release-gate", "Non-coverage release gates"), reports: "none" },
+    { ...gateStep("ci.yml", "coverage-shard", "Collect coverage shard"), reports: "shard" },
+    { ...gateStep("dependency-refresh.yml", "refresh", "Run release checks"), reports: "none" },
+    ...["npm", "bun"].map(manager => ({ ...deep, reports: "lcov" as const, env: { ...deep.env, PACKAGE_MANAGER: manager } })),
   ];
 }
 
@@ -357,9 +357,9 @@ test("release gates retire only their own scratch receipts after success and fai
 
     // Quick coverage passes only merge hits on success or compact diagnostics on failure.
     // Deep coverage keeps only the failed invocation's lcov report.
-    const expected = step.run.includes("--shard")
+    const expected = step.reports === "shard"
       ? (status === 0 ? ["hits.json"] : ["coverage-final.json", "coverage-summary.json"])
-      : (step.run.includes("--lcov") && status !== 0 ? ["lcov.info"] : []);
+      : (step.reports === "lcov" && status !== 0 ? ["lcov.info"] : []);
     if (expected.length > 0) {
       assert.ok(existsSync(fixture.output), "the workflow must receive the report location");
       const reports = readFileSync(fixture.output, "utf8").trimEnd().replace(/^reports=/u, "");
@@ -390,6 +390,7 @@ test("release gate free-space guards enforce both resources on the workspace and
         assert.match(result.stdout, /^gate storage preflight\n  workspace free: \d+ bytes, \d+ inodes\n  runner scratch free: \d+ bytes, \d+ inodes\n/u);
         assert.deepEqual(result.stdout.match(/^gate storage [^\n]+/gmu), ["gate storage preflight", "gate storage after-cleanup"]);
         assert.match(docs, /A preflight refusal goes directly\s+to the after-cleanup report/u);
+        assert.equal(existsSync(fixture.output), false, "preflight refuses before any coverage report exists");
       }
       if (existsSync(fixture.output)) {
         const reports = readFileSync(fixture.output, "utf8").trimEnd().slice("reports=".length);
@@ -693,7 +694,7 @@ test("release workflows preserve every command, order, storage scope and isolate
     const names = [first, "Changelog date gates", "Publish attestation gate"];
     const jobSteps = gateJobSteps(file, job);
     assertReleaseGateParity(jobSteps, scripts, {
-      core: first, coverage: job !== "release-gate", condition: job === "refresh" ? "steps.refresh.outputs.changed == 'true'" : undefined,
+      core: first, coverage: job !== "release-gate", lcov: job === "deep", condition: job === "refresh" ? "steps.refresh.outputs.changed == 'true'" : undefined,
     });
     const steps = jobSteps.filter(step => names.includes(step.name));
     const withConfig = (commands: readonly string[]) => commands.map(command => `${command} /dev/null`);
