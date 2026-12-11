@@ -25,7 +25,7 @@ Windows jobs at 15 minutes. These are initial bounds pending PR measurements.
 | Bun graph installation and bunx ephemeral PM launcher | — | yes | graph install every job; bunx smoke in PR tier |
 | Native Bun tracker-lenses and change-bundles tests | — | — | both Bun jobs |
 | Windows installed PM launcher and native GC/root-case storage tests | separate Windows 22 job | separate Windows 26 job | retained in PR tier |
-| Failure coverage artifact, seven-day retention | on failure | on failure | on failure, unique matrix names |
+| Failure coverage artifact, seven-day retention | on failure | on failure | when `Wrapped release checks` fails and produces `lcov.info`, unique matrix names |
 | CodeQL analysis | separate workflow for matching paths | separate workflow for matching paths | weekly scan also covers ignored paths |
 
 Every changed path selects code CI, including README-only, docs-only and
@@ -86,8 +86,9 @@ owned paths, exits nonzero even when the command succeeds, and logs
 The report also measures build files, coverage, raw V8 data
 and test scratch, and counts native namespace roots in owned scratch. Only
 merge hits from successful quick coverage shards, compact diagnostics from
-failed shards, and lcov from failed deep gates are kept for upload. Raw V8
-records and native fixture receipts leave the runner with their gate.
+failed shards, and `lcov.info` when CI Deep’s `Wrapped release checks` fails and
+produces that file are kept for upload. Raw V8 records and native fixture receipts
+leave the runner with their gate.
 
 The [historical Node 22 failure](https://github.com/unbraind/pm-vcs/actions/runs/40407198356/job/121867905402)
 first surfaced while linking a native fixture receipt after the npm gate.
@@ -164,7 +165,11 @@ snapshot therefore fails before merge.
 
 Gate-script audit: `self-host.ts` includes every tracked path except the three
 explicit `self-host.json` exclusions, including documentation and tracker data.
-`verify-release-changelog-date.ts` invokes the generator on `.agents/pm`.
+`verify-release-changelog-date.ts` launches `pm-ops/release-changelog-date`,
+which checks the hook date policies and invokes the generator on `.agents/pm`.
+The workflow steps run the changelog check and date verifier directly so the
+shared audit can resolve the generator calls. Build, coverage, packing and the
+other release checks continue to run under the storage gate.
 `verify-pack-privacy.ts` scans the real shipped README, changelog, architecture,
 lore and selected docs. `audit-git-identities.ts` reads the tracked public address
 allowlist and all physical Git object identities, so documentation commits retain that gate.
@@ -232,16 +237,16 @@ Failures, cancellations and skipped prerequisites fail the code aggregate.
 Docs/tracker changes select the same quick shards and release gates as other
 source changes because their contents are test inputs.
 
-There are **8 shards per Node line**, reducing a code CI run from 35 to 23 jobs.
+There are **10 shards per Node line**.
 Both matrices call the same deterministic file allocator in
 `test/helpers/ci-shards.ts`. It discovers every `test/*.test.ts` at runtime,
 then assigns the largest measured files to the least-loaded shard. Timing
 entries affect placement only: new files receive a 60-second estimate and still
 run, while removed files are never selected. No test file is omitted. The
-22-minute hard cap stays unchanged; the projection target is at most 12 minutes,
+22-minute hard cap stays unchanged; the projection target is at most 60% of that cap,
 including a conservative two-minute setup reserve.
 
-Sizing uses complete [run 43808985868](https://github.com/unbraind/pm-vcs/actions/runs/43808985868)
+The original eight-shard sizing used complete [run 43808985868](https://github.com/unbraind/pm-vcs/actions/runs/43808985868)
 at `c342e00`. Coverage collection took 4,145 seconds across the 14 shards;
 Node 22 tests took 3,457 seconds. `test/ci-shard-times.json` records seconds per
 file, taking the larger Node 22/26 cost. The weights also retain the slower
@@ -263,12 +268,47 @@ Their observed case totals are 222.742 and 176.107 seconds. No case, seed or
 assertion was removed. The largest remaining file is about 260 seconds, below
 the per-shard collection budget. Workflow tests
 prove complete, unique discovery, consistent matrix/merge counts, deterministic
-assignment and the eight-shard upper budget. The seven-shard lower bound is
-historical sizing evidence only: a speed-up must not fail the contract. Eight
-shards were selected from the observed inventory and setup reserve above; the
-live test constrains only the maximum eight-shard projection. These are projections; queueing,
+assignment and the current upper timing budget. The seven- and eight-shard
+projections are historical sizing evidence only. Queueing,
 WAN setup variance and future file growth require new hosted measurements.
 The Windows acceptance launcher jobs are unchanged.
+
+### December 7 rebalance (#271)
+
+Two Node 26 shard 6 attempts were interrupted at the job deadline. The
+[interrupted #234 job](https://github.com/unbraind/pm-vcs/actions/runs/47914484131/job/146960751464)
+reported the packed raw-values case at 574.158 seconds and then printed
+`Interrupted while running` immediately before Node cancelled the active and
+queued worktree files. The latter report is not evidence that a fixture was
+awaiting an event it missed. The [#234 rerun](https://github.com/unbraind/pm-vcs/actions/runs/47914484131/job/146982988398)
+completed in 17m47s, with the packed case alone taking 417.730 seconds.
+The independent [#251 rerun](https://github.com/unbraind/pm-vcs/actions/runs/47849236108/job/146793529477)
+completed in 15m26s.
+
+The packed raw-values case keeps all ten real-host input kinds, with one pack
+and installation. Its own entrypoint gets the fast scratch routing intended
+for packed resolution tests and lands alone using the measured slow cost of
+574.159 seconds. The remaining consumer weight is rounded up from the top-level
+cases in the interrupted #234 job. The race-file weight budgets 164 seconds based on the
+interrupted attempt. The unchanged largest-first allocator now projects
+10m49s–11m34s across ten shards, including 120 seconds of setup and collection
+reserve. The [first ten-shard run](https://github.com/unbraind/pm-vcs/actions/runs/47939643126)
+at `b78ab32` measured Node 26 shard 6 at **9m12s**, down from the original
+cancelled ~22-minute attempt and the previous 17m47s successful rerun. All
+ten coverage shards completed, and the slowest was 9m52s. Its Node 22 aggregate
+was superseded by a review-fix push and is not certified by that run.
+
+The two worktree race suites own a per-file watchdog. It runs on a separate
+thread so a synchronous filesystem stall can still emit the faulty file name
+before the job deadline. Normal teardown terminates and joins it. The walk
+suite also independently bounds its Git-free staging child. The inventory,
+22-minute cap, required aggregates and coverage thresholds are unchanged.
+
+To reproduce the loaded-race acceptance separately from the required checks,
+dispatch CI against the exact branch with `race_stress=true`. That opt-in
+adds ten Node 26 jobs with three sequential, single-CPU quick repeats each.
+Ordinary PRs do not schedule the stress jobs, and a manual dispatch still runs
+the normal required checks without weakening them.
 
 Each coverage artifact contains repository-relative per-file line, branch and
 function hits plus original V8 offset ranges. Merge uses the same runtime merger

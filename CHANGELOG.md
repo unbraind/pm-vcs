@@ -65,6 +65,15 @@
 
 ### Fixed
 
+- Node 22 release gate fails in annotation fixture cleanup with ENOTEMPTY on PM locks ([pm-vcs-github-c1741e698b48-151](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-151.toon))
+- Sequential release gates exhaust hosted runner storage and cascade into ENOSPC test failures ([pm-vcs-github-c1741e698b48-154](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-154.toon))
+- Descriptor checks: add a same-size rewrite regression at both boundaries ([pm-vcs-bjl1](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-bjl1.toon))
+- Isolate conversion probes and harden self-host snapshot receipts ([pm-vcs-github-c1741e698b48-269](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-269.toon))
+- Refuse buffered staging reads rewritten after selection ([pm-vcs-github-c1741e698b48-270](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-270.toon))
+- Handle disabled filters and portable execute-bit expectations ([pm-vcs-github-c1741e698b48-267](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-267.toon))
+- Keep Node 26 coverage shards within budget ([pm-vcs-github-c1741e698b48-271](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-271.toon))
+- Validate opened descriptors before native engine reads ([pm-vcs-github-c1741e698b48-241](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-241.toon))
+- Self-host snapshot reader: seven defects found in the post-merge review of the object-database reader ([pm-vcs-github-c1741e698b48-239](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-239.toon))
 - Validate regular input descriptors in CLI file adapters ([pm-vcs-github-c1741e698b48-248](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-248.toon))
 - Settle and dispose all owned PM fixtures outside annotation ([pm-vcs-jxe5](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-jxe5.toon))
 - Identity audit can mask Git refusal when the streamed batch stdin gets EPIPE ([pm-vcs-github-c1741e698b48-249](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-249.toon))
@@ -130,6 +139,7 @@
 
 ### Other
 
+- Unblock and adopt pm-ops' shared changelog date verifier (\#279) ([pm-vcs-cmix](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-cmix.toon))
 - Finish the pm-github 2026.11.15 pin PR: regenerate the self-host bundle ([pm-vcs-1doe](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-1doe.toon))
 - Adapt isolated telemetry fixture to the global settings owner ([pm-vcs-toolchain-1110](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-toolchain-1110.toon))
 - Refresh the November toolchain and synchronize concurrency fixtures ([pm-vcs-toolchain-1104](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-toolchain-1104.toon))

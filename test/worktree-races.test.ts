@@ -17,7 +17,10 @@ import { destructionBoundary } from "../engine/destruction.ts";
 import { durability } from "../engine/durability.ts";
 import { WorktreeMutation, worktreeMutationCapabilities } from "../engine/worktree-mutation.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
+import { boundRaceSuite } from "./helpers/race-deadline.ts";
 import { watchReadPath } from "./helpers/read-path.ts";
+
+boundRaceSuite("worktree-races.test.ts");
 
 let betweenSteps = false;
 let fixture: ReturnType<typeof makeTempDir> | undefined;
@@ -84,6 +87,7 @@ test("native metadata readers validate the opened kind before reading any replac
       const read = fs.readFileSync;
       let swapped = false;
       let descriptor: number | undefined;
+      let observedFlags: number | undefined;
       let reads = 0;
       /** Compare direct paths and the worktree mutation's anchored leaf address. */
       const matches = (address: unknown): boolean => typeof address === "string"
@@ -98,8 +102,7 @@ test("native metadata readers validate the opened kind before reading any replac
       mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
         if (!matches(args[0])) return open(...args);
         replace();
-        const flags = Number(args[1]);
-        assert.equal(flags & (fs.constants.O_NONBLOCK ?? 0), fs.constants.O_NONBLOCK ?? 0);
+        observedFlags = Number(args[1]);
         descriptor = open(...args);
         return descriptor;
       });
@@ -123,6 +126,8 @@ test("native metadata readers validate the opened kind before reading any replac
         if (path === worker || path === lease) fs.unlinkSync(path);
       }
       assert.ok(swapped, path);
+      assert.notEqual(observedFlags, undefined, path);
+      assert.equal(observedFlags! & (fs.constants.O_NONBLOCK ?? 0), fs.constants.O_NONBLOCK ?? 0, path);
       assert.equal(reads, 0, path);
     }
   } finally {
@@ -159,6 +164,72 @@ for (const at of ["descriptor", "open"] as const) {
     assert.deepEqual(repo.stage([]), ["branch/leaf.txt", "branch/leaf.txt/child"]);
     assert.equal(openings, 2, "the directory was selected before the second open");
     assert.deepEqual(repo.readIndex().map(entry => entry.path), ["branch/leaf.txt/child"]);
+  });
+}
+
+for (const [stage, sameSize] of [["open", false], ["read", false], ["open", true], ["read", true]] as const) {
+  test(`stage refuses an in-place ${sameSize ? "same-size " : ""}rewrite at descriptor ${stage}`, () => {
+    const { repo } = setup();
+    const path = join(repo.root, "branch/leaf.txt");
+    writeFileSync(path, "selected bytes");
+    const replacement = sameSize ? "rewritten data" : "replacement bytes of a different size";
+    const mtime = new Date("2000-01-01T00:00:00Z");
+    if (sameSize) fs.utimesSync(path, mtime, mtime);
+    const index = repo.readIndex();
+    const before = fs.lstatSync(path, { bigint: true });
+    const open = fs.openSync;
+    const read = fs.readFileSync;
+    let descriptor: number | undefined;
+    let rewritten = false;
+    let reads = 0;
+    /** Change the bytes in place, restoring mtime for the ctime-only case. */
+    const rewrite = () => {
+      writeFileSync(path, replacement);
+      if (sameSize) fs.utimesSync(path, mtime, mtime);
+      rewritten = true;
+    };
+    if (sameSize) {
+      const fstat = fs.fstatSync;
+      mock.method(fs, "fstatSync", (fd: number, options?: { bigint?: boolean }) => {
+        const stat = fstat(fd, options);
+        // A coarse filesystem may report both observations in one tick.
+        if (fd === descriptor && rewritten && "ctimeNs" in stat && stat.dev === before.dev
+          && stat.ino === before.ino && stat.ctimeNs === before.ctimeNs) stat.ctimeNs += 1n;
+        return stat;
+      });
+    }
+    mock.method(fs, "openSync", (...args: Parameters<typeof fs.openSync>) => {
+      if (args[0] !== path) return open(...args);
+      if (stage === "open") rewrite();
+      descriptor = open(...args);
+      return descriptor;
+    });
+    mock.method(fs, "readFileSync", (...args: Parameters<typeof fs.readFileSync>) => {
+      const bytes = read(...args);
+      if (descriptor !== undefined && args[0] === descriptor) {
+        reads++;
+        if (stage === "read") rewrite();
+      }
+      return bytes;
+    });
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => repo.stage(["branch/leaf.txt"]), { code: "worktree_path_changed" });
+    } finally {
+      mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    assert.ok(rewritten);
+    assert.equal(reads, stage === "open" ? 0 : 1);
+    assert.equal(readFileSync(path, "utf8"), replacement);
+    const after = fs.lstatSync(path, { bigint: true });
+    assert.equal(after.dev, before.dev);
+    assert.equal(after.ino, before.ino);
+    if (sameSize) {
+      assert.equal(after.size, before.size);
+      assert.equal(after.mtimeNs, before.mtimeNs);
+    }
+    assert.deepEqual(repo.readIndex(), index);
   });
 }
 

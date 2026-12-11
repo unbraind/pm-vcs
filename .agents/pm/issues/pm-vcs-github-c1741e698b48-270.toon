@@ -1,0 +1,38 @@
+id: pm-vcs-github-c1741e698b48-270
+title: Refuse buffered staging reads rewritten after selection
+description: ""
+type: Issue
+status: closed
+priority: 2
+tags[1]: "gh:unbraind/pm-vcs#270"
+created_at: "2026-12-07T22:52:34.633Z"
+updated_at: "2026-12-08T11:53:14.964Z"
+closed_at: "2026-12-08T00:42:17Z"
+completed_at: "2026-12-08T00:42:17Z"
+author: codex-sol
+comments[4]{created_at,author,text}:
+  "2026-12-07T17:29:35Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n\n<details>\n<summary>⚠️ Possible Duplicate Issue(s)</summary>\n<dl>\n<dd>\n<br>\n\n- https://github.com/unbraind/pm-vcs/issues/241\n</dd>\n</dl>\n</details>\n<details>\n<summary>🔗 Related PRs</summary>\n<dl>\n<dd>\n<br>\n\nunbraind/pm-vcs#189 - Preserve explicit FileId intent for ambiguous edited moves [merged]\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:7490429803 -->"
+  "2026-12-07T22:52:48.141Z",codex-sol,"Class map: selected buffered reads validate descriptor identity and content stamp before and after the read; the native metadata descriptor fixture asserts the actually observed open flags outside the expected failure."
+  "2026-12-07T23:01:18.712Z",codex-sol,The open and read boundary regressions both fail when selected descriptor validation is reverted. Mutating regularReadFlags to omit O_NONBLOCK causes the out-of-callback flags assertion to fail. The two rewrite fixtures retain the original inode and assert no index publication.
+  "2026-12-07T23:18:40.646Z",codex-sol,"Node 26 full named worktree race, worktree and phase 6 staging files passed 327 tests through pm test with no cancellations. Both boundary mutations and the nonblocking-flag mutation failed as expected."
+files[5]{path,scope}:
+  engine/regular-file.ts,project
+  engine/worktree.ts,project
+  test/phase6-staging.test.ts,project
+  test/worktree-races.test.ts,project
+  test/worktree.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  PM_TEST_DEPTH=quick node --test --test-concurrency=2 test/worktree-races.test.ts test/worktree.test.ts test/phase6-staging.test.ts,project,codex-sol,"2026-12-07T22:59:38.063Z",local_mutation,fix/267-269-270-self-host-readers
+docs[1]{path,scope}:
+  docs/working-tree-mutations.md,project
+github_close_reason: "Closed on GitHub as completed on 2026-12-08T00:42:17Z; closing PR https://github.com/unbraind/pm-vcs/pull/273 (\"Harden self-host probes and staged descriptor reads\")"
+github_closed_at: "2026-12-08T00:42:17Z"
+github_created_at: "2026-12-07T17:29:05Z"
+github_link_only: false
+github_number: 270
+github_release: ""
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-08T00:42:17Z"
+github_url: "https://github.com/unbraind/pm-vcs/issues/270"
+body: ""

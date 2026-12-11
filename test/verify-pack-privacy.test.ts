@@ -59,7 +59,8 @@ test("the package ships README-linked docs and examples, excluding evidence and 
     assert.deepEqual(result.failures, []);
     // Fourteen consumer docs, README, package manifest and one compiled fixture file.
     assert.equal(result.count, 17);
-    assert.match(manifest.scripts["release:check"], /&& npm run pack:check &&/u);
+    assert.match(manifest.scripts["release:check"], /^npm run release:check:pre-changelog &&/u);
+    assert.match(manifest.scripts["release:check:pre-changelog"], /&& npm run pack:check$/u);
     assert.equal(manifest.scripts["pack:check"], "node scripts/verify-pack-privacy.ts");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

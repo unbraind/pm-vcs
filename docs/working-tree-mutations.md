@@ -8,6 +8,10 @@ subtrees. New directories are recorded immediately after exclusive creation. Exi
 symlinks are never captured as directories. An identity mismatch, disappearance or type
 replacement raises the typed `worktree_path_changed` refusal.
 
+Buffered staging also compares the selected file's size and nanosecond mtime and
+ctime against the opened descriptor before and after the read. An in-place
+rewrite refuses with the same code and leaves the index unchanged.
+
 ## Strategy selection
 
 On Linux, when procfs exists and the root descriptor path resolves to the captured
