@@ -2,12 +2,17 @@ id: pm-vcs-dec-toolchain
 title: "Toolchain/pin bump PR fails: publish attestation, Bun CLI initialization, and changelog drift"
 description: Triage stale Dependabot CI failures and land any applicable compatibility fix on main.
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-vcs#287"
 created_at: "2026-12-11T21:04:36.496Z"
-updated_at: "2026-12-11T21:18:33.407Z"
+updated_at: "2026-12-11T23:19:18.431Z"
+closed_at: "2026-12-11T23:19:18.414Z"
+completed_at: "2026-12-11T23:19:18.414Z"
 author: codex-agent
+resolution: Implemented and merged in #288 (3a9d92e).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #288 as 3a9d92e; checks successful at head 9283847: CodeQL, changes, codeql, coverage-merge, coverage-shard (26, 1), coverage-shard (26, 10), coverage-shard (26, 2), coverage-shard (26, 3), coverage-shard (26, 4), coverage-shard (26, 5), coverage-shard (26, 6), coverage-shard (26, 7), coverage-shard (26, 8), coverage-shard (26, 9), deep (22, bun), deep (22, npm), deep (26, bun), deep (26, npm), quick-shard (22, 1), quick-shard (22, 10), quick-shard (22, 2), quick-shard (22, 3), quick-shard (22, 4), quick-shard (22, 5), quick-shard (22, 6), quick-shard (22, 7), quick-shard (22, 8), quick-shard (22, 9), release-gate, test (22), test (26), windows-acceptance-launcher (22), windows-acceptance-launcher (26)."
 comments[4]{created_at,author,text}:
   "2026-12-11T21:04:58.853Z",codex-agent,"PR #253: Node 22 quick and Node 26 coverage shards fail the real-workflow attestation test and the Bun variant of the packed served CLI test. The standalone release gate repeats the attestation failure, no npm publish invocation found. The Bun case receives unknown_error during pm init: undefined is not an object (evaluating m.addEventListener). Both are class (b) toolchain compatibility candidates. Changelog and self-host checks passed on that head. PR #284: all quick and coverage shards pass. The release gate reports tracker_changed with the daily-release workflow bump missing from Dependencies. Class (a), regenerate on the pin branch through the orchestrator. CI summary jobs propagate those failures. Both PRs have no newer Dependabot replacement. Only #253 is conflicting."
   "2026-12-11T21:07:45.823Z",codex-agent,"The proposed pm-ops verifier refuses the caller for two concrete reasons: the missing optional publication-commit dispatch input and the main-only release-enabled expression. Adapt the caller to the tag continuation contract, retain exact repository and approval checks, and keep the v2026.11.27 pin. That callee still limits every release job to main. The later tag-aware callee verifies bot dispatch and the protected merge SHA."
@@ -48,6 +53,7 @@ tests[3]:
 docs[2]{path,scope}:
   "https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5",project
   "https://github.com/unbraind/pm-ops/blob/v2026.12.04/templates/release-caller.yml",project
+close_reason: "Delivered by #288 \"Align release caller and Bun CI with the December toolchain\" (merged as 3a9d92e). Checks successful at the PR head 9283847: CodeQL, changes, codeql, coverage-merge, coverage-shard (26, 1), coverage-shard (26, 10), coverage-shard (26, 2), coverage-shard (26, 3), coverage-shard (26, 4), coverage-shard (26, 5), coverage-shard (26, 6), coverage-shard (26, 7), coverage-shard (26, 8), coverage-shard (26, 9), deep (22, bun), deep (22, npm), deep (26, bun), deep (26, npm), quick-shard (22, 1), quick-shard (22, 10), quick-shard (22, 2), quick-shard (22, 3), quick-shard (22, 4), quick-shard (22, 5), quick-shard (22, 6), quick-shard (22, 7), quick-shard (22, 8), quick-shard (22, 9), release-gate, test (22), test (26), windows-acceptance-launcher (22), windows-acceptance-launcher (26)."
 github_number: 287
 github_url: "https://github.com/unbraind/pm-vcs/issues/287"
 body: ""
