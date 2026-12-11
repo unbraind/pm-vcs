@@ -13,6 +13,7 @@ const repository = 'unbraind/pm-vcs';
 const repositoryAtom = `github.repository == '${repository}'`;
 const approvalAtom = "vars.PM_RELEASE_APPROVED == 'true'";
 const mainAtom = "github.ref == 'refs/heads/main'";
+const canonicalReleaseRefs = `${mainAtom} || startsWith(github.ref, 'refs/tags/v')`;
 const workflowRoot = new URL('../.github/workflows/', import.meta.url);
 
 /** Narrow parsed YAML values without relying on an untyped workflow schema. */
@@ -92,14 +93,15 @@ function unwrap(source: string): string {
   return result;
 }
 
-/** Prove the exact positive comparison is necessary in every disjunct, not just mentioned. */
+/** Prove the specified comparison or ref expression is required by the condition. */
 function requiresAtom(condition: string, atom: string): boolean {
   const source = unwrap(condition);
+  if (source.replace(/\s*==\s*/gu, ' == ').trim() === atom) return true;
   const alternatives = logicalParts(source, '||');
   if (alternatives.length > 1) return alternatives.every(part => requiresAtom(part, atom));
   const conjunction = logicalParts(source, '&&');
   if (conjunction.length > 1) return conjunction.some(part => requiresAtom(part, atom));
-  return source.replace(/\s*==\s*/gu, ' == ').trim() === atom;
+  return false;
 }
 
 /** Tokenize shell command boundaries without treating quoted log messages as commands. */
@@ -208,7 +210,9 @@ function inspectWorkflow(source: string, filename: string): string[] {
     if ((writable || publishes) && !requiresAtom(condition, repositoryAtom)) issues.push(`${location}: exact repository guard required`);
     if (condition.includes('github.repository_owner')) issues.push(`${location}: repository_owner is not a repository guard`);
     if (publishes && !requiresAtom(condition, approvalAtom)) issues.push(`${location}: publishing approval required`);
-    if (publishes && !requiresAtom(condition, mainAtom)) issues.push(`${location}: publishing requires main`);
+    // The pinned canonical callee authorizes tag continuation. Local publishers still require main.
+    const refGuard = canonical ? canonicalReleaseRefs : mainAtom;
+    if (publishes && !requiresAtom(condition, refGuard)) issues.push(`${location}: publishing requires the approved ref guard`);
     for (const publication of commands.filter(command => command.registry)) {
       if (!publication.args.includes('--provenance') || publication.args.some(arg => arg === '--no-provenance' || arg.startsWith('--provenance='))) issues.push(`${location}: npm provenance required`);
       if (!(publication.args.includes('--access=public') || publication.args.some((arg, index) => arg === '--access' && publication.args[index + 1] === 'public'))) issues.push(`${location}: public npm access required`);
@@ -256,7 +260,7 @@ test('daily/manual release triggers and preparation gates remain enforced', () =
   const job = mapping(jobs.release);
   const enabled = mapping(job?.with)?.['release-enabled'];
   assert.equal(typeof enabled, 'string');
-  for (const atom of [repositoryAtom, approvalAtom, mainAtom]) assert.ok(requiresAtom(String(enabled), atom), `release must require ${atom}`);
+  for (const atom of [repositoryAtom, approvalAtom, canonicalReleaseRefs]) assert.ok(requiresAtom(String(enabled), atom), `release must require ${atom}`);
 });
 
 test('publishing delegates npm bootstrap to the SHA-pinned canonical workflow', () => {
