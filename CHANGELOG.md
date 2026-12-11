@@ -191,6 +191,7 @@
 
 ### Closed
 
+- Closed: Migrate to pm-ops/release-changelog-date: the exported verifier refuses the local .ts wrapper in ci.yml ([pm-vcs-github-c1741e698b48-279](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-279.toon))
 - Closed: Daily gated issue sync is failing ([pm-vcs-github-c1741e698b48-237](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-237.toon))
 - Closed: Tracker capture can publish external item/history bytes after a symlink replacement race ([pm-vcs-github-c1741e698b48-187](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-187.toon))
 - Closed: served-defects test delivers its expected refusals to production Sentry and blocked the pm-cli daily release ([pm-vcs-github-c1741e698b48-176](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-176.toon))
