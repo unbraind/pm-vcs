@@ -59,7 +59,23 @@ jobs:
         if: steps.refresh.outputs.changed == 'true'
         env:
           NPM_CONFIG_USERCONFIG: /dev/null
-        run: exec node .github/scripts/run-storage-gate.ts npm run release:check
+        run: exec node .github/scripts/run-storage-gate.ts npm run release:check:pre-changelog
+
+      - name: Changelog date gates
+        # Keep generator-reaching commands visible to the shared date verifier.
+        if: steps.refresh.outputs.changed == 'true'
+        shell: bash
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: |
+          npm run changelog:check
+          npm run verify:release-changelog-date
+
+      - name: Publish attestation gate
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          NPM_CONFIG_USERCONFIG: /dev/null
+        run: exec node .github/scripts/run-storage-gate.ts npm run verify:release-publish-attestation
 
       - name: Create dependency refresh PR
         if: steps.refresh.outputs.changed == 'true'
