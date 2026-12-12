@@ -134,13 +134,14 @@
 
 ### Security
 
+- Clear the moderate glob advisories in the development dependency graph ([pm-vcs-m9sy](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-m9sy.toon))
 - Refuse tracker capture symlink replacement races ([pm-vcs-capture-race](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-capture-race.toon)) ([pm-vcs-github-c1741e698b48-187](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-187.toon))
 - Remove vulnerable optional glob dependencies from the fleet duplication gate ([pm-vcs-qfku](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-qfku.toon))
 - Consume the canonical attestation gate instead of carrying a copy of it ([pm-vcs-5m22](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-5m22.toon))
 
 ### Other
 
-- Unblock and adopt pm-ops' shared changelog date verifier (\#279) ([pm-vcs-cmix](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-cmix.toon))
+- Unblock and adopt pm-ops' shared changelog date verifier (\#279) ([pm-vcs-cmix](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-cmix.toon)) ([pm-vcs-github-c1741e698b48-279](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-279.toon))
 - Finish the pm-github 2026.11.15 pin PR: regenerate the self-host bundle ([pm-vcs-1doe](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-1doe.toon))
 - Adapt isolated telemetry fixture to the global settings owner ([pm-vcs-toolchain-1110](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-toolchain-1110.toon))
 - Refresh the November toolchain and synchronize concurrency fixtures ([pm-vcs-toolchain-1104](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-toolchain-1104.toon))
@@ -207,6 +208,7 @@
 
 ### Dependencies
 
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.27 to 2026.12.06 ([#284](https://github.com/unbraind/pm-vcs/pull/284))
 - Bump the pm-toolchain group across 1 directory with 3 updates ([#253](https://github.com/unbraind/pm-vcs/pull/253))
 - Bump the dependencies group across 1 directory with 5 updates ([#268](https://github.com/unbraind/pm-vcs/pull/268))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.18 to 2026.11.27 ([#259](https://github.com/unbraind/pm-vcs/pull/259))
