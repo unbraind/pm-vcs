@@ -207,6 +207,7 @@
 
 ### Dependencies
 
+- Bump the pm-toolchain group across 1 directory with 3 updates ([#253](https://github.com/unbraind/pm-vcs/pull/253))
 - Bump the dependencies group across 1 directory with 5 updates ([#268](https://github.com/unbraind/pm-vcs/pull/268))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.18 to 2026.11.27 ([#259](https://github.com/unbraind/pm-vcs/pull/259))
 - Bump the codeql-action group across 1 directory with 2 updates ([#234](https://github.com/unbraind/pm-vcs/pull/234))
