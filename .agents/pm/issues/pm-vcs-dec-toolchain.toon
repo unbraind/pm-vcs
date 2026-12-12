@@ -6,14 +6,15 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-vcs#287"
 created_at: "2026-12-11T21:04:36.496Z"
-updated_at: "2026-12-11T23:19:18.431Z"
-closed_at: "2026-12-11T23:19:18.414Z"
+updated_at: "2026-12-12T15:37:12.262Z"
+closed_at: "2026-12-11T23:04:56Z"
 completed_at: "2026-12-11T23:19:18.414Z"
 author: codex-agent
 resolution: Implemented and merged in #288 (3a9d92e).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #288 as 3a9d92e; checks successful at head 9283847: CodeQL, changes, codeql, coverage-merge, coverage-shard (26, 1), coverage-shard (26, 10), coverage-shard (26, 2), coverage-shard (26, 3), coverage-shard (26, 4), coverage-shard (26, 5), coverage-shard (26, 6), coverage-shard (26, 7), coverage-shard (26, 8), coverage-shard (26, 9), deep (22, bun), deep (22, npm), deep (26, bun), deep (26, npm), quick-shard (22, 1), quick-shard (22, 10), quick-shard (22, 2), quick-shard (22, 3), quick-shard (22, 4), quick-shard (22, 5), quick-shard (22, 6), quick-shard (22, 7), quick-shard (22, 8), quick-shard (22, 9), release-gate, test (22), test (26), windows-acceptance-launcher (22), windows-acceptance-launcher (26)."
-comments[4]{created_at,author,text}:
+comments[5]{created_at,author,text}:
+  "2026-12-11T21:04:37Z","coderabbitai[bot]","<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated issue plan by CodeRabbit -->\n<details>\n<summary>🔗 Related PRs</summary>\n<dl>\n<dd>\n<br>\n\nunbraind/pm-vcs#236 - Keep self-host bundles current in tracker automation [merged]\nunbraind/pm-vcs#232 - Adopt pm-cli 2026.11.24: bind VCS tests to source workspaces [merged]\n</dd>\n</dl>\n</details>\n\n---\n<details>\n<summary>📝 Issue Planner</summary>\n<dl>\n<dd>\n<br>\n\n<sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n\n- [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n</dd>\n</dl>\n</details>\n\n\n---\n<details>\n<summary> 🧪 Issue enrichment is currently in open beta.</summary>\n<dl>\n<dd>\n<br>\n\n\nYou can configure auto-planning by selecting labels in the issue_enrichment configuration.\n\nTo disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n```yaml\nissue_enrichment:\n  auto_enrich:\n    enabled: false\n```\n</dd>\n</dl>\n</details>\n\n💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!\n\n<!-- pm-github:comment:7634898282 -->"
   "2026-12-11T21:04:58.853Z",codex-agent,"PR #253: Node 22 quick and Node 26 coverage shards fail the real-workflow attestation test and the Bun variant of the packed served CLI test. The standalone release gate repeats the attestation failure, no npm publish invocation found. The Bun case receives unknown_error during pm init: undefined is not an object (evaluating m.addEventListener). Both are class (b) toolchain compatibility candidates. Changelog and self-host checks passed on that head. PR #284: all quick and coverage shards pass. The release gate reports tracker_changed with the daily-release workflow bump missing from Dependencies. Class (a), regenerate on the pin branch through the orchestrator. CI summary jobs propagate those failures. Both PRs have no newer Dependabot replacement. Only #253 is conflicting."
   "2026-12-11T21:07:45.823Z",codex-agent,"The proposed pm-ops verifier refuses the caller for two concrete reasons: the missing optional publication-commit dispatch input and the main-only release-enabled expression. Adapt the caller to the tag continuation contract, retain exact repository and approval checks, and keep the v2026.11.27 pin. That callee still limits every release job to main. The later tag-aware callee verifies bot dispatch and the protected merge SHA."
   "2026-12-11T21:09:54.688Z",codex-agent,"CI source at the failed head confirms the Bun case fails at pm package install, after pm init succeeds. The proposed pm CLI pins tar 8.0.4. Its decoder accesses WritableStreamDefaultController.signal, which is absent in Bun 1.3.14 and present in Bun 1.4.5. Align Bun across the quick, coverage, deep and dependency refresh workflows so the actual packed install and served CLI still run under Bun."
@@ -54,6 +55,14 @@ docs[2]{path,scope}:
   "https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5",project
   "https://github.com/unbraind/pm-ops/blob/v2026.12.04/templates/release-caller.yml",project
 close_reason: "Delivered by #288 \"Align release caller and Bun CI with the December toolchain\" (merged as 3a9d92e). Checks successful at the PR head 9283847: CodeQL, changes, codeql, coverage-merge, coverage-shard (26, 1), coverage-shard (26, 10), coverage-shard (26, 2), coverage-shard (26, 3), coverage-shard (26, 4), coverage-shard (26, 5), coverage-shard (26, 6), coverage-shard (26, 7), coverage-shard (26, 8), coverage-shard (26, 9), deep (22, bun), deep (22, npm), deep (26, bun), deep (26, npm), quick-shard (22, 1), quick-shard (22, 10), quick-shard (22, 2), quick-shard (22, 3), quick-shard (22, 4), quick-shard (22, 5), quick-shard (22, 6), quick-shard (22, 7), quick-shard (22, 8), quick-shard (22, 9), release-gate, test (22), test (26), windows-acceptance-launcher (22), windows-acceptance-launcher (26)."
+github_close_reason: "Closed on GitHub as completed on 2026-12-11T23:04:56Z; closing PR https://github.com/unbraind/pm-vcs/pull/288 (\"Align release caller and Bun CI with the December toolchain\")"
+github_closed_at: "2026-12-11T23:04:56Z"
+github_created_at: "2026-12-11T21:04:16Z"
+github_link_only: false
 github_number: 287
+github_release: ""
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-11T23:04:56Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/287"
 body: ""
