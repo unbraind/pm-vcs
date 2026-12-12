@@ -65,6 +65,7 @@
 
 ### Fixed
 
+- Toolchain/pin bump PR fails: publish attestation, Bun CLI initialization, and changelog drift ([pm-vcs-dec-toolchain](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-dec-toolchain.toon))
 - Node 22 release gate fails in annotation fixture cleanup with ENOTEMPTY on PM locks ([pm-vcs-github-c1741e698b48-151](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-151.toon))
 - Sequential release gates exhaust hosted runner storage and cascade into ENOSPC test failures ([pm-vcs-github-c1741e698b48-154](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-154.toon))
 - Descriptor checks: add a same-size rewrite regression at both boundaries ([pm-vcs-bjl1](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-bjl1.toon))
@@ -206,7 +207,7 @@
 
 ### Dependencies
 
-- Bump unbraind/pm-ops/.github/workflows/daily-release.yml
+- Bump the pm-toolchain group across 1 directory with 3 updates ([#253](https://github.com/unbraind/pm-vcs/pull/253))
 - Bump the dependencies group across 1 directory with 5 updates ([#268](https://github.com/unbraind/pm-vcs/pull/268))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.18 to 2026.11.27 ([#259](https://github.com/unbraind/pm-vcs/pull/259))
 - Bump the codeql-action group across 1 directory with 2 updates ([#234](https://github.com/unbraind/pm-vcs/pull/234))
