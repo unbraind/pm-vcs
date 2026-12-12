@@ -1,0 +1,22 @@
+id: pm-vcs-tbti
+title: "Keep changelog:check in the form release preparation writes"
+description: "PM Ops' release planner drops a caller's --include-empty when changelog:full already supplies it, so the release commit rewrites 'npm run changelog:full -- --check --include-empty' to '... --check'. The release-workflow test asserted the literal token, so release:check failed inside Daily Release prepare (pm-csv#336, PM Ops v2026.12.09)."
+type: Task
+pm_format_version: 4
+status: open
+priority: 1
+tags[3]: changelog,release,tests
+created_at: "2026-12-12T20:07:40.427Z"
+updated_at: "2026-12-12T20:07:40.427Z"
+assignee: orchestrator
+author: orchestrator
+acceptance_criteria: "The release-workflow test passes; changelog:check passes; the PM Ops planner at this repository's pin and at v2026.12.12 leaves changelog:check unchanged; the next Daily Release prepare passes release:check."
+deferred_fields[2]{field,reason}:
+  deadline,"Small test and script alignment, proven by planner dry runs"
+  estimated_minutes,"Small test and script alignment, proven by planner dry runs"
+files[2]{path,scope,note}:
+  package.json,project,"changelog:check in the prepared form"
+  test/release-workflow.test.ts,project,Delegation-aware include-empty test and prepared-form pin
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/release-workflow.test.ts,project,300,orchestrator,"2026-12-12T20:07:40.427Z",local_mutation,fix/changelog-check-prepared-form-1212
+body: "Carry unbraind/pm-github#361: changelog:check becomes 'npm run changelog:full -- --check', the exact form preparation writes, and the test follows npm run delegation through a changelogArguments helper while pinning the prepared form. The effective check argv still carries --include-empty from changelog:full."
