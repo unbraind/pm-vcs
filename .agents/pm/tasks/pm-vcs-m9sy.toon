@@ -1,0 +1,20 @@
+id: pm-vcs-m9sy
+title: Clear the moderate glob advisories in the development dependency graph
+description: "Dependabot reports two moderate advisories for glob 13.x (ignore patterns lack the braceExpandMax limit; an absolute ignore pattern is bypassed when root or cwd contain special characters), fixed in glob 14.0.6. glob 13 arrives only through development tooling (test-exclude; c8 12 depends on test-exclude 8, whose latest release still asks for glob ^13.0.6)."
+type: Task
+pm_format_version: 4
+status: open
+priority: 2
+tags[3]: dependencies,dev-tooling,security
+created_at: "2026-12-12T16:30:50.409Z"
+updated_at: "2026-12-12T16:30:50.409Z"
+assignee: orchestrator
+author: orchestrator
+acceptance_criteria: No package-lock entry resolves glob below 14.0.6; CI including coverage passes; the Dependabot glob alerts close after merge.
+deferred_fields[2]{field,reason}:
+  deadline,Small dependency hygiene change verified by CI
+  estimated_minutes,Small dependency hygiene change verified by CI
+files[2]{path,scope,note}:
+  package.json,project,Scoped glob 14.0.9 overrides
+  package-lock.json,project,Lock refreshed with --package-lock-only
+body: "Scoped npm overrides force glob 14.0.9 under test-exclude only, the pattern pm-ops#369 uses. No runtime dependency changes; other glob majors elsewhere in the tree are untouched."
