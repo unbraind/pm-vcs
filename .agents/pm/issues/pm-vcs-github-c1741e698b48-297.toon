@@ -1,0 +1,24 @@
+id: pm-vcs-github-c1741e698b48-297
+title: Restore the published 2026.7.30 changelog section before the next npm release
+description: "GH issue #297: https://github.com/unbraind/pm-vcs/issues/297 · author @unbraind · state reason completed · created 2026-12-16T04:28:34Z · updated 2026-12-18T14:36:03Z"
+type: Issue
+status: closed
+priority: 2
+tags[2]: "gh:unbraind/pm-vcs#297","github_author:unbraind"
+created_at: "2026-12-16T04:28:34Z"
+updated_at: "2026-12-19T06:17:04.888Z"
+closed_at: "2026-12-18T14:36:03Z"
+completed_at: "2026-12-18T14:36:03Z"
+author: pm-github
+close_reason: "Closed on GitHub as completed on 2026-12-18T14:36:03Z; closing PR https://github.com/unbraind/pm-vcs/pull/303 (\"fix(changelog): restore the published 2026.7.30 section\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-18T14:36:03Z; closing PR https://github.com/unbraind/pm-vcs/pull/303 (\"fix(changelog): restore the published 2026.7.30 section\")"
+github_closed_at: "2026-12-18T14:36:03Z"
+github_created_at: "2026-12-16T04:28:34Z"
+github_link_only: false
+github_number: 297
+github_release: ""
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-18T14:36:03Z"
+github_url: "https://github.com/unbraind/pm-vcs/issues/297"
+body: "The only npm release, `pm-vcs@2026.7.30`, ships a `## 2026.7.30` changelog section. That section is no longer on main. Of its 7 published bullets:\n- 5 now sit under `## 2026.11.18`: pm-vcs-anfk, pm-vcs-m4xr, pm-vcs-gehh, pm-vcs-8e8k and pm-vcs-aujy.\n- 2 appear nowhere in the file: \"Provision Bun before dependency refresh release checks\" (pm-vcs-refresh-bun) and \"Public git history embeds a personal author email and blocks release approval\" (pm-vcs-mhbz).\n\nThe repository has no release tags, and npm has nothing after 2026.7.30, because publishing waits on the trusted-publisher setup. So nothing has been published wrongly yet. The first release after the trusted publisher is configured would ship a changelog without its published 2026.7.30 history, though.\n\nExpected: before that release, the `## 2026.7.30` section matches the npm artifact (heading and bullets), and the sections for versions that were never published do not repeat its bullets. Found by the fleet-wide published-changelog check on 2026-12-16, which compares main with the latest npm artifact. All other packages released that day passed it.\n\n---\n\n### GitHub comments (2)\n\n> **@unbraind** (2026-12-16T04:33:29Z)\n>\n> I independently compared the SHA-512-verified npm `pm-vcs@2026.7.30` archive with [CHANGELOG.md at `7def129`](https://github.com/unbraind/pm-vcs/blob/7def1299252734c766c73130732e3c77bc3a9825/CHANGELOG.md). One clarification for the repair: the published section contains 147 distinct Markdown bullet lines, not seven total. The section heading is absent on main; 140 exact lines now occur under 2026.11.18, six of the other seven lines still have their original tracker IDs there but differ in wording/links, and one tracker ID is absent. In particular, `pm-vcs-refresh-bun` is present, with a second link added. Please compare the entire restored section to the packed baseline and check for duplicated item identities in the unpublished section, rather than restoring only seven lines.\n\n> **@unbraind** (2026-12-16T04:52:42Z)\n>\n> Correction to the counts above, from a per-section comparison: the npm `pm-vcs@2026.7.30` artifact's `## 2026.7.30` section has **147** bullets, and main has no `## 2026.7.30` section at all.\n> \n> - 140 bullets appear verbatim under `## 2026.11.18`.\n> - 5 appear under `## 2026.11.18` in reworded form (pm-vcs-anfk, -m4xr, -gehh, -8e8k, -aujy).\n> - 2 appear nowhere (pm-vcs-refresh-bun, pm-vcs-mhbz).\n> \n> So the published 2026.7.30 release was folded into the unpublished 2026.11.18 section. Release candidate #219 carries the same layout, and the fleet's release-candidate watch now flags it (147 bullets missing from their section).\n> \n> Expected: restore `## 2026.7.30` with its 147 published bullets, byte-identical to the artifact, before any release. `## 2026.11.18` should keep only entries that were never published. #219 should not merge until then."
