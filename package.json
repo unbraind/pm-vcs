@@ -107,8 +107,8 @@
     "eslint": "10.17.0",
     "jiti": "2.7.0",
     "jscpd": "5.4.3",
-    "pm-changelog": "2026.12.15",
-    "pm-ops": "2026.12.15",
+    "pm-changelog": "2026.12.18",
+    "pm-ops": "2026.12.18",
     "typescript": "7.0.2",
     "typescript5": "npm:typescript@^5.9.3",
     "yaml": "2.9.1"
