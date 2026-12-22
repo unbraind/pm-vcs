@@ -1,0 +1,22 @@
+id: pm-vcs-dependabot-artifacts
+title: Regenerate stale Dependabot artifacts on the existing PR branch
+description: The auto-merge workflow only schedules a merge after CI is green. The separate scheduled npm refresh already writes a staged self-host snapshot on its own branch. Neither updates a Dependabot PR when its changelog or snapshot is stale. PR #283 reproduced this for setup-node SHA changes without the version comments required by the revision allowance. Manifest-only edits and qualifying action-only revisions already have a fast path.
+type: Task
+status: open
+priority: 2
+tags[3]: ci,dependabot,follow-up
+created_at: "2026-12-22T12:51:41.357Z"
+updated_at: "2026-12-22T13:06:20.421Z"
+author: codex-sol
+comments[2]{created_at,author,text}:
+  "2026-12-22T12:51:48.117Z",codex-sol,"Proposal only. Acceptance should cover a clean manifest-only update, a missing-comment pin bump, a stale changelog, a concurrent Dependabot rebase and an ordinary gate failure. Recent merged examples of updates that already use the fast path include #305 and #307."
+  "2026-12-22T13:06:20.420Z",claude-orchestrator,"First half done in PR 283: all 20 action pins in ci.yml carry their exact version comment (each tag checked against the action's repository), and a test in test/self-host.test.ts fails when a pin loses it. Action updates therefore match the revision allowance and need no snapshot rewrite. Still open: a stale changelog on a Dependabot PR."
+files[3]{path,scope}:
+  .github/workflows/dependabot-auto-merge.yml,project
+  .github/workflows/dependency-refresh.yml,project
+  scripts/self-host.ts,project
+docs[3]{path,scope}:
+  docs/action-revision-audit.md,project
+  "https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow",project
+  "https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks",project
+body: "First annotate the existing trusted full-SHA action references with verified version comments in a normal maintenance commit so routine pin bumps can use the current verifier. For remaining generated drift, use one trusted base-branch maintenance job for open same-repository Dependabot PRs. Record the base and head SHAs, serialize per PR, and take only the supported dependency-manifest or action-pin diff. Run generation without write credentials or candidate workflow/lifecycle execution. Reuse build, changelog:full and the staged self-host writer. Verify a candidate commit with changelog:check and accept:self-host. Publish only the changed generated files to the same PR branch with a narrowly scoped GitHub App, conditional on the original head and unchanged base. Confirm the resulting pull_request synchronize runs supply the required checks for the new head. A manual dispatch alone does not satisfy those checks. Skip clean candidates and leave merge conflicts, unexpected files or real gate failures for review. Re-running on the generated commit must be a no-op. See pm-vcs-dispatch104 for the required-check event constraint."

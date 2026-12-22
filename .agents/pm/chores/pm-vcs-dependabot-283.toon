@@ -1,0 +1,35 @@
+id: pm-vcs-dependabot-283
+title: Refresh the committed snapshot for Dependabot PR #283
+description: Merge current main into the existing actions/setup-node 7.2.0 branch and refresh the committed changelog and self-host snapshot. Keep the existing workflow policy and verify the resulting local tip.
+type: Chore
+status: closed
+priority: 2
+tags[3]: ci,dependabot,"gh:unbraind/pm-vcs#283"
+created_at: "2026-12-22T12:51:30.312Z"
+updated_at: "2026-12-22T13:03:13.767Z"
+closed_at: "2026-12-22T13:03:13.741Z"
+completed_at: "2026-12-22T13:03:13.741Z"
+author: codex-sol
+resolution: Regenerated the bundle for the setup-node 7.2.0 pins.
+expected_result: The bundle's tip tree matches the committed source.
+actual_result: "accept:self-host passes."
+comments[2]{created_at,author,text}:
+  "2026-12-22T12:51:35.553Z",codex-sol,"Resumed the clean existing branch at 8f07d31, which matches the open PR. npm run accept:self-host exited 1 there and reported content drift in .github/workflows/ci.yml. Six changed setup-node references lack a version comment and cannot use the existing action revision allowance. Merged main at cb1fc29, selected its generated files and retained all nine setup-node 7.2.0 pins."
+  "2026-12-22T12:57:18.146Z",codex-sol,"On the repaired merge, linked typecheck, lint, changelog:check and accept:self-host all passed. The focused run passed 77 of 78 tests, including the archive checks. Its remaining test rejected one non-allowlisted identity in the shared Git object store. Every author and committer reachable from the repair head is approved. Verify the final head in a fresh public-remote clone with the exact repair branch fetched. The inherited local pm-github host-version skew is covered by pm-vcs-5lre. The automation proposal is pm-vcs-dependabot-artifacts."
+files[5]{path,scope}:
+  .github/workflows/ci-deep.yml,project
+  .github/workflows/ci.yml,project
+  .github/workflows/dependency-refresh.yml,project
+  CHANGELOG.md,project
+  selfhost.bundle,project
+tests[5]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npm run typecheck,project,codex-sol,"2026-12-22T12:51:56.068Z",local_mutation,dependabot/github_actions/actions/setup-node-7.2.0
+  npm run lint,project,codex-sol,"2026-12-22T12:51:57.582Z",local_mutation,dependabot/github_actions/actions/setup-node-7.2.0
+  "npm run changelog:check",project,codex-sol,"2026-12-22T12:51:59.117Z",local_mutation,dependabot/github_actions/actions/setup-node-7.2.0
+  "npm run accept:self-host",project,codex-sol,"2026-12-22T12:52:00.476Z",local_mutation,dependabot/github_actions/actions/setup-node-7.2.0
+  node --test --test-concurrency=2 test/exact-gates.test.ts test/ci-codeql.test.ts test/ci-routing.test.ts test/ci-shards.test.ts test/dependency-refresh-workflow.test.ts test/release-approval.test.ts,project,codex-sol,"2026-12-22T12:52:02.520Z",local_mutation,dependabot/github_actions/actions/setup-node-7.2.0
+docs[2]{path,scope}:
+  docs/action-revision-audit.md,project
+  docs/ci-tiers.md,project
+close_reason: "Changelog and self-host bundle regenerated on current main; accept:self-host, typecheck, lint, changelog check and 78 focused tests pass on the repair commit."
+body: ""

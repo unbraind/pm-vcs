@@ -38,6 +38,7 @@
 
 ### Other
 
+- Refresh the committed snapshot for Dependabot PR \#283 ([pm-vcs-dependabot-283](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-dependabot-283.toon))
 - Keep changelog:check in the form release preparation writes ([pm-vcs-tbti](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-tbti.toon))
 - Unblock and adopt pm-ops' shared changelog date verifier (\#279) ([pm-vcs-cmix](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-cmix.toon)) ([pm-vcs-github-c1741e698b48-279](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-279.toon))
 - Finish the pm-github 2026.11.15 pin PR: regenerate the self-host bundle ([pm-vcs-1doe](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-1doe.toon))
@@ -61,6 +62,9 @@
 
 ### Dependencies
 
+- Bump the pm-toolchain group with 2 updates ([#307](https://github.com/unbraind/pm-vcs/pull/307))
+- Bump the dependencies group across 1 directory with 2 updates ([#305](https://github.com/unbraind/pm-vcs/pull/305))
+- Bump the pm-toolchain group with 3 updates ([#304](https://github.com/unbraind/pm-vcs/pull/304))
 - Bump the pm-toolchain group with 3 updates ([#302](https://github.com/unbraind/pm-vcs/pull/302))
 - Bump the pm-github-workflows group across 1 directory with 2 updates ([#282](https://github.com/unbraind/pm-vcs/pull/282))
 - Bump the codeql-action group with 2 updates ([#300](https://github.com/unbraind/pm-vcs/pull/300))
@@ -70,6 +74,7 @@
 - Bump the dependencies group with 4 updates ([#295](https://github.com/unbraind/pm-vcs/pull/295))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.27 to 2026.12.06 ([#284](https://github.com/unbraind/pm-vcs/pull/284))
 - Bump the pm-toolchain group across 1 directory with 3 updates ([#253](https://github.com/unbraind/pm-vcs/pull/253))
+- Bump actions/setup-node from 7.1.0 to 7.2.0
 - Bump the dependencies group across 1 directory with 5 updates ([#268](https://github.com/unbraind/pm-vcs/pull/268))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.18 to 2026.11.27 ([#259](https://github.com/unbraind/pm-vcs/pull/259))
 - Bump the codeql-action group across 1 directory with 2 updates ([#234](https://github.com/unbraind/pm-vcs/pull/234))
