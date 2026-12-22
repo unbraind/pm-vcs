@@ -61,9 +61,11 @@ test('a release commit carries the archive generated from its staged metadata', 
 });
 
 test('changelog currency follows the package version instead of the bootstrap date', () => {
+  // Daily Release rewrites the flag to its release day in the working tree before it runs this suite,
+  // also for an unpublished version from an earlier day. Only the committed scripts must stay undated.
+  const committed = JSON.parse(execFileSync('git', ['show', 'HEAD:package.json'], { cwd: new URL('../', import.meta.url), env: testEnvironment(), encoding: 'utf8' })) as typeof manifest;
   for (const name of ['changelog:full', 'release:notes']) {
-    // Daily Release rewrites the flag to its release day before it runs this suite.
-    assert.match(manifest.scripts[name], /(?<!\S)--date-(?:from-version|fallback \d{4}-\d{2}-\d{2})(?!\S)/u);
-    assert.doesNotMatch(manifest.scripts[name], /--date \d{4}-\d{2}-\d{2}/u);
+    assert.match(committed.scripts[name], /(?<!\S)--date-from-version(?!\S)/u);
+    assert.doesNotMatch(committed.scripts[name], /--date(?:-fallback)?[ =]\d{4}-\d{2}-\d{2}/u);
   }
 });
