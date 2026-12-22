@@ -6,10 +6,11 @@ status: open
 priority: 2
 tags[3]: ci,dependabot,follow-up
 created_at: "2026-12-22T12:51:41.357Z"
-updated_at: "2026-12-22T12:52:06.040Z"
+updated_at: "2026-12-22T13:06:20.421Z"
 author: codex-sol
-comments[1]{created_at,author,text}:
+comments[2]{created_at,author,text}:
   "2026-12-22T12:51:48.117Z",codex-sol,"Proposal only. Acceptance should cover a clean manifest-only update, a missing-comment pin bump, a stale changelog, a concurrent Dependabot rebase and an ordinary gate failure. Recent merged examples of updates that already use the fast path include #305 and #307."
+  "2026-12-22T13:06:20.420Z",claude-orchestrator,"First half done in PR 283: all 20 action pins in ci.yml carry their exact version comment (each tag checked against the action's repository), and a test in test/self-host.test.ts fails when a pin loses it. Action updates therefore match the revision allowance and need no snapshot rewrite. Still open: a stale changelog on a Dependabot PR."
 files[3]{path,scope}:
   .github/workflows/dependabot-auto-merge.yml,project
   .github/workflows/dependency-refresh.yml,project

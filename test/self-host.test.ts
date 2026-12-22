@@ -2830,6 +2830,21 @@ test("action revision exceptions never cover shell scalars, inputs or malformed 
   assert.equal(sameWorkflowExceptActionRevisions(path, Buffer.from(caller), Buffer.from(caller.replace("a".repeat(40), "b".repeat(40)).replace("2026.10.16", "2026.10.17"))), true);
 });
 
+test("a new revision of any pinned action in the real workflows needs no snapshot rewrite", () => {
+  const directory = join(import.meta.dirname, "..", ".github", "workflows");
+  let pins = 0;
+  for (const name of readdirSync(directory)) {
+    const source = readFileSync(join(directory, name), "utf8");
+    for (const [pin, action] of source.matchAll(/uses: (\S+)@[0-9a-f]{40}/g)) {
+      pins += 1;
+      const bumped = source.replace(pin, `uses: ${action}@${"b".repeat(40)}`);
+      assert.equal(sameWorkflowExceptActionRevisions(`.github/workflows/${name}`, Buffer.from(source), Buffer.from(bumped)), true,
+        `${name}: every ${action} pin needs a version comment, or its update leaves the self-host bundle stale`);
+    }
+  }
+  assert.ok(pins > 20, "the workflows pin their actions");
+});
+
 
 test("source snapshots publish every blob and tree under one uninterrupted native writer", () => {
  const f = freshStore(); const leases = new Set<bigint>(); const original = f.store.write.bind(f.store);
