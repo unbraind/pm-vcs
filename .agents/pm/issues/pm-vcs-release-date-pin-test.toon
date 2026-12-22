@@ -1,0 +1,26 @@
+id: pm-vcs-release-date-pin-test
+title: Accept the release day that Daily Release writes into the changelog scripts
+description: "Daily Release rewrites --date-from-version to a dated --date-fallback before it runs release:check. One release preparation test accepted only the original flag, so every release preparation failed after two hours although pull request CI was green."
+type: Issue
+status: closed
+priority: 1
+tags[2]: ci,release
+created_at: "2026-12-22T16:52:45.229Z"
+updated_at: "2026-12-22T17:37:25.091Z"
+closed_at: "2026-12-22T16:52:56.194Z"
+completed_at: "2026-12-22T16:52:56.194Z"
+author: claude-orchestrator
+acceptance_criteria: "The release preparation tests pass with the original flag and with a dated fallback, and still refuse a fixed --date."
+resolution: The test accepts the version-derived flag and the dated fallback that Daily Release writes.
+expected_result: Release preparation is not blocked by a flag that the shared workflow rewrites.
+actual_result: 59 of 59 release tests pass with the dated flag and with the original one.
+comments[3]{created_at,author,text}:
+  "2026-12-22T16:52:52.129Z",claude-orchestrator,"Release run 51035217001 failed with this test as its only failure (3169 of 3170 passed). A rehearsal in a scratch clone stamped 2026.12.22 and the dated flag: changelog:check, verify:release-changelog-date and verify:release-publish-attestation exit 0, and 59 of 59 release tests pass."
+  "2026-12-22T17:09:53.142Z",claude-orchestrator,"Review follow-up: the release run keeps the unpublished version 2026.11.18 and dates it with the release day, so the day cannot be derived from the version. The test now checks the committed scripts and refuses any date there, while the rewritten working tree passes. The rehearsal was repeated with the unchanged version: changelog and date checks exit 0, 59 of 59 release tests pass, and a committed date fails the test."
+  "2026-12-22T17:37:25.090Z",claude-orchestrator,"Second review follow-up: Daily Release commits the pinned day with the release, so a check of the committed scripts would fail in the release pull request. The test accepts both policies again, as pm-presets does. A stale pin cannot reach a release, because each preparation restores or rewrites it. Both forms pass."
+files[1]{path,scope}:
+  test/release-preparation.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/release-preparation.test.ts,project,claude-orchestrator,"2026-12-22T16:52:48.569Z",local_mutation,fix/release-date-pin-test
+close_reason: Reviewed by the orchestrator; rehearsed with a stamped release.
+body: ""
