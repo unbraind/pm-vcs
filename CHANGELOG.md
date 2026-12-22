@@ -38,6 +38,7 @@
 
 ### Other
 
+- Refresh the committed snapshot for Dependabot PR \#283 ([pm-vcs-dependabot-283](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-dependabot-283.toon))
 - Keep changelog:check in the form release preparation writes ([pm-vcs-tbti](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-tbti.toon))
 - Unblock and adopt pm-ops' shared changelog date verifier (\#279) ([pm-vcs-cmix](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-cmix.toon)) ([pm-vcs-github-c1741e698b48-279](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-279.toon))
 - Finish the pm-github 2026.11.15 pin PR: regenerate the self-host bundle ([pm-vcs-1doe](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-1doe.toon))
