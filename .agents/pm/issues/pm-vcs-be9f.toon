@@ -1,0 +1,24 @@
+id: pm-vcs-be9f
+title: GitHub issue sync fails because the self-host bundle contains a changelog that is not committed
+description: "Since pm-changelog 2026.12.4 the reusable sync and closeout workflows restore CHANGELOG.md after the caller hook. self-host:tracker-candidate still regenerated and staged it, so the bundle held another CHANGELOG.md than the commit and accept:self-host failed. Sync PR 298 has been blocked since 2026-12-16."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2026-12-22T20:28:39.450Z"
+updated_at: "2026-12-22T20:28:55.772Z"
+closed_at: "2026-12-22T20:28:55.704Z"
+completed_at: "2026-12-22T20:28:55.704Z"
+author: claude-orchestrator
+acceptance_criteria: The hook leaves CHANGELOG.md unchanged; the bundle matches the committed tree for sync and closeout; the test fails with the old script.
+resolution: "Drop changelog generation from self-host:tracker-candidate"
+expected_result: Bundle and committed tree match after a sync with a new changelog note
+actual_result: Byte-identical in both workflows; the outstanding note is advisory
+files[3]{path,scope}:
+  ARCHITECTURE.md,project
+  package.json,project
+  test/tracker-self-host-candidate.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/tracker-self-host-candidate.test.ts,project,claude-orchestrator,"2026-12-22T20:28:52.373Z",local_mutation,fix/sync-bundle-changelog
+close_reason: The hook now writes only the bundle. tracker-self-host-candidate tests pass for sync and closeout and fail with the old script.
+body: ""

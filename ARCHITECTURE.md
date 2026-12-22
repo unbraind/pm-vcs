@@ -570,8 +570,9 @@ The concrete artefacts and their contract:
   `core.autocrlf` or `eol` attributes cannot smuggle converted bytes into the
   archive. Stage the generated bundle, commit it with the candidate and verify
   the committed tip. Both GitHub tracker callers use `self-host:tracker-candidate`
-  after the reusable workflow stages tracker paths. The hook regenerates and stages
-  the changelog before snapshotting the index. Release preparation and dependency
+  after the reusable workflow stages tracker paths. The hook leaves the changelog
+  alone: the workflows discard `CHANGELOG.md` output, so a bundle containing a
+  regenerated one would not match the commit. Release preparation and dependency
   refresh also snapshot their staged candidates.
 
   The writer stores one parentless commit naming the source tree and skips writing

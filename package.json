@@ -48,7 +48,7 @@
     "preaccept:self-host": "npm run build",
     "accept:self-host": "node scripts/self-host.ts",
     "self-host:write": "node scripts/self-host.ts --write",
-    "self-host:tracker-candidate": "npm run changelog:full && git add -- CHANGELOG.md && npm run self-host:write -- --staged",
+    "self-host:tracker-candidate": "npm run self-host:write -- --staged",
     "pack:dry-run": "npm pack --dry-run",
     "pack:check": "node scripts/verify-pack-privacy.ts",
     "changelog:full": "pm-changelog --dependency-updates --pm-root .agents/pm --mode replace --output CHANGELOG.md --all-release-tags --release-version-from-package --date-from-version --item-url-base https://github.com/unbraind/pm-vcs/blob/main/.agents/pm --respect-item-release --pm-bin ./node_modules/.bin/pm --pm-arg --output-budget --pm-arg 999999 --include-empty",
