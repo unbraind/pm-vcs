@@ -62,7 +62,8 @@ test('a release commit carries the archive generated from its staged metadata', 
 
 test('changelog currency follows the package version instead of the bootstrap date', () => {
   for (const name of ['changelog:full', 'release:notes']) {
-    assert.match(manifest.scripts[name], /--date-from-version/u);
+    // Daily Release rewrites the flag to its release day before it runs this suite.
+    assert.match(manifest.scripts[name], /(?<!\S)--date-(?:from-version|fallback \d{4}-\d{2}-\d{2})(?!\S)/u);
     assert.doesNotMatch(manifest.scripts[name], /--date \d{4}-\d{2}-\d{2}/u);
   }
 });

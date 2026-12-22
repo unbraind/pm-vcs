@@ -1,0 +1,24 @@
+id: pm-vcs-release-date-pin-test
+title: Accept the release day that Daily Release writes into the changelog scripts
+description: "Daily Release rewrites --date-from-version to a dated --date-fallback before it runs release:check. One release preparation test accepted only the original flag, so every release preparation failed after two hours although pull request CI was green."
+type: Issue
+status: closed
+priority: 1
+tags[2]: ci,release
+created_at: "2026-12-22T16:52:45.229Z"
+updated_at: "2026-12-22T16:52:56.246Z"
+closed_at: "2026-12-22T16:52:56.194Z"
+completed_at: "2026-12-22T16:52:56.194Z"
+author: claude-orchestrator
+acceptance_criteria: "The release preparation tests pass with the original flag and with a dated fallback, and still refuse a fixed --date."
+resolution: The test accepts the version-derived flag and the dated fallback that Daily Release writes.
+expected_result: Release preparation is not blocked by a flag that the shared workflow rewrites.
+actual_result: 59 of 59 release tests pass with the dated flag and with the original one.
+comments[1]{created_at,author,text}:
+  "2026-12-22T16:52:52.129Z",claude-orchestrator,"Release run 51035217001 failed with this test as its only failure (3169 of 3170 passed). A rehearsal in a scratch clone stamped 2026.12.22 and the dated flag: changelog:check, verify:release-changelog-date and verify:release-publish-attestation exit 0, and 59 of 59 release tests pass."
+files[1]{path,scope}:
+  test/release-preparation.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/release-preparation.test.ts,project,claude-orchestrator,"2026-12-22T16:52:48.569Z",local_mutation,fix/release-date-pin-test
+close_reason: Reviewed by the orchestrator; rehearsed with a stamped release.
+body: ""

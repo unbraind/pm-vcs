@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- Accept the release day that Daily Release writes into the changelog scripts ([pm-vcs-release-date-pin-test](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-release-date-pin-test.toon))
 - Toolchain/pin bump PR fails: publish attestation, Bun CLI initialization, and changelog drift ([pm-vcs-dec-toolchain](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-dec-toolchain.toon))
 - Node 22 release gate fails in annotation fixture cleanup with ENOTEMPTY on PM locks ([pm-vcs-github-c1741e698b48-151](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-151.toon))
 - Sequential release gates exhaust hosted runner storage and cascade into ENOSPC test failures ([pm-vcs-github-c1741e698b48-154](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-154.toon))
@@ -62,6 +63,7 @@
 
 ### Dependencies
 
+- Bump actions/setup-node from 7.1.0 to 7.2.0 ([#283](https://github.com/unbraind/pm-vcs/pull/283))
 - Bump the pm-toolchain group with 2 updates ([#307](https://github.com/unbraind/pm-vcs/pull/307))
 - Bump the dependencies group across 1 directory with 2 updates ([#305](https://github.com/unbraind/pm-vcs/pull/305))
 - Bump the pm-toolchain group with 3 updates ([#304](https://github.com/unbraind/pm-vcs/pull/304))
@@ -74,7 +76,6 @@
 - Bump the dependencies group with 4 updates ([#295](https://github.com/unbraind/pm-vcs/pull/295))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.27 to 2026.12.06 ([#284](https://github.com/unbraind/pm-vcs/pull/284))
 - Bump the pm-toolchain group across 1 directory with 3 updates ([#253](https://github.com/unbraind/pm-vcs/pull/253))
-- Bump actions/setup-node from 7.1.0 to 7.2.0
 - Bump the dependencies group across 1 directory with 5 updates ([#268](https://github.com/unbraind/pm-vcs/pull/268))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml from 2026.11.18 to 2026.11.27 ([#259](https://github.com/unbraind/pm-vcs/pull/259))
 - Bump the codeql-action group across 1 directory with 2 updates ([#234](https://github.com/unbraind/pm-vcs/pull/234))
