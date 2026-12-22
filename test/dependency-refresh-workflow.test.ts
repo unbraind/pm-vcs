@@ -10,30 +10,35 @@ import { parseDocument } from "yaml";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { discardChildCoverage } from "./helpers/sandbox.ts";
+import { assertReleaseGateParity, flattenReleaseChecks } from "./helpers/release-gate-parity.ts";
 
-type GateStep = { run: string; env?: Record<string, string> };
+type GateStep = { run: string; env?: Record<string, string>; if?: string; shell?: string };
+
+/** Read a workflow job's named steps in their execution order. */
+function gateJobSteps(file: string, job: string): (GateStep & { name: string })[] {
+  const workflow = parseDocument(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"), { uniqueKeys: true });
+  assert.deepEqual(workflow.errors, []);
+  return workflow.toJS().jobs[job].steps;
+}
 
 /** Read a gate's shell script and step environment from the workflow. */
 function gateStep(file: string, job: string, name: string): GateStep {
-  const workflow = parseDocument(readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8"), { uniqueKeys: true });
-  assert.deepEqual(workflow.errors, []);
-  const steps = workflow.toJS().jobs[job].steps as (GateStep & { name: string })[];
-  const step = steps.find(step => step.name === name);
+  const step = gateJobSteps(file, job).find(step => step.name === name);
   assert.ok(step?.run, `missing ${name}`);
   return step;
 }
 
 const launcher = fileURLToPath(new URL("../.github/scripts/run-storage-gate.ts", import.meta.url));
 
-/** Exercise the real workflow commands against a disposable checkout. */
-function gateScripts(): GateStep[] {
-  const deep = gateStep("ci-deep.yml", "deep", "Full release gate");
+/** Pair real workflow commands with report expectations independent of launcher flags. */
+function gateScripts(): (GateStep & { reports: "none" | "shard" | "lcov" })[] {
+  const deep = gateStep("ci-deep.yml", "deep", "Wrapped release checks");
   return [
-    gateStep("ci.yml", "quick-shard", "Run quick shard"),
-    gateStep("ci.yml", "release-gate", "Non-coverage release gates"),
-    gateStep("ci.yml", "coverage-shard", "Collect coverage shard"),
-    gateStep("dependency-refresh.yml", "refresh", "Run release checks"),
-    ...["npm", "bun"].map(manager => ({ ...deep, env: { ...deep.env, PACKAGE_MANAGER: manager } })),
+    { ...gateStep("ci.yml", "quick-shard", "Run quick shard"), reports: "none" },
+    { ...gateStep("ci.yml", "release-gate", "Non-coverage release gates"), reports: "none" },
+    { ...gateStep("ci.yml", "coverage-shard", "Collect coverage shard"), reports: "shard" },
+    { ...gateStep("dependency-refresh.yml", "refresh", "Run release checks"), reports: "none" },
+    ...["npm", "bun"].map(manager => ({ ...deep, reports: "lcov" as const, env: { ...deep.env, PACKAGE_MANAGER: manager } })),
   ];
 }
 
@@ -131,9 +136,15 @@ esac
 exit 93
 `, { mode: 0o755 });
   writeFileSync(join(bin, "npm"), `#!/bin/bash
-if [[ "$TMPDIR" != "$RUNNER_TEMP"/pm-vcs-gate-* || ! -d dist || ! -d coverage ]]; then exit 92; fi
+case "$2" in
+  changelog:check|verify:release-changelog-date)
+    if [[ "$TMPDIR" == "$RUNNER_TEMP"/pm-vcs-gate-* || -e dist || -e coverage ]]; then exit 92; fi;;
+  *)
+    if [[ "$TMPDIR" != "$RUNNER_TEMP"/pm-vcs-gate-* || ! -d dist || ! -d coverage ]]; then exit 92; fi;;
+esac
 printf '%s %s %s\\n' "\${0##*/}" "$*" "\${NPM_CONFIG_USERCONFIG:-}" >> "$GATE_CALLS"
-if [[ "$2" == typecheck || "$2" == release:check || "$1" == test ]]; then
+if [[ "$2" == "$GATE_FAIL_COMMAND" ]]; then exit 7; fi
+if [[ "$2" == typecheck || "$2" == release:check:pre-changelog || "$1" == test || -n "$GATE_MODE" ]]; then
   exec "$GATE_NODE" --input-type=module -e "$GATE_PROBE"
 fi
 `, { mode: 0o755 });
@@ -256,11 +267,9 @@ test("dependency refresh provisions the CI-pinned Bun runtime before release che
   assert.match(setupStep.uses, /^oven-sh\/setup-bun@[a-f0-9]{40}$/);
   const refreshSteps = parseDocument(refresh).toJS().jobs.refresh.steps as {uses?:string;name:string;with?:Record<string,string>}[];
   const setup = refreshSteps.findIndex(step=>step.uses === setupStep.uses);
-  const gate = refresh.indexOf("      - name: Run release checks");
   assert.ok(setup >= 0, "refresh must use the same pinned Bun action as CI");
   assert.equal(refreshSteps[setup].with?.["bun-version"], setupStep.with["bun-version"]);
   assert.ok(refreshSteps.findIndex(step=>step.name === "Run release checks") > setup, "Bun must be provisioned before the release gate");
-  assert.match(refresh.slice(gate), /run: exec node \.github\/scripts\/run-storage-gate\.ts npm run release:check/u);
 });
 
 test("Bun CI gate executes tracker lens tests in the Bun runtime", {
@@ -268,7 +277,7 @@ test("Bun CI gate executes tracker lens tests in the Bun runtime", {
 }, () => {
   const workflow = parseDocument(readFileSync(new URL("../.github/workflows/ci-deep.yml", import.meta.url), "utf8")).toJS();
   const native = workflow.jobs.deep.steps.find((step: { name: string }) => step.name === "Native Bun contract tests").run as string;
-  const deep = gateStep("ci-deep.yml", "deep", "Full release gate");
+  const deep = gateStep("ci-deep.yml", "deep", "Wrapped release checks");
   const root = mkdtempSync(join(tmpdir(), "pm-vcs-bun-workflow-"));
   try {
     const metrics = join(root, "statfs.mjs");
@@ -276,7 +285,7 @@ test("Bun CI gate executes tracker lens tests in the Bun runtime", {
     mkdirSync(join(root, "test"));
     writeFileSync(join(root, "package.json"), JSON.stringify({
       name: "packed-gate-fixture", version: "1.0.0", files: ["dist"],
-      scripts: { "release:check": "node build.cjs release", build: "node build.cjs native", prepack: "node build.cjs forbidden" },
+      scripts: { "release:check:pre-changelog": "node build.cjs release", build: "node build.cjs native", prepack: "node build.cjs forbidden" },
     }));
     writeFileSync(join(root, "build.cjs"), `
 const fs = require("node:fs");
@@ -348,9 +357,9 @@ test("release gates retire only their own scratch receipts after success and fai
 
     // Quick coverage passes only merge hits on success or compact diagnostics on failure.
     // Deep coverage keeps only the failed invocation's lcov report.
-    const expected = step.run.includes("--shard")
+    const expected = step.reports === "shard"
       ? (status === 0 ? ["hits.json"] : ["coverage-final.json", "coverage-summary.json"])
-      : (step.run.includes("--lcov") && status !== 0 ? ["lcov.info"] : []);
+      : (step.reports === "lcov" && status !== 0 ? ["lcov.info"] : []);
     if (expected.length > 0) {
       assert.ok(existsSync(fixture.output), "the workflow must receive the report location");
       const reports = readFileSync(fixture.output, "utf8").trimEnd().replace(/^reports=/u, "");
@@ -381,6 +390,7 @@ test("release gate free-space guards enforce both resources on the workspace and
         assert.match(result.stdout, /^gate storage preflight\n  workspace free: \d+ bytes, \d+ inodes\n  runner scratch free: \d+ bytes, \d+ inodes\n/u);
         assert.deepEqual(result.stdout.match(/^gate storage [^\n]+/gmu), ["gate storage preflight", "gate storage after-cleanup"]);
         assert.match(docs, /A preflight refusal goes directly\s+to the after-cleanup report/u);
+        assert.equal(existsSync(fixture.output), false, "preflight refuses before any coverage report exists");
       }
       if (existsSync(fixture.output)) {
         const reports = readFileSync(fixture.output, "utf8").trimEnd().slice("reports=".length);
@@ -599,12 +609,12 @@ test("every storage step receives runner cancellation and forwards escalation af
 });
 
 test("storage cleanup waits for lingering workers after clean exit, SIGTERM and forced cancellation", { skip: process.platform !== "linux" }, async t => {
-  const step = gateStep("ci-deep.yml", "deep", "Full release gate");
+  const step = gateStep("ci-deep.yml", "deep", "Wrapped release checks");
   for (const mode of ["normal", "term", "interrupt", "stubborn"] as const) await runGroupWitness(step, mode, groupWitnessFixture(t));
 });
 
 test("group fixture terminates the recorded group when the worker never becomes ready", { skip: process.platform !== "linux" }, async t => {
-  const step = gateStep("ci-deep.yml", "deep", "Full release gate");
+  const step = gateStep("ci-deep.yml", "deep", "Wrapped release checks");
   const setup = groupWitnessFixture(t);
   const { witness } = setup.fixture;
   try {
@@ -660,23 +670,45 @@ test("the shard gate never moves a coverage report through a directory symlink",
   assert.deepEqual(readdirSync(fixture.workspace), ["foreign"]);
 });
 
-test("every quick release command inherits the isolated npm user configuration", { skip: process.platform !== "linux" }, t => {
-  const quick = gateStep("ci.yml", "release-gate", "Non-coverage release gates");
+test("release workflows preserve every command, order, storage scope and isolated npm config", { skip: process.platform !== "linux" }, t => {
   const { scripts } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { scripts: Record<string, string> };
-  const expected = scripts["release:check"].split(" && ").filter(command => command !== "npm run coverage").map(command => `${command} /dev/null`);
+  const core = flattenReleaseChecks(["npm run release:check:pre-changelog"], scripts);
+  const expectedTail = ["npm run changelog:check", "npm run verify:release-changelog-date", "npm run verify:release-publish-attestation"];
+  assert.deepEqual(flattenReleaseChecks(["npm run release:check"], scripts), [...core, ...expectedTail]);
+  assert.deepEqual(core, ["typecheck", "build", "lint", "duplicates", "docstring", "coverage", "accept:native-toon", "accept:stat-cache",
+    "accept:self-host", "audit:prod", "audit:identities", "pack:dry-run", "pack:check"].map(name => `npm run ${name}`));
   const root = mkdtempSync(join(tmpdir(), "pm-vcs-gate-userconfig-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const fixture = gateFixture(root);
-  const run = (step: GateStep): string[] => {
-    const result = executeGate(step, fixture);
-    assert.equal(result.status, 0, result.stderr);
+  const run = (step: GateStep, options?: NodeJS.ProcessEnv, status = 0): string[] => {
+    const result = executeGate(step, fixture, options);
+    assert.equal(result.status, status, result.stderr);
     return readFileSync(fixture.calls, "utf8").trimEnd().split("\n");
   };
-  assert.deepEqual(run(quick), expected);
+  const quickCore = core.filter(command => command !== "npm run coverage");
+  for (const [file, job, first, manager, expectedCore] of [
+    ["ci.yml", "release-gate", "Non-coverage release gates", "npm", quickCore],
+    ["dependency-refresh.yml", "refresh", "Run release checks", "npm", ["npm run release:check:pre-changelog"]],
+    ...["npm", "bun"].map(manager => ["ci-deep.yml", "deep", "Wrapped release checks", manager, [`${manager} run release:check:pre-changelog`]] as const),
+  ] as const) {
+    const names = [first, "Changelog date gates", "Publish attestation gate"];
+    const jobSteps = gateJobSteps(file, job);
+    assertReleaseGateParity(jobSteps, scripts, {
+      core: first, coverage: job !== "release-gate", lcov: job === "deep", condition: job === "refresh" ? "steps.refresh.outputs.changed == 'true'" : undefined,
+    });
+    const steps = jobSteps.filter(step => names.includes(step.name));
+    const withConfig = (commands: readonly string[]) => commands.map(command => `${command} /dev/null`);
+    assert.deepEqual(steps.flatMap(step => run(step, { PACKAGE_MANAGER: manager })), withConfig([...expectedCore, ...expectedTail]));
+    const changelog = steps[1];
+    assert.equal(changelog.shell, "bash");
+    assert.deepEqual(run(changelog, { GATE_FAIL_COMMAND: "changelog:check" }, 7), withConfig(expectedTail.slice(0, 1)));
+  }
+  const quick = gateStep("ci.yml", "release-gate", "Non-coverage release gates");
   const env = { ...quick.env };
   delete env.NPM_CONFIG_USERCONFIG;
   const prefixOnly = quick.run.replace(/npm run typecheck\b/u, "NPM_CONFIG_USERCONFIG=/dev/null $&");
   const mutated = run({ run: prefixOnly, env });
+  const expected = quickCore.map(command => `${command} /dev/null`);
   assert.equal(mutated[0], expected[0]);
   assert.throws(() => assert.deepEqual(mutated, expected), /runner-user-config/u);
 });

@@ -8,7 +8,7 @@ import { isScalar, parseDocument } from 'yaml';
 
 /** Inputs and permissions the package deliberately passes to the shared transaction. */
 interface ReleaseCaller {
-  on: { schedule: { cron: string }[]; workflow_dispatch: { inputs: Record<string, { type: string; default: boolean }> } };
+  on: { schedule: { cron: string }[]; workflow_dispatch: { inputs: Record<string, { type: string; required?: boolean; default?: boolean }> } };
   permissions: Record<string, string>;
   jobs: { release: { uses: string; permissions: Record<string, string>; with: Record<string, string | boolean> } };
 }
@@ -51,13 +51,39 @@ test('manual retirement is an opt-in boolean forwarded to reconciliation only', 
   assert.equal(caller.jobs.release.with['retire-unpublished'], "${{ github.event_name == 'workflow_dispatch' && inputs.retire-unpublished == true }}");
 });
 
+/**
+ * The effective argv of a changelog script. `npm run <script> -- <args>` inherits the called
+ * script's arguments, which is the form pm-ops writes into the release commit: it drops a
+ * flag the callee already supplies, so a literal-only check fails inside release preparation.
+ */
+function changelogArguments(scripts: Record<string, string>, name: string, seen: string[] = []): string[] {
+  assert.ok(Object.hasOwn(scripts, name), name);
+  assert.ok(!seen.includes(name), `changelog script cycle: ${[...seen, name].join(' -> ')}`);
+  const words = scripts[name]!.trim().split(/\s+/u);
+  if (words[0] !== 'npm' || words[1] !== 'run') return words;
+  const callee = words[2]!;
+  const rest = words.slice(3);
+  assert.ok(rest.length === 0 || rest[0] === '--', `${name} forwards arguments through npm's -- separator`);
+  return [...changelogArguments(scripts, callee, [...seen, name]), ...rest.slice(1)];
+}
+
 test('generation, checking and notes explicitly allow empty release sections before shared persistence ships', () => {
   const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> };
-  for (const name of ['changelog', 'changelog:full', 'changelog:check', 'release:notes'].filter(name => Object.hasOwn(manifest.scripts, name))) {
-    assert.ok(manifest.scripts[name]?.split(/\s+/u).includes('--include-empty'), name);
-  }
   for (const name of ['changelog:full', 'changelog:check', 'release:notes']) assert.ok(Object.hasOwn(manifest.scripts, name));
+  for (const name of ['changelog', 'changelog:full', 'changelog:check', 'release:notes'].filter(name => Object.hasOwn(manifest.scripts, name))) {
+    assert.ok(changelogArguments(manifest.scripts, name).includes('--include-empty'), name);
+  }
 });
+
+test('the changelog check is already in the form release preparation writes', () => {
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> };
+  // pm-ops removes a local --include-empty that changelog:full already supplies, so keeping
+  // the flag only in changelog:full makes the release commit leave this script unchanged.
+  assert.equal(manifest.scripts['changelog:check'], 'npm run changelog:full -- --check');
+  assert.deepEqual(changelogArguments({ a: 'node gen.ts --include-empty', b: 'npm run a -- --check' }, 'b'), ['node', 'gen.ts', '--include-empty', '--check']);
+  assert.throws(() => changelogArguments({ a: 'npm run b', b: 'npm run a' }, 'a'), /cycle/u);
+});
+
 
 test('package changelog entry points retain dependency updates', () => {
   const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> };
@@ -67,11 +93,19 @@ test('package changelog entry points retain dependency updates', () => {
   assert.match(manifest.scripts['changelog:check'] ?? '', /^npm run changelog:full(?:\s|$)/u);
 });
 
+test('tag continuation accepts an optional protected merge SHA without a default', () => {
+  assert.deepEqual(caller.on.workflow_dispatch.inputs['publication-commit'], {
+    description: 'Protected merge SHA supplied by automated tag continuation',
+    type: 'string',
+    required: false,
+  });
+});
+
 test('package-owned approval and preparation inputs are preserved', () => {
   assert.deepEqual(caller.jobs.release.with, {
   "reconcile-only": "${{ (github.event_name == 'schedule' && github.event.schedule == '41 * * * *') || inputs.retire-unpublished == true }}",
   "retire-unpublished": "${{ github.event_name == 'workflow_dispatch' && inputs.retire-unpublished == true }}",
-  "release-enabled": "${{ github.repository == 'unbraind/pm-vcs' && vars.PM_RELEASE_APPROVED == 'true' && github.ref == 'refs/heads/main' }}",
+  "release-enabled": "${{ github.repository == 'unbraind/pm-vcs' && vars.PM_RELEASE_APPROVED == 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}",
   "changelog-script": "release:changelog",
   "release-files": "selfhost.bundle"
 });

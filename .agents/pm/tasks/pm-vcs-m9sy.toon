@@ -1,0 +1,25 @@
+id: pm-vcs-m9sy
+title: Clear the moderate glob advisories in the development dependency graph
+description: "Dependabot reports two moderate advisories for glob 13.x (ignore patterns lack the braceExpandMax limit; an absolute ignore pattern is bypassed when root or cwd contain special characters), fixed in glob 14.0.6. glob 13 arrives only through development tooling (test-exclude; c8 12 depends on test-exclude 8, whose latest release still asks for glob ^13.0.6)."
+type: Task
+pm_format_version: 4
+status: closed
+priority: 2
+tags[3]: dependencies,dev-tooling,security
+created_at: "2026-12-12T16:30:50.409Z"
+updated_at: "2026-12-12T17:51:49.732Z"
+closed_at: "2026-12-12T17:51:49.713Z"
+completed_at: "2026-12-12T17:51:49.713Z"
+author: orchestrator
+acceptance_criteria: No package-lock entry resolves glob below 14.0.6; CI including coverage passes; the Dependabot glob alerts close after merge.
+deferred_fields[2]{field,reason}:
+  deadline,Small dependency hygiene change verified by CI
+  estimated_minutes,Small dependency hygiene change verified by CI
+resolution: Implemented and merged in #290 (1fce7b3).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #290 as 1fce7b3; checks successful at head d7f208e: CodeQL, changes, codeql, coverage-merge, coverage-shard (26, 1), coverage-shard (26, 10), coverage-shard (26, 2), coverage-shard (26, 3), coverage-shard (26, 4), coverage-shard (26, 5), coverage-shard (26, 6), coverage-shard (26, 7), coverage-shard (26, 8), coverage-shard (26, 9), quick-shard (22, 1), quick-shard (22, 10), quick-shard (22, 2), quick-shard (22, 3), quick-shard (22, 4), quick-shard (22, 5), quick-shard (22, 6), quick-shard (22, 7), quick-shard (22, 8), quick-shard (22, 9), release-gate, test (22), test (26), windows-acceptance-launcher (22), windows-acceptance-launcher (26)."
+files[2]{path,scope,note}:
+  package.json,project,Scoped glob 14.0.9 overrides
+  package-lock.json,project,Lock refreshed with --package-lock-only
+close_reason: "Delivered by #290 \"Clear the moderate glob advisories in the development dependency graph\" (merged as 1fce7b3). Checks successful at the PR head d7f208e: CodeQL, changes, codeql, coverage-merge, coverage-shard (26, 1), coverage-shard (26, 10), coverage-shard (26, 2), coverage-shard (26, 3), coverage-shard (26, 4), coverage-shard (26, 5), coverage-shard (26, 6), coverage-shard (26, 7), coverage-shard (26, 8), coverage-shard (26, 9), quick-shard (22, 1), quick-shard (22, 10), quick-shard (22, 2), quick-shard (22, 3), quick-shard (22, 4), quick-shard (22, 5), quick-shard (22, 6), quick-shard (22, 7), quick-shard (22, 8), quick-shard (22, 9), release-gate, test (22), test (26), windows-acceptance-launcher (22), windows-acceptance-launcher (26)."
+body: "Scoped npm overrides force glob 14.0.9 under test-exclude only, the pattern pm-ops#369 uses. No runtime dependency changes; other glob majors elsewhere in the tree are untouched."

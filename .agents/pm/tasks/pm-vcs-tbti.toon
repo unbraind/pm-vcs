@@ -1,0 +1,27 @@
+id: pm-vcs-tbti
+title: "Keep changelog:check in the form release preparation writes"
+description: "PM Ops' release planner drops a caller's --include-empty when changelog:full already supplies it, so the release commit rewrites 'npm run changelog:full -- --check --include-empty' to '... --check'. The release-workflow test asserted the literal token, so release:check failed inside Daily Release prepare (pm-csv#336, PM Ops v2026.12.09)."
+type: Task
+pm_format_version: 4
+status: closed
+priority: 1
+tags[3]: changelog,release,tests
+created_at: "2026-12-12T20:07:40.427Z"
+updated_at: "2026-12-12T20:37:13.098Z"
+closed_at: "2026-12-12T20:37:12.947Z"
+completed_at: "2026-12-12T20:37:12.947Z"
+author: orchestrator
+acceptance_criteria: "The release-workflow test passes; changelog:check passes; the PM Ops planner at this repository's pin and at v2026.12.12 leaves changelog:check unchanged; the next Daily Release prepare passes release:check."
+deferred_fields[2]{field,reason}:
+  deadline,"Small test and script alignment, proven by planner dry runs"
+  estimated_minutes,"Small test and script alignment, proven by planner dry runs"
+resolution: Implemented and merged in #292 (d9de84e).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #292 as d9de84e; checks successful at head 9c3bba8: CodeQL, changes, codeql, coverage-merge, coverage-shard (26, 1), coverage-shard (26, 10), coverage-shard (26, 2), coverage-shard (26, 3), coverage-shard (26, 4), coverage-shard (26, 5), coverage-shard (26, 6), coverage-shard (26, 7), coverage-shard (26, 8), coverage-shard (26, 9), quick-shard (22, 1), quick-shard (22, 10), quick-shard (22, 2), quick-shard (22, 3), quick-shard (22, 4), quick-shard (22, 5), quick-shard (22, 6), quick-shard (22, 7), quick-shard (22, 8), quick-shard (22, 9), release-gate, test (22), test (26), windows-acceptance-launcher (22), windows-acceptance-launcher (26)."
+files[2]{path,scope,note}:
+  package.json,project,"changelog:check in the prepared form"
+  test/release-workflow.test.ts,project,Delegation-aware include-empty test and prepared-form pin
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/release-workflow.test.ts,project,300,orchestrator,"2026-12-12T20:07:40.427Z",local_mutation,fix/changelog-check-prepared-form-1212
+close_reason: "Delivered by #292 \"Keep changelog:check in the form release preparation writes\" (merged as d9de84e). Checks successful at the PR head 9c3bba8: CodeQL, changes, codeql, coverage-merge, coverage-shard (26, 1), coverage-shard (26, 10), coverage-shard (26, 2), coverage-shard (26, 3), coverage-shard (26, 4), coverage-shard (26, 5), coverage-shard (26, 6), coverage-shard (26, 7), coverage-shard (26, 8), coverage-shard (26, 9), quick-shard (22, 1), quick-shard (22, 10), quick-shard (22, 2), quick-shard (22, 3), quick-shard (22, 4), quick-shard (22, 5), quick-shard (22, 6), quick-shard (22, 7), quick-shard (22, 8), quick-shard (22, 9), release-gate, test (22), test (26), windows-acceptance-launcher (22), windows-acceptance-launcher (26)."
+body: "Carry unbraind/pm-github#361: changelog:check becomes 'npm run changelog:full -- --check', the exact form preparation writes, and the test follows npm run delegation through a changelogArguments helper while pinning the prepared form. The effective check argv still carries --include-empty from changelog:full."

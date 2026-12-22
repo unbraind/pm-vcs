@@ -9,6 +9,7 @@ import test from "node:test";
 import { parseDocument } from "yaml";
 import { testEnvironment } from "./helpers/test-environment.ts";
 import { shardTestFiles, testFileWeight } from "./helpers/ci-shards.ts";
+import { assertReleaseGateParity, flattenReleaseChecks, releaseStepCommands, type ReleaseGateContract, type ReleaseGateStep } from "./helpers/release-gate-parity.ts";
 
 const document=parseDocument(readFileSync(".github/workflows/ci.yml","utf8"),{strict:true,uniqueKeys:true});
 assert.deepEqual(document.errors,[]);
@@ -72,11 +73,91 @@ test("quick and coverage matrices retain all files and unchanged deep gates",()=
   assert.equal(jobs.test.if,"${{ always() }}");
   for(const job of Object.values(jobs) as {"timeout-minutes":number}[]) assert.ok(job["timeout-minutes"]<=22);
   for(const name of ["quick-shard","coverage-shard"]) assert.equal(jobs[name].steps.find((step:{name:string})=>step.name==="Expose local test commands").run,'echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"');
-  const manifest=JSON.parse(readFileSync("package.json","utf8"));
-  assert.ok(manifest.scripts["release:check"].includes("npm run coverage"));
-  const release=jobs["release-gate"].steps.find((s:{name:string})=>s.name==="Non-coverage release gates").run;
-  for(const command of manifest.scripts["release:check"].split(" && ").filter((s:string)=>s!=="npm run coverage")) assert.ok(release.includes(command),command);
-  assert.ok(!release.includes("npm run coverage"));
+});
+
+const releaseCases = [
+  ["ci.yml", "release-gate", { core: "Non-coverage release gates", coverage: false }],
+  ["ci-deep.yml", "deep", { core: "Wrapped release checks", coverage: true, lcov: true }],
+  ["dependency-refresh.yml", "refresh", { core: "Run release checks", coverage: true, condition: "steps.refresh.outputs.changed == 'true'" }],
+] as const satisfies readonly (readonly [string, string, ReleaseGateContract])[];
+const { scripts } = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
+
+/** Render the same gate transport with a changed literal command list for mutation rows. */
+function withReleaseCommands(step: ReleaseGateStep, commands: readonly string[]): string {
+  const wrapper = /^exec node \.github\/scripts\/run-storage-gate\.ts (?:--lcov )?/u.exec(step.run ?? "");
+  return wrapper ? `${wrapper[0]}bash --noprofile --norc -e -o pipefail -c '\n  ${commands.join(" && ")}\n'` : commands.join("\n");
+}
+
+for (const [file, job, contract] of releaseCases) {
+  test(`${file} ${job} matches the complete release script and rejects dropped commands`, () => {
+    const workflow = parseDocument(readFileSync(`.github/workflows/${file}`, "utf8"), { strict: true, uniqueKeys: true });
+    assert.deepEqual(workflow.errors, []);
+    const steps = workflow.toJS().jobs[job].steps as ReleaseGateStep[];
+    assertReleaseGateParity(steps, scripts, contract);
+    const gateNames = [contract.core, "Changelog date gates", "Publish attestation gate"];
+    for (const step of steps.filter(step => gateNames.includes(step.name))) {
+      const { commands } = releaseStepCommands(step, scripts);
+      const toleratesFailure = structuredClone(steps);
+      const toggled = toleratesFailure.find(candidate => candidate.name === step.name)!;
+      toggled["continue-on-error"] = false;
+      assertReleaseGateParity(toleratesFailure, scripts, contract);
+      for (const value of [true, "${{ inputs.allow_failure }}"]) {
+        toggled["continue-on-error"] = value;
+        assert.throws(() => assertReleaseGateParity(toleratesFailure, scripts, contract), /must not continue-on-error/u);
+      }
+      // Inline any alias without changing its transport, so each nested leaf
+      // can be dropped from a copy of the parsed YAML, never from package.json.
+      const inlined = structuredClone(steps);
+      const edited = inlined.find(candidate => candidate.name === step.name)!;
+      edited.run = withReleaseCommands(step, commands);
+      assertReleaseGateParity(inlined, scripts, contract);
+      for (const [index, command] of commands.entries()) {
+        edited.run = withReleaseCommands(step, commands.filter((_, n) => n !== index));
+        assert.throws(() => assertReleaseGateParity(inlined, scripts, contract), /release command parity/u, `dropped ${command}`);
+      }
+    }
+    const reordered = structuredClone(steps);
+    const core = reordered.find(step => step.name === contract.core)!;
+    const dates = reordered.find(step => step.name === "Changelog date gates")!;
+    const dateCommands = releaseStepCommands(dates, scripts).commands;
+    if ("lcov" in contract) {
+      const noReport = structuredClone(steps);
+      const deep = noReport.find(step => step.name === contract.core)!;
+      deep.run = deep.run!.replace(" --lcov", "");
+      assert.throws(() => assertReleaseGateParity(noReport, scripts, contract), /lcov retention/u);
+    }
+    dates.run = withReleaseCommands(core, dateCommands);
+    assert.throws(() => assertReleaseGateParity(reordered, scripts, contract), /must be plain/u);
+    dates.run = dateCommands.join("\n");
+    const { commands } = releaseStepCommands(core, scripts);
+    for (const command of dateCommands) {
+      core.run = withReleaseCommands(core, [...commands, command]);
+      assert.throws(() => assertReleaseGateParity(reordered, scripts, contract), /must be plain, not storage-wrapped/u);
+    }
+    const duplicate = { name: "Unexpected storage gate", run: withReleaseCommands(core, dateCommands) };
+    assert.throws(() => assertReleaseGateParity([...steps, duplicate], scripts, contract), /unexpected changelog gate/u);
+    if ("condition" in contract) {
+      const disabled = structuredClone(steps);
+      disabled.find(step => step.name === "Changelog date gates")!.if = "false";
+      assert.throws(() => assertReleaseGateParity(disabled, scripts, contract), /release condition/u);
+    }
+    if (!contract.coverage) {
+      core.run = withReleaseCommands(core, [...commands, "npm run coverage"]);
+      assert.throws(() => assertReleaseGateParity(reordered, scripts, contract), /coverage must stay outside/u);
+    }
+  });
+}
+
+test("release parity expands nested future parts and refuses missing or cyclic parts", () => {
+  const call = ["npm run release:check"];
+  const nested = {
+    "release:check": "npm run release:check:core && npm run changelog:check",
+    "release:check:core": "npm run release:check:build.pre&&npm run coverage",
+    "release:check:build.pre": "npm run typecheck && npm run build",
+  };
+  assert.deepEqual(flattenReleaseChecks(call, nested), ["npm run typecheck", "npm run build", "npm run coverage", "npm run changelog:check"]);
+  assert.throws(() => flattenReleaseChecks(call, { ...nested, "release:check:core": "npm run release:check:absent" }), /missing release script/u);
+  assert.throws(() => flattenReleaseChecks(call, { ...nested, "release:check:build.pre": "npm run release:check" }), /cyclic release script/u);
 });
 
 test("manual race stress covers thirty pinned repetitions without adding a PR prerequisite", () => {
