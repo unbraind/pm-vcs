@@ -16,7 +16,7 @@ for (const [workflow, job, postScript] of [
   ["sync", "gated-sync", "post-import-script"],
   ["closeout", "gated-closeout", "post-closeout-script"],
 ]) {
-  test(`the ${workflow} caller commits the bundle for the regenerated tracker and changelog`, { timeout: testTime(120_000) }, (t) => {
+  test(`the ${workflow} caller commits a bundle for the changed tracker and the unchanged changelog`, { timeout: testTime(120_000) }, (t) => {
     const caller = parse(readFileSync(join(packageRoot, `.github/workflows/pm-github-${workflow}.yml`), "utf8")) as {
       jobs: Record<string, { with: Record<string, string> }>;
     };
@@ -53,8 +53,12 @@ for (const [workflow, job, postScript] of [
         "--no-inherit-focus", "--release", version, ...options);
     };
     if (workflow === "closeout") createIssue();
+    // A published note gives the pending version its section, as on main; later notes are then advisory in the check.
+    run(pm, "create", "Issue", "Published witness", "--id", "candidate-published", "--create-mode", "progressive",
+      "--no-inherit-focus", "--release", version, "--status", "closed", "--close-reason", "Published");
 
     writeFileSync(join(root, "CHANGELOG.md"), "# Changelog\n");
+    run("npm", "run", "changelog:full");
     run("git", "add", "--", ".agents/pm", "README.md", "CHANGELOG.md", "self-host.json", "package.json");
     run("git", "commit", "-qm", "fixture baseline");
     const writer = join(root, "scripts/self-host.ts");
@@ -72,12 +76,11 @@ for (const [workflow, job, postScript] of [
 
     const manager = process.versions.bun === undefined ? "npm" : "bun";
     run(manager, "run", inputs[postScript]);
-    const changelog = readFileSync(join(root, "CHANGELOG.md"));
-    assert.notDeepEqual(changelog, previousChangelog);
-    assert.match(changelog.toString("utf8"), /Imported tracker witness/);
-    assert.equal(run("git", "diff", "--name-only", "--", "CHANGELOG.md"), "");
+    // The reusable workflows restore CHANGELOG.md after the hook, so the hook must neither write nor stage it.
+    assert.deepEqual(readFileSync(join(root, "CHANGELOG.md")), previousChangelog);
+    assert.equal(run("git", "diff", "--name-only", "HEAD", "--", "CHANGELOG.md"), "");
     run("git", "add", "--", inputs["generated-paths"]);
-    run("git", "commit", "--only", "-qm", "candidate", "--", ...trackerPaths, "CHANGELOG.md", inputs["generated-paths"]);
+    run("git", "commit", "--only", "-qm", "candidate", "--", ...trackerPaths, inputs["generated-paths"]);
     assert.match(run(process.execPath, writer), /committed bundle.*byte-identical/);
     if (workflow !== "sync") return;
     run("npm", "run", "changelog:check");

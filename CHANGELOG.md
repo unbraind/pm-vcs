@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- GitHub issue sync fails because the self-host bundle contains a changelog that is not committed ([pm-vcs-be9f](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-be9f.toon))
 - Accept the release day that Daily Release writes into the changelog scripts ([pm-vcs-release-date-pin-test](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-release-date-pin-test.toon))
 - Toolchain/pin bump PR fails: publish attestation, Bun CLI initialization, and changelog drift ([pm-vcs-dec-toolchain](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-dec-toolchain.toon))
 - Node 22 release gate fails in annotation fixture cleanup with ENOTEMPTY on PM locks ([pm-vcs-github-c1741e698b48-151](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-151.toon))
