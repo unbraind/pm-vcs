@@ -21,11 +21,11 @@
 - Handle disabled filters and portable execute-bit expectations ([pm-vcs-github-c1741e698b48-267](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-267.toon))
 - Keep Node 26 coverage shards within budget ([pm-vcs-github-c1741e698b48-271](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-271.toon))
 - Validate opened descriptors before native engine reads ([pm-vcs-github-c1741e698b48-241](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-241.toon))
-- Self-host snapshot reader: seven defects found in the post-merge review of the object-database reader ([pm-vcs-github-c1741e698b48-239](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-239.toon))
-- Validate regular input descriptors in CLI file adapters ([pm-vcs-github-c1741e698b48-248](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-248.toon))
+- Fix seven self-host snapshot reader defects ([pm-vcs-github-c1741e698b48-239](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-239.toon))
+- Validate regular file descriptors before CLI input reads ([pm-vcs-github-c1741e698b48-248](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-248.toon))
 - Settle and dispose all owned PM fixtures outside annotation ([pm-vcs-jxe5](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-jxe5.toon))
-- Identity audit can mask Git refusal when the streamed batch stdin gets EPIPE ([pm-vcs-github-c1741e698b48-249](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-249.toon))
-- Self-host no-repository diagnostic test races Git's exit: stdin EPIPE fails the assertion in about 4% of runs ([pm-vcs-github-c1741e698b48-245](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-245.toon))
+- Preserve Git refusal when identity audit stdin breaks ([pm-vcs-github-c1741e698b48-249](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-249.toon))
+- Preserve Git refusal when self-host stdin gets EPIPE ([pm-vcs-github-c1741e698b48-245](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-245.toon))
 - Issue-sync PRs can leave the committed self-host bundle stale ([pm-vcs-github-c1741e698b48-228](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-228.toon))
 - Repair scheduled GitHub issue sync failure ([pm-vcs-issue-sync-1116](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-issue-sync-1116.toon))
 - Keep test children from delivering pm telemetry and Sentry reports ([pm-vcs-rd82](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-rd82.toon))
@@ -53,6 +53,7 @@
 
 ### Closed
 
+- Closed: Restore the published 2026.7.30 changelog section before the next npm release ([pm-vcs-github-c1741e698b48-297](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-297.toon))
 - Closed: Daily gated issue sync is failing ([pm-vcs-github-c1741e698b48-237](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-237.toon))
 - Closed: Dependency Refresh fails before PR creation because Bun is absent ([pm-vcs-github-c1741e698b48-130](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-130.toon))
 - Closed: Text-conflict annotation borrows an unrelated identical line's origin ([pm-vcs-github-c1741e698b48-127](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-127.toon))
@@ -64,6 +65,8 @@
 
 ### Dependencies
 
+- Bump the dependencies group across 1 directory with 3 updates
+- Bump the pm-toolchain group with 2 updates ([#311](https://github.com/unbraind/pm-vcs/pull/311))
 - Bump actions/setup-node from 7.1.0 to 7.2.0 ([#283](https://github.com/unbraind/pm-vcs/pull/283))
 - Bump the pm-toolchain group with 2 updates ([#307](https://github.com/unbraind/pm-vcs/pull/307))
 - Bump the dependencies group across 1 directory with 2 updates ([#305](https://github.com/unbraind/pm-vcs/pull/305))

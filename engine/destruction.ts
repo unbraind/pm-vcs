@@ -536,7 +536,7 @@ function preparePlan(args: Parameters<typeof prepareDestruction>, beforeSnapshot
     const address = addressFor(source, selected?.address);
     const stat = lstatSync(source, { bigint: true, throwIfNoEntry: false });
     if (stat === undefined) {
-      if (entry.destination !== undefined) { const dest = resolve(root, entry.destination); const observed = lstatSync(dest, { bigint: true, throwIfNoEntry: false }); if (observed?.isFile() && identity(observed).split(":").slice(0, 5).join(":") === entry.identity.split(":").slice(0, 5).join(":") && digest(dest, observed) === entry.digest) { entry.status = "moved"; save(entry); return; } }
+      if (entry.destination !== undefined && holdsPlannedFile(resolve(root, entry.destination), entry)) { entry.status = "moved"; save(entry); return; }
       entry.status = "absent"; save(entry); return;
     }
     if ((entry.kind === "directory" ? birth(stat) !== entry.identity.split(":").slice(0, 3).join(":") : identity(stat) !== entry.identity) || digest(source, stat) !== entry.digest) { entry.status = "foreign"; entry.reason = "leaf_replaced"; save(entry); return; }
@@ -803,6 +803,11 @@ export interface DestructionInventory {
   readonly receipts: readonly Omit<DestructionReceipt, "entries">[];
   readonly skipped: readonly { readonly name: string; readonly reason: string }[];
 }
+/** Recognize the exact planned file at its rename target; the rename itself may change only ctime, the last identity field. */
+function holdsPlannedFile(target: string, entry: DestructionEntry): boolean {
+  const observed = lstatSync(target, { bigint: true, throwIfNoEntry: false });
+  return observed?.isFile() === true && identity(observed).split(":").slice(0, 5).join(":") === entry.identity.split(":").slice(0, 5).join(":") && digest(target, observed) === entry.digest;
+}
 /** Observe ended member lifetimes without granting old receipts authority over replacement files. */
 function settleRetiredMembers(intent: Intent): boolean {
   let historical = false;
@@ -811,8 +816,7 @@ function settleRetiredMembers(intent: Intent): boolean {
     const current = lstatSync(resolve(intent.root, entry.path), { bigint: true, throwIfNoEntry: false });
     if (current === undefined) {
       if (entry.kind === "rename") {
-        const target = resolve(intent.root, entry.destination!); const observed = lstatSync(target, { bigint: true, throwIfNoEntry: false });
-        if (observed?.isFile() && identity(observed).split(":").slice(0, 5).join(":") === entry.identity.split(":").slice(0, 5).join(":") && digest(target, observed) === entry.digest) entry.status = "moved";
+        if (holdsPlannedFile(resolve(intent.root, entry.destination!), entry)) entry.status = "moved";
         else { entry.status = "cancelled"; entry.reason = "preconditions_changed"; }
       } else entry.status = "absent";
       historical = true;
