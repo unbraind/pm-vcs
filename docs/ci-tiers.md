@@ -408,3 +408,29 @@ file durations, and refreshes the ledger after a successful local full-depth
 run. New and renamed files get an early slot until they have measurements. The
 initial estimates come from the hosted test log and the quick shard timings in
 `test/ci-shard-times.json`.
+
+### Focused runtime checks
+
+These are elapsed seconds for the selected tests on the shared host with Node
+26. The fast-scratch rows include the effect of moving fixture writes to the
+gate's existing scratch volume. The hosted release suite measures each file at
+full depth independently.
+
+| Test sample | Before (s) | After (s) | Evidence exercised |
+|---|---:|---:|---|
+| Lifecycle, fast scratch | 469.07 | 64.19 | 32 seeds, 384 operations, 125 verdicts, 46 crashes, 8 boundaries |
+| Annotation, batched writes and fast scratch | 123.71 | 19.34 | 200 changes, each ancestry commit read once |
+| Reader resolution, copied preparation | 46.90 | 15.06 | 26 schedules and transition injections across 25 reader APIs |
+| Generated merges, verified input reuse, batched writes and fast scratch | 127.65 | 19.21 | 25 cases, 150 native merges and 50 reference union comparisons |
+| Packed obliteration power loss, replay reuses image discovery | 31.98 | 31.89 | 5,488 boundaries, 538 available images, 25 quick cuts and 50 recovery runs |
+| Pending roots, copied seed graphs | 66.71 | 23.61 | 18 format and representation combinations |
+| Bisect, linear prefixes and batched writes | 36.37 | 13.51 | 200 commits, 160 candidates, six decisions and zero later reads |
+| CDC CLI, original reuse and fast scratch | 274.53 | 73.36 | 9 CDC modes, 4 fixed-size modes, 46 edits and 3 throughput runs |
+| CDC CLI in a checkout with spaces, fast scratch | 235.22 | 72.68 | Same full benchmark, with the original reuse change already applied in both samples |
+
+Temporary product mutations made the focused tests fail for lifecycle pruning,
+annotation's commit read bound, bounded reader output, append-only event
+preservation, power-loss receipts, GC protection of pending roots, bisect
+candidate enumeration, validation of a signed change and CDC mode inventory.
+Missing or misaligned lifecycle parts and filename-ordered scheduling also
+failed their guards.
