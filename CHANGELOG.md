@@ -65,7 +65,7 @@
 
 ### Dependencies
 
-- Bump the dependencies group across 1 directory with 3 updates
+- Bump the dependencies group across 1 directory with 3 updates ([#308](https://github.com/unbraind/pm-vcs/pull/308))
 - Bump the pm-toolchain group with 2 updates ([#311](https://github.com/unbraind/pm-vcs/pull/311))
 - Bump actions/setup-node from 7.1.0 to 7.2.0 ([#283](https://github.com/unbraind/pm-vcs/pull/283))
 - Bump the pm-toolchain group with 2 updates ([#307](https://github.com/unbraind/pm-vcs/pull/307))
