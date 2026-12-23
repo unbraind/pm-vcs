@@ -462,3 +462,81 @@ recover an independent writer at each selected boundary. The slow native
 bisect, pack, composition, reader, derivation and propagation fixtures and
 their measured consumer cases use the gate's fast scratch when available.
 The directory-entry power-loss models keep their regular scratch volume.
+
+### Verified hosted comparison
+
+[Run 51410933270](https://github.com/unbraind/pm-vcs/actions/runs/51410933270)
+passed all four jobs at `4bd0572`. Each ran all 158 release test files and
+reported 100% statements, branches, functions and lines individually for all
+107 files in the coverage gate. Each job's longest file was
+`test/erasure-crash-matrix.test.ts`.
+
+| Runtime | Wrapped release checks (s) | Sum of top-level tests (s) | Reduction against the supplied baseline | Longest file (s) |
+|---|---:|---:|---:|---:|
+| Node 22 / npm | 4,000 | 12,060.96 | 36.3% | 860.0 |
+| Node 22 / Bun | 3,584 | 11,050.59 | 41.7% | 669.9 |
+| Node 26 / npm | 4,023 | 12,206.10 | 35.6% | 851.4 |
+| Node 26 / Bun | 3,084 | 9,430.99 | 50.2% | 596.3 |
+
+The directly comparable Node 26/npm run reduced the wrapped step from 5,666
+to 4,023 seconds and summed test time from 18,943.20 to 12,206.10 seconds.
+The Node test reporter's top-level durations are summed once per test. Child
+tests are already included in their parent, and file startup, setup and
+post-test gates contribute separately to the wrapped step. The four lifecycle
+files took 179.3 to 193.5 seconds each in that run. Their test durations are
+summed in the comparison below.
+
+| Supplied slow test | Before (s) | After (s) |
+|---|---:|---:|
+| Lifecycle, all four parts | 2,434.23 | 750.36 |
+| Annotation history | 1,065.92 | 132.88 |
+| Reader transition schedules | 765.81 | 97.58 |
+| Generated event histories | 599.07 | 67.00 |
+| Packed obliteration power loss | 545.51 | 783.32 |
+| Pending-root model | 474.93 | 167.28 |
+| Packed SDK10 composition consumers | 383.76 | 155.45 |
+| Bisect history | 357.44 | 36.63 |
+| Signature receipt retention | 324.11 | 105.49 |
+| Interrupted-unpack journal SIGKILLs | 312.20 | 483.45 |
+| Benchmark CLI | 311.76 | 71.64 |
+| Benchmark CLI in checkout with spaces | 297.68 | 68.83 |
+| Packed CLI literal inputs | 270.80 | 387.66 |
+| Repack power loss | 267.98 | 364.84 |
+| Obliteration power loss | 263.65 | 383.71 |
+| Native signed changes | 187.16 | 74.20 |
+| Pinned-reader retirement boundaries | 184.47 | 102.38 |
+| Relative-root GC SIGKILLs | 171.44 | 118.89 |
+| Packed move-planning consumers | 169.96 | 152.78 |
+| Large-manifest JSON header repair | 140.12 | 93.94 |
+| Packed GC power loss | 130.08 | 156.15 |
+| GC SIGKILLs | 125.77 | 48.89 |
+| Retired-instance journal SIGKILLs | 119.40 | 177.06 |
+| Purge journal and unlink SIGKILLs | 119.07 | 190.93 |
+| Relative-root unpack SIGKILLs | 114.07 | 95.54 |
+| Seeded root spelling model | 103.40 | 76.80 |
+| Foreign-store refusals | 92.95 | 95.60 |
+| Bounded synthetic-length seek | 81.58 | 97.14 |
+| Unpack SIGKILLs | 81.26 | 33.42 |
+| GC-anywhere histories | 78.23 | 15.73 |
+
+The full Node 26/npm runs reported the same evidence in both versions.
+
+- Lifecycle ran 512 seeds and 6,144 model operations with 2,038 verdicts,
+  759 crashes across eight publication boundaries, and 461 refused links.
+- Reader resolution ran 700 schedules with 572 transition injections. The
+  separate pinned-reader matrix reported 426 native I/O boundary injections.
+- The 20 namespace power-loss scenarios reported the same boundary and image
+  counts in every scenario. Together they covered 46,640 boundaries and
+  restored all 3,007 distinct images, with two recovery replays per image.
+  Packed obliteration accounted for 8,524 boundaries and 538 images.
+- The relative-root pack cases killed 13 compact, 32 unpack, and 45 GC
+  writers and performed two recovery replays per cut. Purge, retired-instance,
+  and interrupted-unpack journals kept all 788, 830, and 1,030 SIGKILL cuts,
+  respectively.
+- Pending-root coverage kept 144 seeded format and representation stores.
+  Bisect kept 2,000 commits, 1,600 candidates, 2,000 setup reads, 10 decisions,
+  and zero additional commit reads during decisions and the final verdict.
+
+The focused pack mutation that disabled GC candidate selection also failed
+before restoration. Full-suite and full-coverage execution took place on the
+hosted runners. The shared host ran one test file at a time.
