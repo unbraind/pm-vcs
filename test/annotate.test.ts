@@ -210,11 +210,14 @@ test(`${testDepth(2000)}-change history reads selected ancestry metadata once an
   const first = edit(repo, "selected.txt", "one\ntwo\n");
   const selected = flattenTree(repo.objects, readCommit(repo.objects, first).tree).get("selected.txt")!;
   let tip = first; const unrelatedPayloads = new Set<ObjectId>(); const ancestors = new Set<ObjectId>([first]);
-  for (let index = 1; index < size; index++) {
-    const payload = repo.objects.write("blob", Buffer.from(`unrelated ${index}`)); unrelatedPayloads.add(payload);
-    const tree = buildTree(repo.objects, new Map([["selected.txt", selected], ["unrelated.txt", { id: payload, mode: "100644", fileId: "e".repeat(32) }]]));
-    tip = writeCommit(repo.objects, { tree, parents: [tip], author, committer: author, message: `unrelated ${index}` }); ancestors.add(tip);
-  }
+  // The graph is fixture setup. Publish its real objects in one writer lease.
+  repo.objects.withWriteLock(() => {
+    for (let index = 1; index < size; index++) {
+      const payload = repo.objects.write("blob", Buffer.from(`unrelated ${index}`)); unrelatedPayloads.add(payload);
+      const tree = buildTree(repo.objects, new Map([["selected.txt", selected], ["unrelated.txt", { id: payload, mode: "100644", fileId: "e".repeat(32) }]]));
+      tip = writeCommit(repo.objects, { tree, parents: [tip], author, committer: author, message: `unrelated ${index}` }); ancestors.add(tip);
+    }
+  });
   const other = writeCommit(repo.objects, { tree: readCommit(repo.objects, first).tree, parents: [], author, committer: author, message: "unrelated ref" });
   repo.refs.compareAndSwap("refs/heads/unrelated", null, other);
   const expectedChange = change(repo, first);
