@@ -434,3 +434,10 @@ preservation, power-loss receipts, GC protection of pending roots, bisect
 candidate enumeration, validation of a signed change and CDC mode inventory.
 Missing or misaligned lifecycle parts and filename-ordered scheduling also
 failed their guards.
+
+The full reader-resolution test took 246.25 seconds locally and exercised 700
+schedules with 572 transition injections, matching the hosted baseline's
+counts. The full packed power-loss file took 948.44 seconds on local fast
+scratch. It traced 7,006 native boundaries and recovered all 956 distinct
+images twice on that volume. Compare the packed power-loss rows in the table
+on the same volume and at the same depth.
