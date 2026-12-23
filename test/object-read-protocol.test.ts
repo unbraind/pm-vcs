@@ -38,6 +38,17 @@ async function fixture() {
   return { repo, live, erased };
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
+/** Clone a settled native store before a scenario performs its own transitions. */
+function copyFixture(template: Fixture): Fixture & { dir: ReturnType<typeof makeTempDir> } {
+  const dir = makeTempDir();
+  try {
+    fs.cpSync(template.repo.root, dir.root, { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
+    return { ...template, repo: Repository.open(dir.root), dir };
+  } catch (error) {
+    dir.cleanup();
+    throw error;
+  }
+}
 type Transition = "compact" | "unpack" | "repack" | "gc";
 const transitions: readonly Transition[] = ["compact", "unpack", "repack", "gc"];
 /** Establish each transition's source representation on the same tracker. */
@@ -135,7 +146,7 @@ test("EVERY reader x EVERY compact/unpack/repack/GC boundary retains live bytes 
 });
 
 test("EVERY reader retries from the top or pins its opened handle when each storage transition interrupts resolution", async (t) => {
-  const f = await fixture(); let cells = 0;
+  const base = await fixture(); let cells = 0;
   const resolutionBoundaries = ["generation-marker","generation","loose","pack-catalog","resolved","pinned","inventory"];
   const schedules = readers.flatMap((reader, index) => transitions.flatMap((kind, kindIndex) => resolutionBoundaries.flatMap((boundary, boundaryIndex) =>
     testDepth(700, 26) === 700 || (kindIndex === index % transitions.length && boundaryIndex === index % resolutionBoundaries.length) ? [{reader, kind, boundary}] : [])));
@@ -145,23 +156,34 @@ test("EVERY reader retries from the top or pins its opened handle when each stor
   assert.equal(new Set(schedules.map(row => row.kind)).size, transitions.length);
   assert.equal(new Set(schedules.map(row => row.boundary)).size, resolutionBoundaries.length);
   const results: { reader: string; kind: Transition; boundary: string; reachable: boolean; injected: boolean }[] = [];
+  const templates = new Map(transitions.map(kind => {
+    const copy = copyFixture(base);
+    temporary.push(copy.dir);
+    prepare(copy, kind);
+    return [kind, copy] as const;
+  }));
   for (const {reader, kind, boundary: requestedBoundary} of schedules) {
-    prepare(f,kind);
-    const reached = new Set<string>();
-    objectReadBoundary.visit = step => { reached.add(step); };
-    verify(reader,f,f.live,false);
-    objectReadBoundary.visit = () => {};
-    const boundary = testDepth(700, 26) < 700 && !reached.has(requestedBoundary)
-      ? resolutionBoundaries.find(step => reached.has(step))! : requestedBoundary;
-    assert.ok(boundary, reader.name + " must reach a resolver boundary");
-    let injected = false;
-    objectReadBoundary.visit = (step) => { if (step !== boundary || injected) return; injected = true; injectedBoundaries.add(step); injectedTransitions.add(kind); objectReadBoundary.visit = () => {}; transition(f,kind); };
-    verify(reader,f,f.live,false); objectReadBoundary.visit = () => {};
-    verify(reader,f,f.erased,true); cells++;
-    const reachable = reached.has(boundary);
-    results.push({ reader: reader.name, kind, boundary, reachable, injected });
-    if (reachable) assert.equal(injected,true,reader.name + "/" + kind + "/" + boundary + " must inject its transition");
-    if (testDepth(700, 26) < 700) assert.equal(injected,true,"every quick row must inject");
+    const f = copyFixture(templates.get(kind)!);
+    try {
+      const reached = new Set<string>();
+      objectReadBoundary.visit = step => { reached.add(step); };
+      verify(reader,f,f.live,false);
+      objectReadBoundary.visit = () => {};
+      const boundary = testDepth(700, 26) < 700 && !reached.has(requestedBoundary)
+        ? resolutionBoundaries.find(step => reached.has(step))! : requestedBoundary;
+      assert.ok(boundary, reader.name + " must reach a resolver boundary");
+      let injected = false;
+      objectReadBoundary.visit = (step) => { if (step !== boundary || injected) return; injected = true; injectedBoundaries.add(step); injectedTransitions.add(kind); objectReadBoundary.visit = () => {}; transition(f,kind); };
+      verify(reader,f,f.live,false); objectReadBoundary.visit = () => {};
+      verify(reader,f,f.erased,true); cells++;
+      const reachable = reached.has(boundary);
+      results.push({ reader: reader.name, kind, boundary, reachable, injected });
+      if (reachable) assert.equal(injected,true,reader.name + "/" + kind + "/" + boundary + " must inject its transition");
+      if (testDepth(700, 26) < 700) assert.equal(injected,true,"every quick row must inject");
+    } finally {
+      objectReadBoundary.visit = () => {};
+      f.dir.cleanup();
+    }
   }
   assert.equal(new Set(results.filter(row => row.injected).map(row => row.reader)).size,readers.length);
   t.diagnostic("per-row injection: " + results.filter(row => row.injected).length + "/" + results.length + " schedules");
