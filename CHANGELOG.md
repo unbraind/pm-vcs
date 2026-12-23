@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- Keep nightly deep run time inside the CI limit ([pm-vcs-yreh](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-yreh.toon))
 - GitHub issue sync fails because the self-host bundle contains a changelog that is not committed ([pm-vcs-be9f](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-be9f.toon))
 - Accept the release day that Daily Release writes into the changelog scripts ([pm-vcs-release-date-pin-test](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-release-date-pin-test.toon))
 - Toolchain/pin bump PR fails: publish attestation, Bun CLI initialization, and changelog drift ([pm-vcs-dec-toolchain](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-dec-toolchain.toon))
