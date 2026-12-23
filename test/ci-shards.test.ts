@@ -198,11 +198,20 @@ test("the selected large fixtures and every seeded lifecycle part use the storag
   for (const [file, volume] of [
     ["test/first-class-conflicts-packed-raw.test.ts", fast],
     ["test/annotate.test.ts", fast],
+    ["test/bisect.test.ts", fast],
     ["test/cdc-benchmark.test.ts", fast],
+    ["test/composition-consumer.test.ts", fast],
+    ["test/composition.test.ts", fast],
+    ["test/derivation-provenance.test.ts", fast],
     ["test/duplicate-events.test.ts", fast],
+    ["test/move-planning-consumer.test.ts", fast],
+    ["test/object-read-protocol.test.ts", fast],
+    ["test/packs.test.ts", fast],
+    ["test/resolution-propagation.test.ts", fast],
     ["test/signatures.test.ts", fast],
     ...Array.from({ length: 4 }, (_, index) => [`test/erasure-lifecycle-part${index + 1}.test.ts`, fast]),
     ["test/erasure-lifecycle.test.ts", parent],
+    ["test/journal-power-obliterate-packed.test.ts", parent],
   ]) {
     const child = spawnSync(process.execPath, ["--input-type=module", "-e", program, file], {
       env: testEnvironment({ TMPDIR: parent, TMP: parent, TEMP: parent, PM_VCS_CRASH_TMPDIR: fast }),

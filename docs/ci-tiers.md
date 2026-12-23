@@ -444,3 +444,21 @@ counts. The full packed power-loss file took 948.44 seconds on local fast
 scratch. It traced 7,006 native boundaries and recovered all 956 distinct
 images twice on that volume. Compare the packed power-loss rows in the table
 on the same volume and at the same depth.
+
+### First hosted comparison
+
+The Node 26/npm leg of run 51388958882 reached the end of Wrapped release
+checks in about 96 minutes. Its top-level test durations summed to 19,736.17
+seconds. The annotation history test took 175.52 seconds, the full reader
+resolution test took 392.00 seconds, and all four lifecycle parts finished
+between 237.36 and 285.30 seconds. The lifecycle totals matched the original
+run, including 461 refused links. Packs, bisect and composition each exceeded
+900 seconds on that runner. Five nested coverage fixture tests failed because
+their scratch copies omitted new runner imports.
+
+The fixture fix gives the nested probes the same runner dependencies. Pack
+crash tests now copy a settled repository per cut and still launch, kill and
+recover an independent writer at each selected boundary. The slow native
+bisect, pack, composition, reader, derivation and propagation fixtures and
+their measured consumer cases use the gate's fast scratch when available.
+The directory-entry power-loss models keep their regular scratch volume.

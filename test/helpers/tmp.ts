@@ -22,11 +22,19 @@ if (process.argv[1]?.endsWith(".test.ts")) {
   const filename = basename(process.argv[1]);
   const fast = /^erasure-lifecycle-part[1-4]\.test\.ts$/.test(filename) || [
     "annotate.test.ts",
+    "bisect.test.ts",
     "cdc-benchmark.test.ts",
+    "composition-consumer.test.ts",
+    "composition.test.ts",
+    "derivation-provenance.test.ts",
     "duplicate-events.test.ts",
     "first-class-conflicts.test.ts",
     "first-class-conflicts-packed-raw.test.ts",
     "first-class-conflicts-consumer.test.ts",
+    "move-planning-consumer.test.ts",
+    "object-read-protocol.test.ts",
+    "packs.test.ts",
+    "resolution-propagation.test.ts",
     "signatures.test.ts",
     "tracker-admission.test.ts",
   ].includes(filename);
