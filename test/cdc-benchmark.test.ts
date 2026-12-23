@@ -14,10 +14,29 @@ import { isMainInvocation } from "../scripts/pm-environment.ts";
 import { execFileSync } from "node:child_process";
 import { makeTempDir, packageRoot } from "./helpers/tmp.ts";
 
+/** Require all benchmark modes and edits in either checkout spelling. */
+function assertBenchmark(output: string): void {
+  const lines = output.split("\n");
+  const cdc = lines.filter(line => line.startsWith("min="));
+  const fixed = lines.filter(line => /^\s*\d+ \|/.test(line));
+  assert.equal(cdc.length, 9);
+  assert.equal(fixed.length, 4);
+  for (const row of [...cdc, ...fixed]) assert.equal(row.match(/%/g)?.length, 3, "front, middle and end reuse are reported");
+  for (const label of ["CDC default", "CDC 12bit", "Fixed 4K"]) {
+    assert.ok(lines.some(line => line.startsWith(`${label}: `) && line.endsWith(" MiB/s)")));
+  }
+  const objectCounts = lines.flatMap(line => {
+    const row = /^(CDC default|Fixed 4K)\s*\|\s*(front|middle|end)\s*\|/.exec(line);
+    return row === null ? [] : [`${row[1]} ${row[2]}`];
+  });
+  assert.deepEqual(objectCounts, ["CDC default", "Fixed 4K"].flatMap(mode => ["front", "middle", "end"].map(position => `${mode} ${position}`)));
+  assert.match(output, /Measured fixed-size reuse: \d+\.\d+%/);
+}
+
 test("the complete benchmark CLI measures real CDC and fixed-size stores", () => {
   const entry = fileURLToPath(new URL("../scripts/cdc-benchmark.ts", import.meta.url));
   const output = execFileSync(process.execPath, [entry], {env: testEnvironment(), encoding: "utf8", timeout: testTime(600_000)});
-  assert.match(output, /Measured fixed-size reuse/);
+  assertBenchmark(output);
 });
 test("benchmark empty stores, directory noise and invocation identity are measured", () => {
   const fixture = makeTempDir();
@@ -56,6 +75,6 @@ test("the benchmark test runs from a checkout path containing spaces", {skip: te
     // complete test here repeated both full benchmark paths a second time.
     const entry = fileURLToPath(pathToFileURL(join(alias, "scripts/cdc-benchmark.ts")));
     const output = execFileSync(process.execPath, [entry], { env, encoding: "utf8", timeout: testTime(600_000) });
-    assert.match(output, /Measured fixed-size reuse/);
+    assertBenchmark(output);
   } finally { fixture.cleanup(); }
 });

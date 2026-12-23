@@ -17,7 +17,7 @@ import { durability } from "../engine/durability.ts";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { constants, cpSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { isMainInvocation } from "./main-invocation.ts";
 
 import { ObjectStore } from "../engine/objects.ts";
@@ -88,6 +88,18 @@ export function measureReuseByObjects(
   writeFn: (store: ObjectStore, content: Buffer) => void,
 ): { reused: number; newFragments: number; totalFragments: number; reuseFraction: number } {
   writeFn(store, content);
+  return measureObjectCountEdit(store, root, content, pos, editSize, writeFn);
+}
+
+/** Measure one edit against an isolated store that already contains the original bytes. */
+function measureObjectCountEdit(
+  store: ObjectStore,
+  root: string,
+  content: Buffer,
+  pos: number,
+  editSize: number,
+  writeFn: Parameters<typeof measureReuseByObjects>[5],
+): ReturnType<typeof measureReuseByObjects> {
   const objectsBefore = countObjects(root);
   const edited = Buffer.concat([
     content.subarray(0, pos),
@@ -130,8 +142,20 @@ export function measureReuse(
   editSize: number,
   writeFn: (store: ObjectStore, content: Buffer) => { manifestId: string; manifest: { fragments: ReadonlyArray<{ id: string; length: number }> } },
 ): { reused: number; newFragments: number; totalFragments: number; reuseFraction: number } {
-  const orig = writeFn(store, content);
-  const origIds = new Set(orig.manifest.fragments.map((f) => f.id));
+  const { fragments } = writeFn(store, content).manifest;
+  return measureFragmentEdit(store, content, pos, editSize, writeFn, new Set(fragments.map(fragment => fragment.id)), fragments.length);
+}
+
+/** Compare one real edit with the already-published original fragment sequence. */
+function measureFragmentEdit(
+  store: ObjectStore,
+  content: Buffer,
+  pos: number,
+  editSize: number,
+  writeFn: Parameters<typeof measureReuse>[4],
+  originalIds: ReadonlySet<string>,
+  totalFragments: number,
+): ReturnType<typeof measureReuse> {
   const edited = Buffer.concat([
     content.subarray(0, pos),
     randomBytes(editSize),
@@ -140,9 +164,8 @@ export function measureReuse(
   const editedResult = writeFn(store, edited);
   let reused = 0;
   for (const f of editedResult.manifest.fragments) {
-    if (origIds.has(f.id)) reused++;
+    if (originalIds.has(f.id)) reused++;
   }
-  const totalFragments = orig.manifest.fragments.length;
   const newFragments = editedResult.manifest.fragments.length - reused;
   return {
     reused,
@@ -168,9 +191,11 @@ function formattedReuse(
   corpus: Buffer,
   editSize: number,
   writeFn: Parameters<typeof measureReuse>[4],
+  original: readonly { readonly id: string }[],
 ): string {
+  const originalIds = new Set(original.map(fragment => fragment.id));
   const [front, mid, end] = [0, Math.floor(corpus.length / 2), corpus.length]
-    .map((position) => measureReuse(store, corpus, position, editSize, writeFn).reuseFraction * 100);
+    .map((position) => measureFragmentEdit(store, corpus, position, editSize, writeFn, originalIds, original.length).reuseFraction * 100);
   return `${fmt(front).padStart(10)}% | ${fmt(mid).padStart(8)}% | ${fmt(end).padStart(8)}%`;
 }
 
@@ -214,13 +239,13 @@ export function main(): void {
       let maxChunk = 0;
       for (const f of result.manifest.fragments) if (f.length > maxChunk) maxChunk = f.length;
 
-      const reuse = formattedReuse(store, corpus, editSize, (s, c) => writeCdcFragmented(s, c, params));
+      const reuse = formattedReuse(store, corpus, editSize, (s, c) => writeCdcFragmented(s, c, params), result.manifest.fragments);
 
       console.log(
         `${name.padEnd(38)} | ${fmt(avgChunk).padStart(7)} | ${String(result.manifest.fragments.length).padStart(5)} | ` +
         `${reuse} | ${maxChunk}`,
       );
-      durability.remove(dir, { recursive: true, force: true });
+      durability.discardTemporary(dir);
     }
 
     console.log("\n--- Fixed-size controls ---");
@@ -232,13 +257,13 @@ export function main(): void {
       const store = new ObjectStore(join(dir, "objects"));
       const result = writeFragmented(store, corpus, size);
 
-      const reuse = formattedReuse(store, corpus, editSize, (s, c) => writeFragmented(s, c, size));
+      const reuse = formattedReuse(store, corpus, editSize, (s, c) => writeFragmented(s, c, size), result.manifest.fragments);
 
       console.log(
         `${String(size).padStart(12)} | ${String(result.manifest.fragments.length).padStart(5)} | ` +
         reuse,
       );
-      durability.remove(dir, { recursive: true, force: true });
+      durability.discardTemporary(dir);
     }
 
     console.log("\n--- Write throughput ---");
@@ -257,7 +282,7 @@ export function main(): void {
       const elapsed = performance.now() - start;
       const mbPerSec = (1024 * 1024) / (elapsed / 1000) / (1024 * 1024);
       console.log(`${name}: ${fmt(elapsed)} ms (${fmt(mbPerSec)} MiB/s)`);
-      durability.remove(dir, { recursive: true, force: true });
+      durability.discardTemporary(dir);
     }
 
     {
@@ -268,7 +293,7 @@ export function main(): void {
       const elapsed = performance.now() - start;
       const mbPerSec = (1024 * 1024) / (elapsed / 1000) / (1024 * 1024);
       console.log(`Fixed 4K: ${fmt(elapsed)} ms (${fmt(mbPerSec)} MiB/s)`);
-      durability.remove(dir, { recursive: true, force: true });
+      durability.discardTemporary(dir);
     }
 
     // Object-count-based reuse (same method the tests use) for CDC default vs fixed-size.
@@ -279,33 +304,37 @@ export function main(): void {
       ["CDC default", (s: ObjectStore, c: Buffer) => writeCdcFragmented(s, c, DEFAULT_CDC_PARAMS)] as const,
       ["Fixed 4K", (s: ObjectStore, c: Buffer) => writeFragmented(s, c, 4096)] as const,
     ]) {
+      const baseline = mkdtempSync(join(tmpRoot, "baseline-"));
+      writeFn(new ObjectStore(join(baseline, "objects")), corpus);
+      /** Give each edit the same physical set of original objects for its count. */
+      const measure = (position: number): ReturnType<typeof measureReuseByObjects> => {
+        const dir = mkdtempSync(join(tmpRoot, "obj-"));
+        try {
+          cpSync(baseline, dir, { recursive: true, mode: constants.COPYFILE_FICLONE });
+          return measureObjectCountEdit(new ObjectStore(join(dir, "objects")), dir, corpus, position, editSize, writeFn);
+        } finally {
+          durability.discardTemporary(dir);
+        }
+      };
       for (const [posLabel, pos] of [
         ["front", 0],
         ["middle", Math.floor(corpusSize / 2)],
         ["end", corpusSize],
       ] as const) {
-        const dir = mkdtempSync(join(tmpRoot, "obj-"));
-        const store = new ObjectStore(join(dir, "objects"));
-        // The tested measurement produces the table, so the published numbers
-        // cannot drift from the code the reuse tests exercise.
-        const { totalFragments, newFragments, reused, reuseFraction } = measureReuseByObjects(store, dir, corpus, pos, editSize, writeFn);
+        const { totalFragments, newFragments, reused, reuseFraction } = measure(pos);
         console.log(
           `${label.padEnd(12)} | ${posLabel.padEnd(5)} | ${String(totalFragments).padStart(9)} | ${String(newFragments).padStart(12)} | ${String(reused).padStart(6)} | ${fmt(reuseFraction * 100).padStart(13)}%`,
         );
-        durability.remove(dir, { recursive: true, force: true });
       }
+      if (label === "Fixed 4K") console.log(`Measured fixed-size reuse: ${fmt(measure(0).reuseFraction * 100)}%`);
+      durability.discardTemporary(baseline);
     }
-
-    const measuredDir = mkdtempSync(join(tmpRoot, "measured-"));
-    const measuredStore = new ObjectStore(join(measuredDir, "objects"));
-    const measured = measureReuseByObjects(measuredStore, measuredDir, corpus, 0, editSize, (store, bytes) => { writeFragmented(store, bytes, 4096); });
-    console.log(`Measured fixed-size reuse: ${fmt(measured.reuseFraction * 100)}%`);
 
     console.log("\n=== Conclusion ===");
     console.log("DEFAULT_CDC_PARAMS: min=512, max=65536, mask=0x1fff (13-bit)");
     console.log("These give the best reuse-vs-fragment-count tradeoff on the test corpus.");
   } finally {
-    durability.remove(tmpRoot, { recursive: true, force: true });
+    durability.discardTemporary(tmpRoot);
   }
 }
 
