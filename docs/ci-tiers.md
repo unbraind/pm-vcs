@@ -377,8 +377,10 @@ floor for every other file queued behind it. The nightly runs of 2026-12-22 and
 The seeded lifecycle model now runs in four part files,
 `test/erasure-lifecycle-part1.test.ts` to `part4`, through one shared model in
 `test/helpers/lifecycle-model.ts`. The parts cover seeds 1..128, 129..256,
-257..384 and 385..512; they are cut only at the 16-seed repository rebuild, so a
-part sees exactly the state the single file saw at that seed. A guard test in
+257..384 and 385..512. Each part starts at a 16-seed repository rebuild. The
+model clears the injected files and prunes the instance slots at the end of
+each seed. Its generation numbers are compared within each path's lifetime.
+A guard test in
 `test/erasure-lifecycle.test.ts` requires every part file, checks that the ranges
 neither overlap nor leave a gap, and derives the whole-range counters from the
 generator alone: 6144 model operations, 2038 checked verdicts, 759 crashes over
@@ -386,6 +388,18 @@ eight publication boundaries and four injected instance/payload pairs, the total
 the single file reported in that run. Each part asserts its own observed counters
 against the generator's prediction for its range, so the parts sum to those totals
 exactly. Part 1 runs seeds 1 through 25 at quick depth.
+
+The lifecycle parts use the storage gate's existing fast scratch volume when
+available. Both the repositories and their recovery ledgers live in the
+process-owned scratch directory. The lifecycle model still executes native
+storage operations and exercises each publication boundary.
+
+On the shared host, the same 32 seeds took 469.07 seconds on the ordinary
+volume and 64.19 seconds on fast scratch. Both samples reported 384 model
+operations, 125 verdicts, 46 crashes, eight publication boundaries, four
+instance and payload pairs and 31 refused links. The profiler attributed
+375.03 seconds of the disk run to `fsync` and 0.85 seconds to inventory reads.
+Extrapolating the fast sample gives about 257 seconds for one 128-seed part.
 
 `test/helpers/release-suite.ts` starts the longest measured files first within
 each batch. Node runs each file in its own process and fills each slot as it

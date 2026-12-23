@@ -6,11 +6,11 @@ status: in_progress
 priority: 1
 tags[3]: ci,performance,testing
 created_at: "2026-12-23T15:21:43.910Z"
-updated_at: "2026-12-23T16:52:27.761Z"
+updated_at: "2026-12-23T16:54:29.485Z"
 assignee: codex-sol
 claim_principal: codex-sol
 author: pi-glm
-comments[9]{created_at,author,text}:
+comments[10]{created_at,author,text}:
   "2026-12-23T16:02:28.976Z",pi-glm,"Baseline (CI Deep run 51182334216, Node 26 + npm, four files at once): the ordinary batch took 4804 s for 18943 s of top-level test time, i.e. the four slots were busy nearly the whole run, so the job length is dominated by total test time plus the one 2434 s file. Per-file totals were reconstructed from that job log.\n\nPlan: (1) move the 512-seed lifecycle model into test/helpers/lifecycle-model.ts and run seeds 1..128, 129..256, 257..384, 385..512 in four part files; a guard test checks the part files exist and the ranges neither overlap nor leave a gap, and a cheap generator-derived prediction proves the whole-range counters. Baseline diagnostics: 512 seeds, 6144 model operations, 2038 checked verdicts, 759 crashes across 8 boundaries, 461 refused links; these equal the generator prediction exactly. (2) Release suite order: longest measured file first, ledger written by the suite itself. (3) Profiles of the next slowest files at reduced depth, one file at a time."
   "2026-12-23T16:14:02.885Z",codex-sol,"Continuation verified the hosted timing ledger and the 128-seed part 1 sample: 723.88 seconds, 1,536 operations, 512 verdicts, 191 crashes across eight boundaries, and 111 refused links. The branch had no remote ref or PR. The continuation publishes commits to the named branch and leaves this item open."
   "2026-12-23T16:20:08.163Z",codex-sol,"Lifecycle now has four 128-seed files and retains seeds 1–25 at quick depth. The guard checks both depths and the full totals: 512 seeds, 6,144 operations, 2,038 verdicts, 759 crashes, eight boundaries and four payload/instance pairs. Removing part 4, overlapping ranges and gapping ranges each failed the guard. Rejecting legitimate retired-instance pruning in the loaded engine failed part 1. Reversing the intended release file order failed the scheduler test. Both linked tests passed and the scheduler also passed on Node 22.18 with CI enabled."
@@ -20,12 +20,14 @@ comments[9]{created_at,author,text}:
   "2026-12-23T16:51:15.825Z",codex-sol,"Generated-history quick sample fell from 127.65 to 55.25 seconds for 25 seeds, 150 native merges and 50 reference union comparisons. The engine verifies duplicate merge input addresses once under its lease, assigns independent path maps to the merge sides, and reuses materialized bytes for the same object. Fixture setup publishes under one writer lease."
   "2026-12-23T16:51:52.516Z",codex-sol,"Pending-root quick sample fell from 66.71 to 23.61 seconds for the same 18 format/representation stores. Each seed now supplies one quiescent graph template. Every row still writes its own pending root, exercises its loose or packed store, checks read-only preview, applies GC twice and verifies recovery and release. Full depth remains 144 stores."
   "2026-12-23T16:52:27.760Z",codex-sol,"Bisect quick sample fell from 36.37 to 13.51 seconds. Both runs reported 200 commits, 160 candidates, 200 setup reads, six decisions and zero later reads. Linear ancestry now uses the candidate prefix and still picks the same split. Divergent graphs retain explicit ancestry. The real fixture commits share one writer lease."
-files[18]{path,scope}:
+  "2026-12-23T16:54:29.484Z",codex-sol,"For the same 32 seeds, disk scratch took 469.07 seconds and the existing job-owned fast volume took 64.19 seconds. Both samples observed 384 operations, 125 verdicts, 46 crashes at eight boundaries, four instance/payload pairs and 31 refused links. The baseline profiler measured 375.03 seconds in fsync and 0.85 seconds in 931 inventory walks. The resolution is fixture placement, with the real storage paths and unchanged lifecycle model. The routing test passed below the home directory."
+files[20]{path,scope}:
   engine/bisect.ts,project
   engine/rewrite.ts,project
   test/annotate.test.ts,project
   test/bisect.test.ts,project
   test/ci-codeql.test.ts,project
+  test/ci-shards.test.ts,project
   test/duplicate-events.test.ts,project
   test/erasure-lifecycle-part1.test.ts,project
   test/erasure-lifecycle-part2.test.ts,project
@@ -36,10 +38,11 @@ files[18]{path,scope}:
   test/helpers/lifecycle-model.ts,project
   test/helpers/namespace-power-loss.ts,project
   test/helpers/release-suite.ts,project
+  test/helpers/tmp.ts,project
   test/object-read-protocol.test.ts,project
   test/ref-publication-recovery.test.ts,project
   test/release-durations.json,project
-tests[8]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[9]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-name-pattern='lifecycle (parts cover|generator explores)' test/erasure-lifecycle.test.ts,project,codex-sol,"2026-12-23T16:18:19.025Z",local_mutation,perf/deep-test-time
   node --test test/ci-codeql.test.ts,project,codex-sol,"2026-12-23T16:18:20.229Z",local_mutation,perf/deep-test-time
   PM_TEST_DEPTH=quick node --expose-gc --no-concurrent-array-buffer-sweeping --test --test-name-pattern='change history reads' test/annotate.test.ts,project,codex-sol,"2026-12-23T16:24:17.071Z",local_mutation,perf/deep-test-time
@@ -48,6 +51,7 @@ tests[8]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TEST_DEPTH=quick node --expose-gc --no-concurrent-array-buffer-sweeping --test --test-name-pattern='generated histories agree' test/duplicate-events.test.ts,project,codex-sol,"2026-12-23T16:51:14.377Z",local_mutation,perf/deep-test-time
   PM_TEST_DEPTH=quick node --expose-gc --no-concurrent-array-buffer-sweeping --test --test-name-pattern='seeded pending-root model' test/ref-publication-recovery.test.ts,project,codex-sol,"2026-12-23T16:51:51.661Z",local_mutation,perf/deep-test-time
   PM_TEST_DEPTH=quick node --expose-gc --no-concurrent-array-buffer-sweeping --test --test-name-pattern='commit bisect reads' test/bisect.test.ts,project,codex-sol,"2026-12-23T16:52:26.328Z",local_mutation,perf/deep-test-time
+  node --test --test-name-pattern='fast scratch' test/ci-shards.test.ts,project,codex-sol,"2026-12-23T16:54:27.661Z",local_mutation,perf/deep-test-time
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
 body: ""

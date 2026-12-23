@@ -187,20 +187,26 @@ test("balanced shards discover every test once and fit the measured coverage bud
   assert.ok(groups.some(files => files.length === 1 && files[0] === "test/first-class-conflicts-packed-raw.test.ts"), "the packed raw case has a shard to itself");
 });
 
-test("the expensive packed case uses the storage gate's fast scratch", t => {
+test("the packed case and each seeded lifecycle part use the storage gate's fast scratch", t => {
   const parent = mkdtempSync(join(tmpdir(), "packed-ci-scratch-"));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
   const fast = join(parent, "fast");
   mkdirSync(fast);
-  const program = `process.argv[1] = 'test/first-class-conflicts-packed-raw.test.ts';
+  const program = `
     await import(${JSON.stringify(new URL("./helpers/tmp.ts", import.meta.url).href)});
     process.stdout.write(process.env.TMPDIR);`;
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", program], {
-    env: testEnvironment({ TMPDIR: parent, TMP: parent, TEMP: parent, PM_VCS_CRASH_TMPDIR: fast }),
-    encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL",
-  });
-  assert.equal(child.status, 0, child.stderr);
-  assert.equal(join(child.stdout, ".."), realpathSync(fast));
+  for (const [file, volume] of [
+    ["test/first-class-conflicts-packed-raw.test.ts", fast],
+    ...Array.from({ length: 4 }, (_, index) => [`test/erasure-lifecycle-part${index + 1}.test.ts`, fast]),
+    ["test/erasure-lifecycle.test.ts", parent],
+  ]) {
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", program, file], {
+      env: testEnvironment({ TMPDIR: parent, TMP: parent, TEMP: parent, PM_VCS_CRASH_TMPDIR: fast }),
+      encoding: "utf8", timeout: 15_000, killSignal: "SIGKILL",
+    });
+    assert.equal(child.status, 0, child.stderr);
+    assert.equal(join(child.stdout, ".."), realpathSync(volume));
+  }
 });
 
 test("the race suite deadline can report a blocked main thread and cleans up on success", t => {
