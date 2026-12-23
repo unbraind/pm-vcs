@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- Keep nightly deep run time inside the CI limit ([pm-vcs-yreh](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-yreh.toon))
 - GitHub issue sync fails because the self-host bundle contains a changelog that is not committed ([pm-vcs-be9f](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-be9f.toon))
 - Accept the release day that Daily Release writes into the changelog scripts ([pm-vcs-release-date-pin-test](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-release-date-pin-test.toon))
 - Toolchain/pin bump PR fails: publish attestation, Bun CLI initialization, and changelog drift ([pm-vcs-dec-toolchain](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-dec-toolchain.toon))
@@ -65,7 +66,7 @@
 
 ### Dependencies
 
-- Bump the dependencies group across 1 directory with 3 updates
+- Bump the dependencies group across 1 directory with 3 updates ([#308](https://github.com/unbraind/pm-vcs/pull/308))
 - Bump the pm-toolchain group with 2 updates ([#311](https://github.com/unbraind/pm-vcs/pull/311))
 - Bump actions/setup-node from 7.1.0 to 7.2.0 ([#283](https://github.com/unbraind/pm-vcs/pull/283))
 - Bump the pm-toolchain group with 2 updates ([#307](https://github.com/unbraind/pm-vcs/pull/307))

@@ -2,13 +2,14 @@ import "./helpers/isolate-session.ts";
 import { testDepth } from "./support/depth.ts";
 import { assertCompleteCuts } from "./helpers/crash-matrix.ts";
 import { lifecycleSequence } from "./helpers/lifecycle-sequences.ts";
+import { expectedLifecycleModel, lifecycleCrashSteps, lifecycleParts, lifecycleRebuildSeeds, lifecycleSeedRange } from "./helpers/lifecycle-model.ts";
 import { testEnvironment } from "./helpers/test-environment.ts";
 /** Durable purge authority follows owned file/root lifetimes on real non-git repositories. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { createHash } from "node:crypto";
-import fs, { cpSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { afterEach, mock, test } from "node:test";
 import { fixture, foreign, retiredPending, interruptedUnpack, cleanupFixtures } from "./helpers/lifecycle-fixtures.ts";
@@ -103,74 +104,26 @@ test("lifecycle generator explores every instance and payload pair across 512 re
  assert.deepEqual([...pairs].sort(), [0, 1, 2, 3]);
 });
 
-test("512 seeded lifecycle sequences always match an independent accountability model and converge when clean", async t => {
-  const f = await fixture(); let repo = f.repo; repo.obliterate(f.id, "erase-fixture", "model_cleanup", new Date(1));
-  type Slot = { path: string; state: "active" | "retired" | "absent"; present: boolean; epoch: number };
-  const slots: Slot[] = [0, 1].map(index => ({ path: join(f.dir.root, `instance-${index}`), state: "absent", present: false, epoch: 0 }));
-  const files = new Map<string, { root: number; epoch: number; revision: number }>(); const plans = new Map<string, { root: number; epoch: number; revision: number }>();
-  let serial = 0; let cuts = 0; let verdicts = 0; let operations = 0; let blockedLinks = 0; const cutSteps = new Set<string>(); const injectedPairs = new Set<number>();
-  const crashSteps = ["purge-planned", "purge-check", "purge-deleted", "purge-recorded", "pending", "storage-verified", "completed", "receipt"];
-  /** The model knows instance lifecycle and file generations, without reading the production purge journal. */
-  const scoped = (root: number): boolean => root < 0 || slots[root].state !== "absent";
-  /** Explicit root removal destroys exactly this model root's bytes. */
-  const remove = (index: number): void => {
-    const slot = slots[index]; if (slot.state === "active") repo.unlinkInstance(`slot-${index}`);
-    if (slot.state !== "absent") slot.state = "retired";
-    rmSync(slot.path, { recursive: true, force: true }); slot.present = false;
-    for (const [path, file] of files) if (file.root === index) files.delete(path);
-  };
-  /** Scope reduction is an explicit native administrative operation; historical receipt entries are not edited. */
-  const prune = (index: number): void => { const slot = slots[index]; if (slot.state === "retired") { remove(index); repo.pruneRetiredInstance(relative(repo.root, slot.path), "erase-fixture", "model_prune", new Date(1)); slot.state = "absent"; slot.epoch++; } };
-  /** Reusing the same instance name creates a new root generation. */
-  const add = (index: number): void => {
-    remove(index); prune(index); const slot = slots[index];
-    try { repo.linkInstance(`slot-${index}`, slot.path, { branch: "main" }); }
-    catch (failure) {
-      assert.ok(failure instanceof Error && "code" in failure && failure.code === "erasure_incomplete");
-      assert.ok(repo.objects.denials().some(denial => denial.pending)); assert.equal(existsSync(slot.path), false); assert.equal(repo.listInstances().some(instance => instance.name === `slot-${index}`), false); blockedLinks++; return;
+test("lifecycle parts cover the configured seed range exactly once at rebuild boundaries and reproduce the whole-range counters", () => {
+  assert.equal(lifecycleParts, 4);
+  const present = readdirSync(join(packageRoot, "test")).filter(name => /^erasure-lifecycle-part\d+\.test\.ts$/.test(name)).sort();
+  assert.deepEqual(present, Array.from({ length: lifecycleParts }, (_, part) => `erasure-lifecycle-part${part + 1}.test.ts`), "every lifecycle part file exists");
+  for (const depth of [25, 512]) {
+    const ranges = Array.from({ length: lifecycleParts }, (_, part) => lifecycleSeedRange(part, depth));
+    let next = 1;
+    for (const { first, last } of ranges) {
+      assert.equal(first, next, "no gap or overlap between lifecycle parts");
+      assert.ok(last < first || (first - 1) % lifecycleRebuildSeeds === 0, "a nonempty part starts at a repository rebuild");
+      next = last + 1;
     }
-    slot.state = "active"; slot.present = true; slot.epoch++;
-  };
-  /** Inject arbitrary raw or truncated encoded foreign bytes, with and without the selected payload. */
-  const inject = (index: number, seed: number): void => {
-    const root = index < 0 ? repo.objects.storageRoot() : join(slots[index].path, ".pmvcs/objects"); const path = foreign(root, `foreign-${serial++}`);
-    writeFileSync(path, Buffer.concat([Buffer.alloc(seed % 23, seed % 255), Buffer.from(seed % 2 ? "selected first lifecycle payload 783629" : "unrelated foreign bytes")]));
-    files.set(path, { root: index, epoch: index < 0 ? 0 : slots[index].epoch, revision: serial });
-  };
-  /** Reference verdict: complete instance scope and every unaccounted file either absent or exactly authorized. */
-  const expected = (purge: boolean): boolean => !slots.some(slot => slot.state !== "absent" && !slot.present) && [...files].every(([path, file]) => !scoped(file.root) || purge || JSON.stringify(plans.get(path)) === JSON.stringify(file));
-  /** Observe actual completed unlink boundaries to update the independent physical model, including interrupted writes. */
-  const observe = (step: string, path: string): void => { if (["purge-planned", "purge-set-persisted"].includes(step) && files.has(path)) plans.set(path, { ...files.get(path)! }); if (step === "purge-deleted") files.delete(path); };
-  /** Execute the real public SDK operation; a model crash reconstructs the repository before the next operation. */
-  const obliterate = (purge: boolean, crash?: string): void => {
-    const verdict = expected(purge); const error = new ErasureStorageRefusal("unverifiable", "temporary-storage"); let actual = true;
-    accountabilityBoundary.visit = (step, path) => { observe(step, path); if (step === crash) { cutSteps.add(step); throw error; } };
-    erasureScanBoundary.visit = step => { if (step === crash) { cutSteps.add(step); throw error; } };
-    try { repo.obliterate(f.id, "erase-fixture", "model_cleanup", new Date(1), { purgeUnaccounted: purge }); }
-    catch (failure) { if (failure === error) { cuts++; repo = Repository.open(repo.root); return; } assert.ok(failure instanceof Error && "code" in failure && ["unverifiable", "unbound_instance"].includes(String(failure.code)), String(failure)); actual = false; }
-    finally { accountabilityBoundary.visit = () => {}; erasureScanBoundary.visit = () => {}; }
-    assert.equal(actual, verdict, `model verdict at operation ${operations}: ${JSON.stringify({ purge, slots: slots.map(({state,present,epoch})=>({state,present,epoch})), files: [...files].map(([path,file])=>({name:relative(repo.root,path), ...file, planned:plans.get(path)})) })}`); verdicts++;
-  };
-  for (let seed = 1; seed <= testDepth(512, 25); seed++) {
-    if ((seed - 1) % 16 === 0) {
-      const root = join(f.dir.root, `model-${(seed - 1) / 16}`); mkdirSync(root); cpSync(join(f.repo.root, ".pmvcs"), join(root, ".pmvcs"), { recursive: true }); cpSync(join(f.repo.root, "second"), join(root, "second")); repo = Repository.open(root);
+    assert.equal(next, depth + 1, "every seed through the configured depth runs once");
+    const whole = expectedLifecycleModel(1, depth);
+    const parts = ranges.map(({ first, last }) => expectedLifecycleModel(first, last));
+    for (const counter of ["seeds", "operations", "verdicts", "crashes"] as const) {
+      assert.equal(parts.reduce((sum, part) => sum + part[counter], 0), whole[counter], `${counter} sum to the whole range`);
     }
-    for (const { op, index, noise } of lifecycleSequence(seed)) {
-      operations++;
-      if (op === 0 || op === 3) add(index);
-      if (op === 1) remove(index);
-      if (op === 2) prune(index);
-      if (op === 4) obliterate(true);
-      if (op === 5) obliterate(false);
-      if (op === 6) { const payloadSeed = noise!; injectedPairs.add(index * 2 + payloadSeed % 2); inject(slots[index].present ? index : -1, payloadSeed); }
-      if (op === 7) { for (let slot = 0; slot < slots.length; slot++) if (!slots[slot].present) prune(slot); inject(-1, noise!); obliterate(true, crashSteps[(seed - 1) % crashSteps.length]); }
-    }
-    for (let index = 0; index < slots.length; index++) { remove(index); prune(index); }
-    for (const [path] of files) { rmSync(path, { force: true }); files.delete(path); }
-    assert.equal(expected(false), true); obliterate(false);
-    assert.equal(repo.objects.denials().find(entry => entry.tombstone.fileId === f.id)!.pending, false);
+    assert.deepEqual([...new Set(parts.flatMap(part => part.boundaries))].sort(), [...lifecycleCrashSteps].sort());
+    assert.deepEqual([...new Set(parts.flatMap(part => part.pairs))].sort(), [0, 1, 2, 3]);
+    if (depth === 512) assert.deepEqual([whole.operations, whole.verdicts, whole.crashes], [6144, 2038, 759]);
   }
-  assert.equal(injectedPairs.size, 4, "All instance/payload pairs must occur independently");
-  assert.equal(cutSteps.size, crashSteps.length); assert.ok(cuts >= testDepth(512, 25)); assert.equal(repo.operations.read().filter(entry => entry.command === "obliterate").length, 1);
-  t.diagnostic(`${testDepth(512, 25)} seeds (1..${testDepth(512, 25)}), ${operations} model operations, ${verdicts} checked verdicts, ${cuts} crashes across all ${cutSteps.size} publication boundaries, ${blockedLinks} refused payload-materializing links while erasure was pending; every sequence ends with a successful clean-store retry`);
 });

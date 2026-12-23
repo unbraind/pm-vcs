@@ -364,3 +364,179 @@ The core/consumer split and refreshed conservative costs above correct this
 observed imbalance. The first run certifies coverage and the test inventory;
 it does not certify the revised placement or prove every shard meets twelve
 minutes. Fresh hosted timings are recorded in the tracker and PR body.
+
+## Deep run order and the seeded lifecycle split (December 23)
+
+[Run 51182334216](https://github.com/unbraind/pm-vcs/actions/runs/51182334216)
+(Node 26, npm) spent 4804 seconds in the ordinary batch against 18943 seconds of
+summed top-level test time: four slots stayed busy from the first minute to the
+last, so the job length follows total test time, and one 2434-second file set the
+floor for every other file queued behind it. The nightly runs of 2026-12-22 and
+2026-12-23 were cancelled at the 120-minute limit on a slower hosted machine.
+
+The seeded lifecycle model now runs in four part files,
+`test/erasure-lifecycle-part1.test.ts` to `part4`, through one shared model in
+`test/helpers/lifecycle-model.ts`. The parts cover seeds 1..128, 129..256,
+257..384 and 385..512. Each part starts at a 16-seed repository rebuild. The
+model clears the injected files and prunes the instance slots at the end of
+each seed. Its generation numbers are compared within each path's lifetime.
+A guard test in
+`test/erasure-lifecycle.test.ts` requires every part file, checks that the ranges
+neither overlap nor leave a gap, and derives the whole-range counters from the
+generator alone: 6144 model operations, 2038 checked verdicts, 759 crashes over
+eight publication boundaries and four injected instance/payload pairs, the totals
+the single file reported in that run. Each part asserts its own observed counters
+against the generator's prediction for its range, so the parts sum to those totals
+exactly. Part 1 runs seeds 1 through 25 at quick depth.
+
+The lifecycle parts use the storage gate's existing fast scratch volume when
+available. Both the repositories and their recovery ledgers live in the
+process-owned scratch directory. The lifecycle model still executes native
+storage operations and exercises each publication boundary.
+
+On the shared host, the same 32 seeds took 469.07 seconds on the ordinary
+volume and 64.19 seconds on fast scratch. Both samples reported 384 model
+operations, 125 verdicts, 46 crashes, eight publication boundaries, four
+instance and payload pairs and 31 refused links. The profiler attributed
+375.03 seconds of the disk run to `fsync` and 0.85 seconds to inventory reads.
+Extrapolating the fast sample gives about 257 seconds for one 128-seed part.
+
+`test/helpers/release-suite.ts` starts the longest measured files first within
+each batch. Node runs each file in its own process and fills each slot as it
+becomes free. The suite reads `test/release-durations.json`, prints measured
+file durations, and refreshes the ledger after a successful local full-depth
+run. New and renamed files get an early slot until they have measurements. The
+initial estimates come from the hosted test log and the quick shard timings in
+`test/ci-shard-times.json`. The timing ledger was refreshed with the median
+for 156 files from the three completed hosted legs of
+[run 51388958882](https://github.com/unbraind/pm-vcs/actions/runs/51388958882)
+that had published measurements before the rerun.
+
+### Focused runtime checks
+
+These are elapsed seconds for the selected tests on the shared host with Node
+26. The fast-scratch rows include the effect of moving fixture writes to the
+gate's existing scratch volume. The hosted release suite measures each file at
+full depth independently.
+
+| Test sample | Before (s) | After (s) | Evidence exercised |
+|---|---:|---:|---|
+| Lifecycle, fast scratch | 469.07 | 64.19 | 32 seeds, 384 operations, 125 verdicts, 46 crashes, 8 boundaries |
+| Annotation, batched writes and fast scratch | 123.71 | 19.34 | 200 changes, each ancestry commit read once |
+| Reader resolution, copied preparation | 46.90 | 15.06 | 26 schedules and transition injections across 25 reader APIs |
+| Generated merges, verified input reuse, batched writes and fast scratch | 127.65 | 19.21 | 25 cases, 150 native merges and 50 reference union comparisons |
+| Packed obliteration power loss, replay reuses image discovery | 31.98 | 31.89 | 5,488 boundaries, 538 available images, 25 quick cuts and 50 recovery runs |
+| Pending roots, copied seed graphs | 66.71 | 23.61 | 18 format and representation combinations |
+| Bisect, linear prefixes and batched writes | 36.37 | 13.51 | 200 commits, 160 candidates, six decisions and zero later reads |
+| CDC CLI, original reuse and fast scratch | 274.53 | 73.36 | 9 CDC modes, 4 fixed-size modes, 46 edits and 3 throughput runs |
+| CDC CLI in a checkout with spaces, fast scratch | 235.22 | 72.68 | Same full benchmark, with the original reuse change already applied in both samples |
+
+Temporary product mutations made the focused tests fail for lifecycle pruning,
+annotation's commit read bound, bounded reader output, append-only event
+preservation, power-loss receipts, GC protection of pending roots, bisect
+candidate enumeration, validation of a signed change and CDC mode inventory.
+Missing or misaligned lifecycle parts and filename-ordered scheduling also
+failed their guards.
+
+The full reader-resolution test took 246.25 seconds locally and exercised 700
+schedules with 572 transition injections, matching the hosted baseline's
+counts. The full packed power-loss file took 948.44 seconds on local fast
+scratch. It traced 7,006 native boundaries and recovered all 956 distinct
+images twice on that volume. Compare the packed power-loss rows in the table
+on the same volume and at the same depth.
+
+### First hosted comparison
+
+The Node 26/npm leg of run 51388958882 reached the end of Wrapped release
+checks in about 96 minutes. Its top-level test durations summed to 19,736.17
+seconds. The annotation history test took 175.52 seconds, the full reader
+resolution test took 392.00 seconds, and all four lifecycle parts finished
+between 237.36 and 285.30 seconds. The lifecycle totals matched the original
+run, including 461 refused links. Packs, bisect and composition each exceeded
+900 seconds on that runner. Five nested coverage fixture tests failed because
+their scratch copies omitted new runner imports.
+
+The fixture fix gives the nested probes the same runner dependencies. Pack
+crash tests now copy a settled repository per cut and still launch, kill and
+recover an independent writer at each selected boundary. The slow native
+bisect, pack, composition, reader, derivation and propagation fixtures and
+their measured consumer cases use the gate's fast scratch when available.
+The directory-entry power-loss models keep their regular scratch volume.
+
+### Verified hosted comparison
+
+[Run 51410933270](https://github.com/unbraind/pm-vcs/actions/runs/51410933270)
+passed all four jobs at `4bd0572`. Each ran all 158 release test files and
+reported 100% statements, branches, functions and lines individually for all
+107 files in the coverage gate. Each job's longest file was
+`test/erasure-crash-matrix.test.ts`.
+
+| Runtime | Wrapped release checks (s) | Sum of top-level tests (s) | Reduction against the supplied baseline | Longest file (s) |
+|---|---:|---:|---:|---:|
+| Node 22 / npm | 4,000 | 12,060.96 | 36.3% | 860.0 |
+| Node 22 / Bun | 3,584 | 11,050.59 | 41.7% | 669.9 |
+| Node 26 / npm | 4,023 | 12,206.10 | 35.6% | 851.4 |
+| Node 26 / Bun | 3,084 | 9,430.99 | 50.2% | 596.3 |
+
+The directly comparable Node 26/npm run reduced the wrapped step from 5,666
+to 4,023 seconds and summed test time from 18,943.20 to 12,206.10 seconds.
+The Node test reporter's top-level durations are summed once per test. Child
+tests are already included in their parent, and file startup, setup and
+post-test gates contribute separately to the wrapped step. The four lifecycle
+files took 179.3 to 193.5 seconds each in that run. Their test durations are
+summed in the comparison below.
+
+| Supplied slow test | Before (s) | After (s) |
+|---|---:|---:|
+| Lifecycle, all four parts | 2,434.23 | 750.36 |
+| Annotation history | 1,065.92 | 132.88 |
+| Reader transition schedules | 765.81 | 97.58 |
+| Generated event histories | 599.07 | 67.00 |
+| Packed obliteration power loss | 545.51 | 783.32 |
+| Pending-root model | 474.93 | 167.28 |
+| Packed SDK10 composition consumers | 383.76 | 155.45 |
+| Bisect history | 357.44 | 36.63 |
+| Signature receipt retention | 324.11 | 105.49 |
+| Interrupted-unpack journal SIGKILLs | 312.20 | 483.45 |
+| Benchmark CLI | 311.76 | 71.64 |
+| Benchmark CLI in checkout with spaces | 297.68 | 68.83 |
+| Packed CLI literal inputs | 270.80 | 387.66 |
+| Repack power loss | 267.98 | 364.84 |
+| Obliteration power loss | 263.65 | 383.71 |
+| Native signed changes | 187.16 | 74.20 |
+| Pinned-reader retirement boundaries | 184.47 | 102.38 |
+| Relative-root GC SIGKILLs | 171.44 | 118.89 |
+| Packed move-planning consumers | 169.96 | 152.78 |
+| Large-manifest JSON header repair | 140.12 | 93.94 |
+| Packed GC power loss | 130.08 | 156.15 |
+| GC SIGKILLs | 125.77 | 48.89 |
+| Retired-instance journal SIGKILLs | 119.40 | 177.06 |
+| Purge journal and unlink SIGKILLs | 119.07 | 190.93 |
+| Relative-root unpack SIGKILLs | 114.07 | 95.54 |
+| Seeded root spelling model | 103.40 | 76.80 |
+| Foreign-store refusals | 92.95 | 95.60 |
+| Bounded synthetic-length seek | 81.58 | 97.14 |
+| Unpack SIGKILLs | 81.26 | 33.42 |
+| GC-anywhere histories | 78.23 | 15.73 |
+
+The full Node 26/npm runs reported the same evidence in both versions.
+
+- Lifecycle ran 512 seeds and 6,144 model operations with 2,038 verdicts,
+  759 crashes across eight publication boundaries, and 461 refused links.
+- Reader resolution ran 700 schedules with 572 transition injections. The
+  separate pinned-reader matrix reported 426 native I/O boundary injections.
+- The 20 namespace power-loss scenarios reported the same boundary and image
+  counts in every scenario. Together they covered 46,640 boundaries and
+  restored all 3,007 distinct images, with two recovery replays per image.
+  Packed obliteration accounted for 8,524 boundaries and 538 images.
+- The relative-root pack cases killed 13 compact, 32 unpack, and 45 GC
+  writers and performed two recovery replays per cut. Purge, retired-instance,
+  and interrupted-unpack journals kept all 788, 830, and 1,030 SIGKILL cuts,
+  respectively.
+- Pending-root coverage kept 144 seeded format and representation stores.
+  Bisect kept 2,000 commits, 1,600 candidates, 2,000 setup reads, 10 decisions,
+  and zero additional commit reads during decisions and the final verdict.
+
+The focused pack mutation that disabled GC candidate selection also failed
+before restoration. Full-suite and full-coverage execution took place on the
+hosted runners. The shared host ran one test file at a time.

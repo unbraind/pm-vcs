@@ -107,7 +107,25 @@ export function registerJournalSequence(entrypoint: string): void {
   assert.ok(match !== null && sequences.includes(match[1] as Sequence), "entrypoint must name one declared power scenario");
   const kind = match[1] as Sequence;
   registerJournalCleanup();
-test(`${process.env.PM_TEST_DEPTH === "quick" ? "Quick prefix of" : "EVERY"} native ${kind} boundary survives directory-entry loss and completes its receipts`,async t=>{
- const root=await fixture();const template=join(root,"template");sequence(template,kind,-1);const result=sequence(join(root,"probe"),kind,0,template);const recorded=sequence(join(root,"other"),kind,0,template,undefined,true);assert.deepEqual(result.steps,recorded.steps,"fast hooks must preserve every recorded native boundary");assert.deepEqual(result.cuts,recorded.cuts,"fast hooks must preserve every full crash-image ordinal");const cuts=testPrefix(result.cuts);let completed=0;for(const cut of cuts){sequence(join(root,`cut-${cut}`),kind,cut,template);if(++completed%25===0){console.log(`power ${kind}: ${completed}/${cuts.length} distinct images`);global.gc?.();}}assert.equal(completed,cuts.length,"every selected crash image must be recovered");t.diagnostic(`${result.steps.length} ${kind} native boundaries, ${completed}/${recorded.cuts.length} distinct full crash images restored with two convergent engine replays each; byte-identical images share the proven verdict; retained object and foreign tripwire preserved`);
-});
+  test(`${process.env.PM_TEST_DEPTH === "quick" ? "Quick prefix of" : "EVERY"} native ${kind} boundary survives directory-entry loss and completes its receipts`, async t => {
+    const root = await fixture();
+    const template = join(root, "template");
+    sequence(template, kind, -1);
+    const result = sequence(join(root, "probe"), kind, 0, template);
+    const recorded = sequence(join(root, "other"), kind, 0, template, undefined, true);
+    assert.deepEqual(result.steps, recorded.steps, "fast hooks must preserve every recorded native boundary");
+    assert.deepEqual(result.cuts, recorded.cuts, "fast hooks must preserve every full crash-image ordinal");
+    const cuts = testPrefix(result.cuts);
+    let completed = 0;
+    for (const cut of cuts) {
+      const replay = sequence(join(root, `cut-${cut}`), kind, cut, template);
+      assert.deepEqual(replay.steps, result.steps.slice(0, cut), "each crash reaches the same boundary prefix as the probe");
+      if (++completed % 25 === 0) {
+        console.log(`power ${kind}: ${completed}/${cuts.length} distinct images`);
+        global.gc?.();
+      }
+    }
+    assert.equal(completed, cuts.length, "every selected crash image must be recovered");
+    t.diagnostic(`${result.steps.length} ${kind} native boundaries, ${completed}/${recorded.cuts.length} distinct full crash images restored with two convergent engine replays each; byte-identical images share the proven verdict; retained object and foreign tripwire preserved`);
+  });
 }

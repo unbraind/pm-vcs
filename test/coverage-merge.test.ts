@@ -10,19 +10,17 @@ import test, { type TestContext } from "node:test";
 import { runCoverageShard, mergeCoverage } from "../scripts/coverage-gate.ts";
 import { shardTestFiles } from "./helpers/ci-shards.ts";
 import { testEnvironment } from "./helpers/test-environment.ts";
+import { copyReleaseSuite } from "./helpers/release-suite-fixture.ts";
 
 /** Build a real c8 project using the package's unmodified coverage command. */
 function coverageFixture(t: TestContext): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "c8 URL union-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, "test/helpers"), { recursive: true });
+  copyReleaseSuite(root);
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "test/ci-shard-times.json"), "{}");
   const { scripts: { coverage } } = JSON.parse(readFileSync("package.json", "utf8"));
   writeFileSync(join(root, "package.json"), JSON.stringify({ type: "module", scripts: { coverage } }));
-  for (const helper of ["release-suite.ts", "test-environment.ts"]) {
-    writeFileSync(join(root, "test/helpers", helper), readFileSync(join("test/helpers", helper), "utf8"));
-  }
   return root;
 }
 
@@ -91,13 +89,8 @@ assert.equal(value, 42);
 }
 
 test("merged shard hits equal unsharded c8 including exclusive branches and functions", t => {
-  const root=realpathSync(mkdtempSync(join(tmpdir(),"c8 union-"))); t.after(()=>rmSync(root,{recursive:true,force:true}));
-  mkdirSync(join(root,"test/helpers"),{recursive:true});
-  mkdirSync(join(root,"src"));
-  writeFileSync(join(root, "test/ci-shard-times.json"), "{}");
-  const manifest=JSON.parse(readFileSync("package.json","utf8")); writeFileSync(join(root,"package.json"),JSON.stringify({type:"module",scripts:{coverage:manifest.scripts.coverage}}));
-  writeFileSync(join(root,"test/helpers/release-suite.ts"),readFileSync("test/helpers/release-suite.ts","utf8"));
-  writeFileSync(join(root,"test/helpers/test-environment.ts"),readFileSync("test/helpers/test-environment.ts","utf8"));
+  const root = coverageFixture(t);
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   writeFileSync(join(root,"src/value.ts"),`export function classify(value: number) {
   if (value > 0) return positive();
   return negative();

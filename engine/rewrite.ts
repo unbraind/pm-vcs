@@ -173,10 +173,14 @@ export function mergePath(
     // frame and hash before returning a conflict; missing or damaged bytes refuse.
     let fragmented = false;
     let binary = false;
+    const inputs = new Map<ObjectId, StoredObject>();
     /** Verify every fragment and classify UTF8 across boundaries before materializing text. */
     const read = (id: ObjectId | null) => {
       if (id === null || ctx.store.denial(id) !== undefined) return null;
+      const cached = inputs.get(id);
+      if (cached !== undefined) return cached;
       const object = ctx.store.read(id);
+      inputs.set(id, object);
       if (object.type === "blob") binary ||= !isUtf8(object.payload) || object.payload.includes(0);
       if (object.type !== "manifest") return object;
       fragmented = true;
@@ -208,8 +212,15 @@ export function mergePath(
     }
     if (fragmented && binary) return { id: ourId, conflict: { path, reason: "content" } };
     /** Materialize text only after every input has passed binary and integrity checks. */
-    const materialize = (object: StoredObject) => object.type === "manifest"
-      ? { type: "blob" as const, payload: readFragmented(ctx.store, hashObject("manifest", object.payload)) } : object;
+    const materialized = new Map<StoredObject, StoredObject>();
+    const materialize = (object: StoredObject): StoredObject => {
+      const cached = materialized.get(object);
+      if (cached !== undefined) return cached;
+      const value = object.type === "manifest"
+        ? { type: "blob" as const, payload: readFragmented(ctx.store, hashObject("manifest", object.payload)) } : object;
+      materialized.set(object, value);
+      return value;
+    };
     const ourPayload = materialize(ourObject);
     const theirPayload = materialize(theirObject);
     const basePayload = baseObject === null ? null : materialize(baseObject);
@@ -308,8 +319,9 @@ export function mergeTrees(
 ): { tree: ObjectId; merged: string[]; conflicts: MergeConflict[] } {
   return ctx.store.withWriteLock(/** Keep native reads and their resulting publication inside the shared erasure lease. */ () => {
     const base = flattenTree(ctx.store, baseTree);
-    const ours = flattenTree(ctx.store, ourTree);
-    const theirs = flattenTree(ctx.store, theirTree);
+    const ours = ourTree === baseTree ? new Map(base) : flattenTree(ctx.store, ourTree);
+    // Move alignment mutates each map, even when two inputs use the same tree.
+    const theirs = theirTree === ourTree ? new Map(ours) : theirTree === baseTree ? new Map(base) : flattenTree(ctx.store, theirTree);
     const files = new Map<string, { id: ObjectId; mode: FileMode; fileId?: FileId; copiedFrom?: FileId; conflicts?: readonly ObjectId[] }>();
     const merged: string[] = [];
     const conflicts: MergeConflict[] = alignFileMoves(base, ours, theirs).map(path => ({ path, reason: "identity" }));

@@ -1,10 +1,11 @@
 import "./helpers/isolate-session.ts";
 /** Preserve PR-time analysis for executable tracker files. */
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { testEnvironment } from './helpers/test-environment.ts';
+import { copyReleaseSuite } from './helpers/release-suite-fixture.ts';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parseDocument } from 'yaml';
@@ -66,11 +67,33 @@ test('the engines floor shards the complete test inventory', () => {
 });
 
 
+test('the release suite starts the longest measured files first, measures unmeasured files and keeps the ledger current', t => {
+  const root = mkdtempSync(join(tmpdir(), 'ci-order-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  copyReleaseSuite(root);
+  const ledger = join(root, 'test/release-durations.json');
+  writeFileSync(ledger, JSON.stringify({ 'test/a-short.test.ts': 1, 'test/b-long.test.ts': 100, 'test/removed.test.ts': 5 }));
+  for (const name of ['a-short', 'b-long', 'c-unmeasured', 'd-unmeasured']) writeFileSync(join(root, `test/${name}.test.ts`), `import test from 'node:test'; test('${name}', () => {});\n`);
+  const slots = Math.min(4, availableParallelism());
+  const run = (env: NodeJS.ProcessEnv) => spawnSync(process.execPath, ['test/helpers/release-suite.ts'], {cwd: root, env: testEnvironment({CI: undefined, PM_TEST_DEPTH: 'full', ...env}), encoding: 'utf8', timeout: 30_000});
+  const expected = ['test/c-unmeasured.test.ts', 'test/d-unmeasured.test.ts', 'test/b-long.test.ts', 'test/a-short.test.ts'].slice(0, slots);
+  const first = run({});
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  const starts = (line: string) => (JSON.parse(line) as { starts: string[] }).starts;
+  assert.deepEqual(first.stdout.split('\n').filter(line => line.includes('"starts"')).map(starts)[0], expected, 'unmeasured files start first, then the longest measured');
+  const measured = JSON.parse(readFileSync(ledger, 'utf8')) as Record<string, number>;
+  assert.deepEqual(Object.keys(measured).sort(), ['test/a-short.test.ts', 'test/b-long.test.ts', 'test/c-unmeasured.test.ts', 'test/d-unmeasured.test.ts'], 'the ledger drops removed files and adds measured ones');
+  assert.ok(Object.values(measured).every(seconds => seconds > 0), 'every run writes the measured wall time');
+  const before = readFileSync(ledger, 'utf8');
+  assert.equal(run({CI: 'true'}).status, 0);
+  assert.equal(run({PM_TEST_DEPTH: 'quick'}).status, 0);
+  assert.equal(readFileSync(ledger, 'utf8'), before, 'CI and shallow runs never rewrite the ledger');
+});
+
 test('a failing ordinary file cannot suppress the serial test batch', t => {
   const root = mkdtempSync(join(tmpdir(), 'ci-batches-'));
   t.after(() => rmSync(root, {recursive: true, force: true}));
-  mkdirSync(join(root, 'test/helpers'), {recursive: true});
-  for (const name of ['release-suite.ts', 'test-environment.ts']) cpSync(join('test/helpers', name), join(root, 'test/helpers', name));
+  copyReleaseSuite(root);
   writeFileSync(join(root, 'test/ordinary.test.ts'), "import test from 'node:test'; test('ordinary refusal', () => { throw new Error('expected refusal'); });");
   writeFileSync(join(root, 'test/exact-gates.test.ts'), "import test from 'node:test'; import {writeFileSync} from 'node:fs'; test('serial still runs', () => writeFileSync('serial-marker', 'ran'));");
   const result = spawnSync(process.execPath, ['test/helpers/release-suite.ts'], {cwd: root, env: testEnvironment(), encoding: 'utf8', timeout: 30000});

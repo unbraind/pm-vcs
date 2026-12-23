@@ -67,6 +67,14 @@ function seed(repo: Repository) {
   return { entries, garbage };
 }
 
+/** Give each crash its own inode lifetimes and writer lease from a quiescent native fixture. */
+function copyPackFixture(template: Repository): Repository {
+  const dir = makeTempDir();
+  temporary.push(dir);
+  fs.cpSync(template.root, dir.root, { recursive: true, mode: fs.constants.COPYFILE_FICLONE });
+  return Repository.open(dir.root);
+}
+
 test("random corpus reads, stable addresses and fragment ranges agree before and after compaction and GC", async () => {
   const repo = await fresh(); const entries = corpus(repo);
   const bytes = Buffer.from("binary-range-\u0000".repeat(1000));
@@ -87,15 +95,17 @@ test("random corpus reads, stable addresses and fragment ranges agree before and
 });
 
 for (const action of ["compact", "unpack", "gc"] as const) {
-  test(`SIGKILL at every ${action} step converges without loss, duplicates or changed live reads`, async () => {
-    const baseline = await fresh(); const original = seed(baseline);
-    if (action !== "compact") baseline.objects.compact();
+  test(`SIGKILL at every ${action} step converges without loss, duplicates or changed live reads`, async t => {
+    const template = await fresh();
+    const { entries, garbage } = seed(template);
+    if (action !== "compact") template.objects.compact();
+    const baseline = copyPackFixture(template);
     const steps: string[] = []; packBoundary.visit = (step) => steps.push(step);
     if (action === "compact") baseline.objects.compact(); else if (action === "unpack") baseline.objects.unpack(); else collectGarbage(baseline, true);
     packBoundary.visit = () => {}; assert.ok(steps.length > 0);
-    for (const {boundary} of testKinds(steps.map((kind,index)=>({kind,boundary:index+1})), row=>row.kind)) {
-      const repo = await fresh(); const { entries, garbage } = seed(repo);
-      if (action !== "compact") repo.objects.compact();
+    const cuts = testKinds(steps.map((kind, index) => ({ kind, boundary: index + 1 })), row => row.kind);
+    for (const { boundary } of cuts) {
+      const repo = copyPackFixture(template);
       const crashed = worker(action, repo, boundary); assert.equal(crashed.signal, "SIGKILL", `${action} ${boundary}: ${crashed.stderr}`);
       repo.objects.recoverWriterLock();
       // All live reads remain equal even before a recovery run.
@@ -106,8 +116,9 @@ for (const action of ["compact", "unpack", "gc"] as const) {
       else assert.deepEqual(repo.objects.readTyped(garbage, "blob"), Buffer.from("unreachable-garbage-payload"));
       const ids = [...repo.objects.walkInventory()].map((item) => item.id);
       assert.equal(new Set(ids).size, ids.length, `duplicate after ${action} ${boundary}`);
-      assert.equal(new Set(original.entries.keys()).size, entries.size);
+      assert.equal(ids.filter(id => entries.has(id)).length, entries.size);
     }
+    t.diagnostic(`${cuts.length}/${steps.length} native ${action} SIGKILL cuts recovered and verified`);
   });
 
   test(`a competing process cannot transition the same tracker at ANY ${action} boundary; peer reruns report success`, async () => {
@@ -455,10 +466,10 @@ test("compaction preserves a peer replacement of either a duplicate or newly pac
 
 
 for (const action of ["compact", "unpack", "gc"] as const) test(`relative-root SIGKILL at EVERY ${action} boundary preserves namespace and resumes to a completed receipt`,async t=>{
- const baseline=await fresh();seed(baseline);if(action!=="compact")baseline.objects.compact();const steps:string[]=[];packBoundary.visit=step=>steps.push(step);
+ const template=await fresh();const {entries,garbage}=seed(template);if(action!=="compact")template.objects.compact();const baseline=copyPackFixture(template);const steps:string[]=[];packBoundary.visit=step=>steps.push(step);
  if(action==="compact")baseline.objects.compact();else if(action==="unpack")baseline.objects.unpack();else collectGarbage(baseline,true);packBoundary.visit=()=>{};
  for(const {boundary} of testKinds(steps.map((kind,index)=>({kind,boundary:index+1})),row=>row.kind)){
-  const repo=await fresh();const {entries,garbage}=seed(repo);if(action!=="compact")repo.objects.compact();const shadow=join(repo.root,"cwd-shadow");mkdirSync(shadow);writeFileSync(join(shadow,"guard"),"foreign namespace sentinel");
+  const repo=copyPackFixture(template);const shadow=join(repo.root,"cwd-shadow");mkdirSync(shadow);writeFileSync(join(shadow,"guard"),"foreign namespace sentinel");
   const crashed=worker(`relative-${action}`,repo,boundary);assert.equal(crashed.signal,"SIGKILL",`${boundary}/${steps[boundary-1]}: ${crashed.stderr}`);repo.objects.recoverWriterLock();equalReads(repo,entries);
   for(let retry=0;retry<2;retry++){const resumed=worker(`relative-${action}`,repo);assert.equal(resumed.status,0,resumed.stderr);assert.equal((JSON.parse(resumed.stdout) as {status:string}).status,"completed");equalReads(repo,entries);}
   if(action==="gc")assert.equal(repo.objects.has(garbage),false);else assert.deepEqual(repo.objects.readTyped(garbage,"blob"),Buffer.from("unreachable-garbage-payload"));

@@ -38,61 +38,66 @@ function occurrences(lines: readonly string[], event: string): number {
   return lines.filter((line) => line === event).length;
 }
 
-test("generated histories agree across identical blobs, union and unrelated edits", () => {
+test("generated histories agree across identical blobs, union and unrelated edits", t => {
   const dir = makeTempDir();
   try {
     const repo = Repository.init(dir.root);
     const context = { store: repo.objects, config: repo.config, committer: signature };
+    const attempts = testDepth(100);
     let seed = 0x3a7e;
     /** Use a seeded generator so failures reproduce without random fixtures. */
     const random = (): number => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed >>> 16;
     };
-    for (let attempt = 0; attempt < testDepth(100); attempt += 1) {
-      const events = Array.from({ length: 4 }, (_, index) => JSON.stringify({ ts: String(index), event: index }));
-      const base = Array.from({ length: random() % 6 }, () => events[random() % events.length]);
-      const extra = Array.from({ length: 1 + random() % 8 }, () => events[random() % events.length]).sort();
-      const baseRaw = base.length === 0 ? "" : `${base.join("\n")}\n`;
-      const raw = `${baseRaw}${extra.join("\n")}\n`;
-      const baseTree = historyTree(repo, baseRaw);
-      const side = historyTree(repo, raw);
-      const shortcut = mergeTrees(context, baseTree, side, side);
-      const elsewhere = mergeTrees(context, baseTree, side, historyTree(repo, raw, "independent edit"));
-      assert.deepEqual(shortcut.conflicts, []);
-      assert.deepEqual(elsewhere.conflicts, []);
-      assert.equal(historyText(repo, shortcut.tree), raw);
-      assert.equal(historyText(repo, elsewhere.tree), raw);
-      const entry = flattenTree(repo.objects, side).get(historyPath);
-      assert.ok(entry);
-      const baseEntry = flattenTree(repo.objects, baseTree).get(historyPath);
-      assert.ok(baseEntry);
-      const forced = mergePath(context, historyPath, baseEntry.id, entry.id, entry.id);
-      assert.equal(repo.objects.readTyped(forced.id, "blob").toString("utf8"), raw);
-      // An unrelated event in this stream forces union instead of the shortcut.
-      const unrelated = JSON.stringify({ ts: "9", unrelated: attempt });
-      const union = mergeTrees(context, baseTree, side, historyTree(repo, raw + unrelated + "\n"));
-      assert.deepEqual(union.conflicts, []);
-      assert.equal(historyText(repo, union.tree).split("\n").filter((line) => line !== unrelated).join("\n"), raw);
+    // All generated graphs are private to this test. Each merge still uses the real store.
+    repo.objects.withWriteLock(() => {
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        const events = Array.from({ length: 4 }, (_, index) => JSON.stringify({ ts: String(index), event: index }));
+        const base = Array.from({ length: random() % 6 }, () => events[random() % events.length]);
+        const extra = Array.from({ length: 1 + random() % 8 }, () => events[random() % events.length]).sort();
+        const baseRaw = base.length === 0 ? "" : `${base.join("\n")}\n`;
+        const raw = `${baseRaw}${extra.join("\n")}\n`;
+        const baseTree = historyTree(repo, baseRaw);
+        const side = historyTree(repo, raw);
+        const shortcut = mergeTrees(context, baseTree, side, side);
+        const elsewhere = mergeTrees(context, baseTree, side, historyTree(repo, raw, "independent edit"));
+        assert.deepEqual(shortcut.conflicts, []);
+        assert.deepEqual(elsewhere.conflicts, []);
+        assert.equal(historyText(repo, shortcut.tree), raw);
+        assert.equal(historyText(repo, elsewhere.tree), raw);
+        const entry = flattenTree(repo.objects, side).get(historyPath);
+        assert.ok(entry);
+        const baseEntry = flattenTree(repo.objects, baseTree).get(historyPath);
+        assert.ok(baseEntry);
+        const forced = mergePath(context, historyPath, baseEntry.id, entry.id, entry.id);
+        assert.equal(repo.objects.readTyped(forced.id, "blob").toString("utf8"), raw);
+        // An unrelated event in this stream forces union instead of the shortcut.
+        const unrelated = JSON.stringify({ ts: "9", unrelated: attempt });
+        const union = mergeTrees(context, baseTree, side, historyTree(repo, raw + unrelated + "\n"));
+        assert.deepEqual(union.conflicts, []);
+        assert.equal(historyText(repo, union.tree).split("\n").filter((line) => line !== unrelated).join("\n"), raw);
 
-      const leftExtra = Array.from({ length: random() % 10 }, () => events[random() % events.length]);
-      const rightExtra = Array.from({ length: random() % 10 }, () => events[random() % events.length]);
-      const leftRaw = baseRaw + (leftExtra.length === 0 ? "" : `${leftExtra.join("\n")}\n`);
-      const rightRaw = baseRaw + (rightExtra.length === 0 ? "" : `${rightExtra.join("\n")}\n`);
-      const leftTree = historyTree(repo, leftRaw);
-      const normal = mergeTrees(context, baseTree, leftTree, historyTree(repo, rightRaw));
-      const independent = mergeTrees(context, baseTree, leftTree, historyTree(repo, rightRaw, "other edit"));
-      assert.deepEqual(normal.conflicts, []);
-      assert.deepEqual(independent.conflicts, []);
-      assert.equal(historyText(repo, independent.tree), historyText(repo, normal.tree));
-      const merged = mergeAppendOnlyLog(base, [...base, ...leftExtra], [...base, ...rightExtra], "ts");
-      assert.deepEqual(merged.slice(0, base.length), base);
-      for (const event of events) {
-        assert.equal(occurrences(merged, event), occurrences(base, event)
-          + Math.max(occurrences(leftExtra, event), occurrences(rightExtra, event)));
+        const leftExtra = Array.from({ length: random() % 10 }, () => events[random() % events.length]);
+        const rightExtra = Array.from({ length: random() % 10 }, () => events[random() % events.length]);
+        const leftRaw = baseRaw + (leftExtra.length === 0 ? "" : `${leftExtra.join("\n")}\n`);
+        const rightRaw = baseRaw + (rightExtra.length === 0 ? "" : `${rightExtra.join("\n")}\n`);
+        const leftTree = historyTree(repo, leftRaw);
+        const normal = mergeTrees(context, baseTree, leftTree, historyTree(repo, rightRaw));
+        const independent = mergeTrees(context, baseTree, leftTree, historyTree(repo, rightRaw, "other edit"));
+        assert.deepEqual(normal.conflicts, []);
+        assert.deepEqual(independent.conflicts, []);
+        assert.equal(historyText(repo, independent.tree), historyText(repo, normal.tree));
+        const merged = mergeAppendOnlyLog(base, [...base, ...leftExtra], [...base, ...rightExtra], "ts");
+        assert.deepEqual(merged.slice(0, base.length), base);
+        for (const event of events) {
+          assert.equal(occurrences(merged, event), occurrences(base, event)
+            + Math.max(occurrences(leftExtra, event), occurrences(rightExtra, event)));
+        }
+        assert.deepEqual(mergeAppendOnlyLog(base, [...base, ...rightExtra], [...base, ...leftExtra], "ts"), merged);
       }
-      assert.deepEqual(mergeAppendOnlyLog(base, [...base, ...rightExtra], [...base, ...leftExtra], "ts"), merged);
-    }
+    });
+    t.diagnostic(`${attempts} seeded cases, ${attempts * 6} native merges and ${attempts * 2} event-union comparisons`);
   } finally {
     dir.cleanup();
   }

@@ -140,7 +140,15 @@ export class NamespacePowerLoss {
   /** Check every native boundary; byte-identical crash images share one native recovery proof. */
   private step(kind: string): void {
     if (this.phase !== "record") return;
-    this.trace.push(kind); const image = this.image(); if (!this.images.has(image)) { this.images.add(image); this.recoveryCuts.push(this.trace.length); }
+    this.trace.push(kind);
+    // Probes select distinct images. A replay already knows which ordinal to interrupt.
+    if (this.cut === 0) {
+      const image = this.image();
+      if (!this.images.has(image)) {
+        this.images.add(image);
+        this.recoveryCuts.push(this.trace.length);
+      }
+    }
     if (this.cut > 0 && this.trace.length === this.cut) this.interrupt();
   }
   /** Logical publication seams use the same sealed-write and kernel-closure crash protocol as native boundaries. */
