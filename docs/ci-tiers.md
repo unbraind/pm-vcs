@@ -407,7 +407,10 @@ becomes free. The suite reads `test/release-durations.json`, prints measured
 file durations, and refreshes the ledger after a successful local full-depth
 run. New and renamed files get an early slot until they have measurements. The
 initial estimates come from the hosted test log and the quick shard timings in
-`test/ci-shard-times.json`.
+`test/ci-shard-times.json`. The timing ledger was refreshed with the median
+for 156 files from the three completed hosted legs of
+[run 51388958882](https://github.com/unbraind/pm-vcs/actions/runs/51388958882)
+that had published measurements before the rerun.
 
 ### Focused runtime checks
 
