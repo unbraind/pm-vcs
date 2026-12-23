@@ -173,10 +173,14 @@ export function mergePath(
     // frame and hash before returning a conflict; missing or damaged bytes refuse.
     let fragmented = false;
     let binary = false;
+    const inputs = new Map<ObjectId, StoredObject>();
     /** Verify every fragment and classify UTF8 across boundaries before materializing text. */
     const read = (id: ObjectId | null) => {
       if (id === null || ctx.store.denial(id) !== undefined) return null;
+      const cached = inputs.get(id);
+      if (cached !== undefined) return cached;
       const object = ctx.store.read(id);
+      inputs.set(id, object);
       if (object.type === "blob") binary ||= !isUtf8(object.payload) || object.payload.includes(0);
       if (object.type !== "manifest") return object;
       fragmented = true;
@@ -192,10 +196,9 @@ export function mergePath(
       binary ||= !text;
       return object;
     };
-    const inputs = new Map([...new Set([ourId, theirId, baseId])].map(id => [id, read(id)] as const));
-    const ourObject = inputs.get(ourId)!;
-    const theirObject = inputs.get(theirId)!;
-    const baseObject = inputs.get(baseId)!;
+    const ourObject = read(ourId);
+    const theirObject = read(theirId);
+    const baseObject = read(baseId);
     for (const object of [ourObject, theirObject, baseObject]) {
       if (object !== null && !["blob", "record", "manifest", "link"].includes(object.type)) {
         throw new ObjectStoreError("object_type_mismatch", `Merge payload at ${path} has structural object kind ${object.type}.`);
