@@ -6,11 +6,11 @@ status: in_progress
 priority: 1
 tags[3]: ci,performance,testing
 created_at: "2026-12-23T15:21:43.910Z"
-updated_at: "2026-12-23T17:34:50.044Z"
+updated_at: "2026-12-23T18:05:45.013Z"
 assignee: codex-sol
 claim_principal: codex-sol
 author: pi-glm
-comments[17]{created_at,author,text}:
+comments[18]{created_at,author,text}:
   "2026-12-23T16:02:28.976Z",pi-glm,"Baseline (CI Deep run 51182334216, Node 26 + npm, four files at once): the ordinary batch took 4804 s for 18943 s of top-level test time, i.e. the four slots were busy nearly the whole run, so the job length is dominated by total test time plus the one 2434 s file. Per-file totals were reconstructed from that job log.\n\nPlan: (1) move the 512-seed lifecycle model into test/helpers/lifecycle-model.ts and run seeds 1..128, 129..256, 257..384, 385..512 in four part files; a guard test checks the part files exist and the ranges neither overlap nor leave a gap, and a cheap generator-derived prediction proves the whole-range counters. Baseline diagnostics: 512 seeds, 6144 model operations, 2038 checked verdicts, 759 crashes across 8 boundaries, 461 refused links; these equal the generator prediction exactly. (2) Release suite order: longest measured file first, ledger written by the suite itself. (3) Profiles of the next slowest files at reduced depth, one file at a time."
   "2026-12-23T16:14:02.885Z",codex-sol,"Continuation verified the hosted timing ledger and the 128-seed part 1 sample: 723.88 seconds, 1,536 operations, 512 verdicts, 191 crashes across eight boundaries, and 111 refused links. The branch had no remote ref or PR. The continuation publishes commits to the named branch and leaves this item open."
   "2026-12-23T16:20:08.163Z",codex-sol,"Lifecycle now has four 128-seed files and retains seeds 1–25 at quick depth. The guard checks both depths and the full totals: 512 seeds, 6,144 operations, 2,038 verdicts, 759 crashes, eight boundaries and four payload/instance pairs. Removing part 4, overlapping ranges and gapping ranges each failed the guard. Rejecting legitimate retired-instance pruning in the loaded engine failed part 1. Reversing the intended release file order failed the scheduler test. Both linked tests passed and the scheduler also passed on Node 22.18 with CI enabled."
@@ -28,7 +28,8 @@ comments[17]{created_at,author,text}:
   "2026-12-23T17:12:40.104Z",codex-sol,"Focused negative controls all failed at assertions and the product files were restored: invalid retired-instance pruning, lost annotation memoization, empty bounded reader results, omitted history base events, false power-loss receipt, inverted GC retention, missing bisect candidate, rejected valid signatures and a missing CDC control. The lifecycle missing/gap/overlap and scheduler order mutations also failed. Fast-scratch routing was checked below the home directory and passed through pm test."
   "2026-12-23T17:12:41.522Z",codex-sol,"Fast-scratch checks ran the 200-change annotation sample in 19.34 seconds, 25 generated merge cases in 19.21 seconds, the 4,096-commit signature receipt case in 99.04 seconds and the 200-change signature check in 9.23 seconds. Lifecycle part 1 in quick mode ran seeds 1–25, 300 operations, 99 verdicts and 38 crashes across eight boundaries. Both full CDC CLI cases passed in 73.36 and 72.68 seconds on fast scratch. The full disk run passed in 267.34 and 235.22 seconds for regular and space-containing checkouts. The detailed commands, counts and timings are recorded in the linked CI tier document."
   "2026-12-23T17:34:50.044Z",codex-sol,"Full-depth single-file checks passed. The reader-resolution test took 246.25 seconds, matching the baseline 700 schedules and 572 actual transition injections. Packed obliteration on local fast scratch took 948.44 seconds and traced 7,006 native boundaries. It recovered all 956 distinct crash images twice, checking every requested boundary prefix. Treat that volume-specific full count separately from the paired quick disk sample."
-files[22]{path,scope}:
+  "2026-12-23T18:05:45.013Z",codex-sol,"Hosted run 51388958882 exposed a runner fixture regression. The disposable coverage projects copied the old runner files but omitted the scheduler’s isolate-session and discovery imports. The missing module reproduced locally on Node 22. One shared fixture copier now installs the complete runner in the c8, exact-gate and scheduler probes. The five coverage probes passed on Node 22.18 and 26.13, and the four scheduler tests passed. Hosted lifecycle, reader and packed power-loss counts from the initial run match the baseline."
+files[25]{path,scope}:
   engine/bisect.ts,project
   engine/rewrite.ts,project
   scripts/cdc-benchmark.ts,project
@@ -37,21 +38,24 @@ files[22]{path,scope}:
   test/cdc-benchmark.test.ts,project
   test/ci-codeql.test.ts,project
   test/ci-shards.test.ts,project
+  test/coverage-merge.test.ts,project
   test/duplicate-events.test.ts,project
   test/erasure-lifecycle-part1.test.ts,project
   test/erasure-lifecycle-part2.test.ts,project
   test/erasure-lifecycle-part3.test.ts,project
   test/erasure-lifecycle-part4.test.ts,project
   test/erasure-lifecycle.test.ts,project
+  test/exact-gates.test.ts,project
   test/helpers/journal-sequences.ts,project
   test/helpers/lifecycle-model.ts,project
   test/helpers/namespace-power-loss.ts,project
+  test/helpers/release-suite-fixture.ts,project
   test/helpers/release-suite.ts,project
   test/helpers/tmp.ts,project
   test/object-read-protocol.test.ts,project
   test/ref-publication-recovery.test.ts,project
   test/release-durations.json,project
-tests[10]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[12]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-name-pattern='lifecycle (parts cover|generator explores)' test/erasure-lifecycle.test.ts,project,codex-sol,"2026-12-23T16:18:19.025Z",local_mutation,perf/deep-test-time
   node --test test/ci-codeql.test.ts,project,codex-sol,"2026-12-23T16:18:20.229Z",local_mutation,perf/deep-test-time
   PM_TEST_DEPTH=quick node --expose-gc --no-concurrent-array-buffer-sweeping --test --test-name-pattern='change history reads' test/annotate.test.ts,project,codex-sol,"2026-12-23T16:24:17.071Z",local_mutation,perf/deep-test-time
@@ -62,6 +66,8 @@ tests[10]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   PM_TEST_DEPTH=quick node --expose-gc --no-concurrent-array-buffer-sweeping --test --test-name-pattern='commit bisect reads' test/bisect.test.ts,project,codex-sol,"2026-12-23T16:52:26.328Z",local_mutation,perf/deep-test-time
   node --test --test-name-pattern='fast scratch' test/ci-shards.test.ts,project,codex-sol,"2026-12-23T16:54:27.661Z",local_mutation,perf/deep-test-time
   node --expose-gc --no-concurrent-array-buffer-sweeping --test test/cdc-benchmark.test.ts,project,codex-sol,"2026-12-23T16:59:25.421Z",local_mutation,perf/deep-test-time
+  node --test test/coverage-merge.test.ts,project,codex-sol,"2026-12-23T18:05:43.443Z",local_mutation,perf/deep-test-time
+  node --test --test-name-pattern='the repository coverage command measures' test/exact-gates.test.ts,project,codex-sol,"2026-12-23T18:05:44.263Z",local_mutation,perf/deep-test-time
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
 body: ""

@@ -9,6 +9,7 @@ import { devNull } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { makeTempDir, packageRoot } from "./helpers/tmp.ts";
+import { copyReleaseSuite } from "./helpers/release-suite-fixture.ts";
 
 /** Run a repository-owned JavaScript or TypeScript tool in a disposable project. */
 function tool(root: string, entry: string, args: readonly string[], environment: NodeJS.ProcessEnv = testEnvironment()): SpawnSyncReturns<string> {
@@ -49,8 +50,7 @@ test("the repository coverage command measures root, src, engine and scripts and
     assert.ok(command.startsWith("c8 "));
     const args = command.slice(3).replaceAll("'", "").split(" ");
     source(fixture.root, "package.json", JSON.stringify({ type: "module" }));
-    source(fixture.root, "test/helpers/release-suite.ts", readFileSync(join(packageRoot, "test/helpers/release-suite.ts"), "utf8"));
-    source(fixture.root, "test/helpers/test-environment.ts", readFileSync(join(packageRoot, "test/helpers/test-environment.ts"), "utf8"));
+    copyReleaseSuite(fixture.root);
     source(fixture.root, ".c8rc.json", JSON.stringify({ all: false, exclude: ["**/*.ts"], lines: 0, branches: 0, functions: 0, statements: 0 }));
     const paths = ["index.ts", "src/value.ts", "engine/value.ts", "scripts/value.ts"];
     for (const path of paths) source(fixture.root, path, "export const answer: number = 42;\n");

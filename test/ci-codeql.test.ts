@@ -1,10 +1,11 @@
 import "./helpers/isolate-session.ts";
 /** Preserve PR-time analysis for executable tracker files. */
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { availableParallelism, tmpdir } from 'node:os';
 import { testEnvironment } from './helpers/test-environment.ts';
+import { copyReleaseSuite } from './helpers/release-suite-fixture.ts';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parseDocument } from 'yaml';
@@ -69,8 +70,7 @@ test('the engines floor shards the complete test inventory', () => {
 test('the release suite starts the longest measured files first, measures unmeasured files and keeps the ledger current', t => {
   const root = mkdtempSync(join(tmpdir(), 'ci-order-'));
   t.after(() => rmSync(root, {recursive: true, force: true}));
-  mkdirSync(join(root, 'test/helpers'), {recursive: true});
-  for (const name of ['release-suite.ts', 'ci-shards.ts', 'isolate-session.ts', 'test-environment.ts']) cpSync(join('test/helpers', name), join(root, 'test/helpers', name));
+  copyReleaseSuite(root);
   const ledger = join(root, 'test/release-durations.json');
   writeFileSync(ledger, JSON.stringify({ 'test/a-short.test.ts': 1, 'test/b-long.test.ts': 100, 'test/removed.test.ts': 5 }));
   for (const name of ['a-short', 'b-long', 'c-unmeasured', 'd-unmeasured']) writeFileSync(join(root, `test/${name}.test.ts`), `import test from 'node:test'; test('${name}', () => {});\n`);
@@ -93,8 +93,7 @@ test('the release suite starts the longest measured files first, measures unmeas
 test('a failing ordinary file cannot suppress the serial test batch', t => {
   const root = mkdtempSync(join(tmpdir(), 'ci-batches-'));
   t.after(() => rmSync(root, {recursive: true, force: true}));
-  mkdirSync(join(root, 'test/helpers'), {recursive: true});
-  for (const name of ['release-suite.ts', 'ci-shards.ts', 'isolate-session.ts', 'test-environment.ts']) cpSync(join('test/helpers', name), join(root, 'test/helpers', name));
+  copyReleaseSuite(root);
   writeFileSync(join(root, 'test/ordinary.test.ts'), "import test from 'node:test'; test('ordinary refusal', () => { throw new Error('expected refusal'); });");
   writeFileSync(join(root, 'test/exact-gates.test.ts'), "import test from 'node:test'; import {writeFileSync} from 'node:fs'; test('serial still runs', () => writeFileSync('serial-marker', 'ran'));");
   const result = spawnSync(process.execPath, ['test/helpers/release-suite.ts'], {cwd: root, env: testEnvironment(), encoding: 'utf8', timeout: 30000});
