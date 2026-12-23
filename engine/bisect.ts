@@ -236,23 +236,38 @@ export function clearBisectSession(repository: Repository): void {
 }
 
 /** Ancestry is private to one candidate array and released with that walk. */
-const walkAncestry = new WeakMap<readonly BisectCandidate[], ReadonlyMap<ObjectId, ReadonlySet<ObjectId>>>();
+const walkAncestry = new WeakMap<readonly BisectCandidate[], WalkAncestry>();
 
-/** Build range-only closures once; ordered parents already have their closures. */
-function ancestryOf(store: ObjectStore, candidates: readonly BisectCandidate[], read = (id: ObjectId) => readCommit(store, id)): ReadonlyMap<ObjectId, ReadonlySet<ObjectId>> {
+interface WalkAncestry {
+  readonly linear: boolean;
+  contains(root: ObjectId, ancestor: ObjectId): boolean;
+}
+
+/** Linear ancestry is a prefix of candidate order. For divergent histories, retain exact range-only closures. */
+function ancestryOf(store: ObjectStore, candidates: readonly BisectCandidate[], read = (id: ObjectId) => readCommit(store, id)): WalkAncestry {
   const cached = walkAncestry.get(candidates);
   if (cached !== undefined) return cached;
-  const included = new Set(candidates.map((candidate) => candidate.commit));
+  const positions = new Map(candidates.map(({ commit }, index) => [commit, index]));
+  const parents = candidates.map(({ commit }) => read(commit).parents);
+  if (parents.every((ids, index) => index === 0 || ids.includes(candidates[index - 1].commit))) {
+    const linear: WalkAncestry = {
+      linear: true,
+      contains: (root, ancestor) => positions.get(ancestor)! <= positions.get(root)!,
+    };
+    walkAncestry.set(candidates, linear);
+    return linear;
+  }
   const closures = new Map<ObjectId, ReadonlySet<ObjectId>>();
-  for (const candidate of candidates) {
+  for (const [index, candidate] of candidates.entries()) {
     const closure = new Set([candidate.commit]);
-    for (const parent of read(candidate.commit).parents) {
-      if (included.has(parent)) for (const ancestor of closures.get(parent) as ReadonlySet<ObjectId>) closure.add(ancestor);
+    for (const parent of parents[index]) {
+      if (positions.has(parent)) for (const ancestor of closures.get(parent)!) closure.add(ancestor);
     }
     closures.set(candidate.commit, closure);
   }
-  walkAncestry.set(candidates, closures);
-  return closures;
+  const divergent: WalkAncestry = { linear: false, contains: (root, ancestor) => closures.get(root)!.has(ancestor) };
+  walkAncestry.set(candidates, divergent);
+  return divergent;
 }
 
 /** Collect one boundary's ancestry, stopping before excluded ancestors are read. */
@@ -329,13 +344,13 @@ export function bisectRemaining(
 ): ReadonlySet<ObjectId> {
   const ancestry = ancestryOf(store, candidates);
   const current = new Map(candidates.map((candidate) => [candidate.changeId, candidate.commit]));
-  const closures = (outcome: BisectOutcome): ReadonlySet<ObjectId>[] => [...verdicts.values()]
+  const roots = (outcome: BisectOutcome): ObjectId[] => [...verdicts.values()]
     .filter((step) => step.outcome === outcome && current.has(step.changeId))
-    .map((step) => ancestry.get(current.get(step.changeId) as ObjectId) as ReadonlySet<ObjectId>);
-  const good = closures("good");
-  const bad = closures("bad");
-  const covered = (id: ObjectId): boolean => good.some((closure) => closure.has(id));
-  const implicated = (id: ObjectId): boolean => bad.every((closure) => closure.has(id));
+    .map((step) => current.get(step.changeId)!);
+  const good = roots("good");
+  const bad = roots("bad");
+  const covered = (id: ObjectId): boolean => good.some((root) => ancestry.contains(root, id));
+  const implicated = (id: ObjectId): boolean => bad.every((root) => ancestry.contains(root, id));
   return new Set(candidates.filter((candidate) => verdicts.get(candidate.changeId) === undefined
     && !covered(candidate.commit) && implicated(candidate.commit)).map((candidate) => candidate.commit));
 }
@@ -363,9 +378,10 @@ export function selectBisectCandidate(
   const half = remaining.size / 2;
   let best = open[0];
   let bestDistance = Number.POSITIVE_INFINITY;
-  for (const candidate of open) {
-    const closure = ancestry.get(candidate.commit) as ReadonlySet<ObjectId>;
-    const distance = Math.abs([...remaining].filter((id) => closure.has(id)).length - half);
+  for (const [index, candidate] of open.entries()) {
+    const covered = ancestry.linear ? index + 1
+      : open.reduce((count, item) => count + Number(ancestry.contains(candidate.commit, item.commit)), 0);
+    const distance = Math.abs(covered - half);
     if (distance < bestDistance || (distance === bestDistance && candidate.commit < best.commit)) {
       best = candidate;
       bestDistance = distance;
@@ -393,16 +409,15 @@ export function bisectVerdict(
   const unresolved: BisectStep[] = [];
   const ancestry = ancestryOf(store, candidates);
   const current = new Map(candidates.map((candidate) => [candidate.changeId, candidate.commit]));
-  const goodClosures = [...verdicts.values()].filter((step) => step.outcome === "good" && current.has(step.changeId))
-    .map((step) => ancestry.get(current.get(step.changeId) as ObjectId) as ReadonlySet<ObjectId>);
+  const good = [...verdicts.values()].filter((step) => step.outcome === "good" && current.has(step.changeId))
+    .map((step) => current.get(step.changeId)!);
   const firstBad = candidates.find((candidate) => verdicts.get(candidate.changeId)?.outcome === "bad");
-  const scope = firstBad === undefined ? undefined : ancestry.get(firstBad.commit) as ReadonlySet<ObjectId>;
   for (const candidate of candidates) {
     if (candidate === firstBad) break;
     const step = verdicts.get(candidate.changeId);
     if (step === undefined || step.outcome === "good") continue;
-    if (scope !== undefined && !scope.has(candidate.commit)) continue;
-    if (!goodClosures.some((closure) => closure.has(candidate.commit))) unresolved.push(step);
+    if (firstBad !== undefined && !ancestry.contains(firstBad.commit, candidate.commit)) continue;
+    if (!good.some((root) => ancestry.contains(root, candidate.commit))) unresolved.push(step);
   }
   if (firstBad === undefined) return { kind: "no_bad_change", unresolved };
   return { kind: unresolved.length === 0 ? "first_bad" : "ambiguous", change: firstBad.changeId, commit: firstBad.commit, unresolved };

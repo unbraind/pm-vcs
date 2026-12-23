@@ -1441,9 +1441,11 @@ test(`${testDepth(2000)}-commit bisect reads each commit once and performs zero 
   const store = fixture.repository.objects;
   const tree = buildTree(store, new Map());
   const history: string[] = [];
-  for (let index = 0; index < size; index++) {
-    history.push(writeCommit(store, { tree, parents: history.slice(-1), author, committer: author, message: `commit ${index}` }));
-  }
+  store.withWriteLock(() => {
+    for (let index = 0; index < size; index++) {
+      history.push(writeCommit(store, { tree, parents: history.slice(-1), author, committer: author, message: `commit ${index}` }));
+    }
+  });
   const reads = new Map<string, number>();
   const originalRead = store.read.bind(store);
   let count = 0;
