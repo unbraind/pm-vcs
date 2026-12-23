@@ -187,7 +187,7 @@ test("balanced shards discover every test once and fit the measured coverage bud
   assert.ok(groups.some(files => files.length === 1 && files[0] === "test/first-class-conflicts-packed-raw.test.ts"), "the packed raw case has a shard to itself");
 });
 
-test("the packed case and each seeded lifecycle part use the storage gate's fast scratch", t => {
+test("the selected large fixtures and every seeded lifecycle part use the storage gate's fast scratch", t => {
   const parent = mkdtempSync(join(tmpdir(), "packed-ci-scratch-"));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
   const fast = join(parent, "fast");
@@ -197,6 +197,10 @@ test("the packed case and each seeded lifecycle part use the storage gate's fast
     process.stdout.write(process.env.TMPDIR);`;
   for (const [file, volume] of [
     ["test/first-class-conflicts-packed-raw.test.ts", fast],
+    ["test/annotate.test.ts", fast],
+    ["test/cdc-benchmark.test.ts", fast],
+    ["test/duplicate-events.test.ts", fast],
+    ["test/signatures.test.ts", fast],
     ...Array.from({ length: 4 }, (_, index) => [`test/erasure-lifecycle-part${index + 1}.test.ts`, fast]),
     ["test/erasure-lifecycle.test.ts", parent],
   ]) {

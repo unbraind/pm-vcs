@@ -17,11 +17,19 @@ const fixtureRemoval = { recursive: true, force: true, maxRetries: 8, retryDelay
 // Descendants inherit this scope; a fatal publication child cannot strand its ledgers.
 // Ordinary workers must retain the inherited location of recovery ledgers.
 if (process.argv[1]?.endsWith(".test.ts")) {
-  // Keep the high-volume lifecycle model and packed CLI fixtures on the gate's
-  // fast scratch volume when available, including their private recovery ledgers.
+  // Keep high-volume native fixtures on the gate's fast scratch volume when
+  // available, including their private recovery ledgers.
   const filename = basename(process.argv[1]);
-  const fast = /^erasure-lifecycle-part[1-4]\.test\.ts$/.test(filename)
-    || ["first-class-conflicts.test.ts", "first-class-conflicts-packed-raw.test.ts", "first-class-conflicts-consumer.test.ts", "tracker-admission.test.ts"].includes(filename);
+  const fast = /^erasure-lifecycle-part[1-4]\.test\.ts$/.test(filename) || [
+    "annotate.test.ts",
+    "cdc-benchmark.test.ts",
+    "duplicate-events.test.ts",
+    "first-class-conflicts.test.ts",
+    "first-class-conflicts-packed-raw.test.ts",
+    "first-class-conflicts-consumer.test.ts",
+    "signatures.test.ts",
+    "tracker-admission.test.ts",
+  ].includes(filename);
   const parent = fast ? process.env.PM_VCS_CRASH_TMPDIR ?? tmpdir() : tmpdir();
   const scope = realpathSync(mkdtempSync(join(parent, "pm-vcs-suite-")));
   process.env.TMPDIR = scope; process.env.TEMP = scope; process.env.TMP = scope;
