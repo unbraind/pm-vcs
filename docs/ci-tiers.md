@@ -364,3 +364,33 @@ The core/consumer split and refreshed conservative costs above correct this
 observed imbalance. The first run certifies coverage and the test inventory;
 it does not certify the revised placement or prove every shard meets twelve
 minutes. Fresh hosted timings are recorded in the tracker and PR body.
+
+## Deep run order and the seeded lifecycle split (December 23)
+
+[Run 51182334216](https://github.com/unbraind/pm-vcs/actions/runs/51182334216)
+(Node 26, npm) spent 4804 seconds in the ordinary batch against 18943 seconds of
+summed top-level test time: four slots stayed busy from the first minute to the
+last, so the job length follows total test time, and one 2434-second file set the
+floor for every other file queued behind it. The nightly runs of 2026-12-22 and
+2026-12-23 were cancelled at the 120-minute limit on a slower hosted machine.
+
+The seeded lifecycle model now runs in four part files,
+`test/erasure-lifecycle-part1.test.ts` to `part4`, through one shared model in
+`test/helpers/lifecycle-model.ts`. The parts cover seeds 1..128, 129..256,
+257..384 and 385..512; they are cut only at the 16-seed repository rebuild, so a
+part sees exactly the state the single file saw at that seed. A guard test in
+`test/erasure-lifecycle.test.ts` requires every part file, checks that the ranges
+neither overlap nor leave a gap, and derives the whole-range counters from the
+generator alone: 6144 model operations, 2038 checked verdicts, 759 crashes over
+eight publication boundaries and four injected instance/payload pairs, the totals
+the single file reported in that run. Each part asserts its own observed counters
+against the generator's prediction for its range, so the parts sum to those totals
+exactly. Part 1 runs seeds 1 through 25 at quick depth.
+
+`test/helpers/release-suite.ts` starts the longest measured files first within
+each batch. Node runs each file in its own process and fills each slot as it
+becomes free. The suite reads `test/release-durations.json`, prints measured
+file durations, and refreshes the ledger after a successful local full-depth
+run. New and renamed files get an early slot until they have measurements. The
+initial estimates come from the hosted test log and the quick shard timings in
+`test/ci-shard-times.json`.
