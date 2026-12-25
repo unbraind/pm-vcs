@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#26","github_author:unbraind"
 created_at: "2026-08-11T20:24:09Z"
-updated_at: "2026-12-22T21:13:01.866Z"
+updated_at: "2026-12-25T07:42:36.473Z"
 closed_at: "2026-08-14T02:11:17Z"
 completed_at: "2026-08-14T02:11:17Z"
 author: pm-github
@@ -17,7 +17,7 @@ github_closed_at: "2026-08-14T02:11:17Z"
 github_created_at: "2026-08-11T20:24:09Z"
 github_link_only: false
 github_number: 26
-github_release: v2026.7.30
+github_release: ""
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-08-14T02:11:17Z"
