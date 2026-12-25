@@ -14,7 +14,7 @@ permissions:
 jobs:
   gated-sync:
     if: github.repository == 'unbraind/pm-vcs'
-    uses: unbraind/pm-github/.github/workflows/pm-github-sync.yml@e7956da729438022c3ddc1e49dc8deef213e541b # pm-github 2026.12.14
+    uses: unbraind/pm-github/.github/workflows/pm-github-sync.yml@589c333ce8b6274b89534dd6742651cdfac6cd38 # pm-github 2026.12.19
     with:
       post-import-script: self-host:tracker-candidate
       generated-paths: selfhost.bundle
