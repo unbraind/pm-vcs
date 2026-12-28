@@ -744,6 +744,11 @@ function exportFreshSnapshot(
   return exportBundle(store, refs, [ref]);
 }
 
+/**
+ * Returns the bytes to commit as the self-host snapshot. An existing bundle is kept only when its source tree is
+ * unchanged and it passes the gate's own verification; otherwise a fresh snapshot is exported, and a bundle too large
+ * for the reader is refused.
+ */
 export function writeSelfHostBundle(
   store: ObjectStore,
   refs: RefStore,

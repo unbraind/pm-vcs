@@ -54,6 +54,7 @@
 
 ### Closed
 
+- Closed: Current pack head fails native erasure and power-loss recovery acceptance ([pm-vcs-github-c1741e698b48-158](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-158.toon))
 - Closed: Restore the published 2026.7.30 changelog section before the next npm release ([pm-vcs-github-c1741e698b48-297](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-297.toon))
 - Closed: Daily gated issue sync is failing ([pm-vcs-github-c1741e698b48-237](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-237.toon))
 - Closed: Dependency Refresh fails before PR creation because Bun is absent ([pm-vcs-github-c1741e698b48-130](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-130.toon))
@@ -66,6 +67,11 @@
 
 ### Dependencies
 
+- Bump pm-changelog ([#319](https://github.com/unbraind/pm-vcs/pull/319))
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#317](https://github.com/unbraind/pm-vcs/pull/317))
+- Bump pm-changelog ([#316](https://github.com/unbraind/pm-vcs/pull/316))
+- Bump the pm-github-workflows group with 2 updates ([#315](https://github.com/unbraind/pm-vcs/pull/315))
+- Bump the pm-toolchain group with 2 updates ([#313](https://github.com/unbraind/pm-vcs/pull/313))
 - Bump the dependencies group across 1 directory with 3 updates ([#308](https://github.com/unbraind/pm-vcs/pull/308))
 - Bump the pm-toolchain group with 2 updates ([#311](https://github.com/unbraind/pm-vcs/pull/311))
 - Bump actions/setup-node from 7.1.0 to 7.2.0 ([#283](https://github.com/unbraind/pm-vcs/pull/283))

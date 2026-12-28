@@ -12,7 +12,9 @@ export interface MoveCandidate extends MoveIntent { readonly source: string }
 
 /** A caller must choose an identity when available move evidence ties. */
 export class AmbiguousMoveError extends ObjectStoreError {
+  /** The tied pairings, sorted by path and then source so the refusal reads the same whatever order the evidence arrived in. */
   readonly candidates: readonly MoveCandidate[];
+  /** The command that settles the tie by hand; it repeats the last sentence of the message. */
   readonly remedy = "Stage each destination with `pm vcs add DEST --file-id FILE_ID` to choose its source identity.";
   /** Retain machine-readable candidates as well as the CLI error's actionable message. */
   constructor(candidates: readonly MoveCandidate[]) {

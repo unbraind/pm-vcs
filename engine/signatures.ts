@@ -23,8 +23,11 @@ export interface TrustedKeys {
 }
 /** Atomic publication refusal identifying the exact change and verification reason. */
 export class ChangeSignatureError extends ObjectStoreError {
+  /** The change whose signature was refused, as a validated object id and never as text a caller supplied. */
   readonly changeId: ObjectId;
+  /** The commit at which the change was checked; the verdict belongs to that commit alone. */
   readonly commitId: ObjectId;
+  /** The verdict that stopped publication, one of the fixed status words, so a caller can branch without reading the message. */
   readonly reason: Exclude<SignatureStatus, "valid">;
   /** Build a refusal using only validated object identities and fixed status words. */
   constructor(result: ChangeSignatureResult & { status: Exclude<SignatureStatus, "valid"> }) {
