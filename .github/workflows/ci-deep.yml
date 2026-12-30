@@ -9,8 +9,9 @@ on:
       - '.github/scripts/run-storage-gate.ts'
       - '.github/workflows/ci-deep.yml'
   schedule:
-    # Off-peak; release is 03:23 UTC, weekly CodeQL is Monday 06:17 UTC.
-    - cron: "53 2 * * *"
+    # In the afternoon. GitHub starts scheduled runs hours late, and a night run then
+    # takes the machines from the daily release.
+    - cron: "53 14 * * *"
   workflow_dispatch:
 
 permissions:

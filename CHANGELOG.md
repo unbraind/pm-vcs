@@ -2,8 +2,22 @@
 
 ## Unreleased
 
+### Fixed
+
+- Install the pinned release npm into a job-local prefix ([pm-vcs-tjnr](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-tjnr.toon)) (recorded late, declared release v2026.11.18)
+- Investigate Node 26 heap exhaustion in the renewal closure coverage test ([pm-vcs-renewal-heap-26](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-renewal-heap-26.toon)) (recorded late, declared release v2026.11.18)
+- Provision npm registry metadata for offline packed-consumer tests ([pm-vcs-offline-consumer-cache](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-offline-consumer-cache.toon)) (recorded late, declared release v2026.11.18)
+
+### Removed
+
+- Apply Fleet CI v2 and remove repeated PR release gates ([pm-vcs-ci-disk-reserve](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-ci-disk-reserve.toon)) (recorded late, declared release v2026.11.18)
+
 ### Other
 
+- Adopt pm-cli 2026.11.24 host-aligned SDK behaviour ([pm-vcs-sdk-1122](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-sdk-1122.toon)) (recorded late, declared release v2026.11.18)
+- Adopt the released reusable Daily Release caller ([pm-vcs-release-caller-rollout](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-release-caller-rollout.toon)) (recorded late, declared release v2026.11.18)
+- Close delivered pm items and reserve in progress for active work (2026-10-24) ([pm-vcs-bs66](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-bs66.toon)) (recorded late, declared release v2026.7.30)
+- Use the unbrained commit identity ([pm-vcs-identity-unbrained](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-identity-unbrained.toon)) (recorded late, declared release v2026.11.18)
 - Describe the declarations that the docstring check did not see ([pm-vcs-docstrings-after-interfaces](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-docstrings-after-interfaces.toon))
 
 ## 2026.11.18 - 2026-12-30

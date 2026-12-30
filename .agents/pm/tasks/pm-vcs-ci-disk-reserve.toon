@@ -2,13 +2,19 @@ id: pm-vcs-ci-disk-reserve
 title: Apply Fleet CI v2 and remove repeated PR release gates
 description: "Apply Fleet CI v2 for companion pm-cli-website-dyhg. Preserve required Linux and Windows checks, move four exhaustive release gates to isolated deep jobs, retain the self-host gate and unchanged coverage thresholds. Reuse the existing CI capacity task and retain its 20 GiB storage prerequisite."
 type: Task
-status: in_progress
+status: closed
 priority: 2
 tags[7]: ci,follow-up,"gh:unbraind/pm-vcs#151","gh:unbraind/pm-vcs#154","gh:unbraind/pm-vcs#209",infrastructure,performance
 created_at: "2026-11-05T03:29:08.898Z"
-updated_at: "2026-11-18T06:23:49.241Z"
+updated_at: "2026-12-30T14:20:29.961Z"
+closed_at: "2026-12-30T14:20:29.913Z"
+completed_at: "2026-11-18T07:26:29.000Z"
 author: codex-agent
 parent: pm-vcs-tracker-admission
+release: v2026.11.18
+resolution: "Fleet CI moved exhaustive gates into Deep and kept the required Linux, Windows, coverage and self-host checks."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: test/ci-shards.test.ts:50; docs/ci-tiers.md:20; docs/ci-tiers.md:63"
 comments[85]:
   - created_at: "2026-11-15T13:11:29.225Z"
     author: codex-sol
@@ -845,4 +851,5 @@ docs[5]:
     scope: project
   - path: docs/ci-tiers.md
     scope: project
+close_reason: "Fleet CI moved exhaustive gates into Deep and kept the required Linux, Windows, coverage and self-host checks."
 body: ""
