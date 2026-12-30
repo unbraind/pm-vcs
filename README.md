@@ -22,7 +22,8 @@ Lore VCS into pm-vcs. It is not about the kernel's email archive of the same nam
 
 ```bash
 npm install --save-dev pm-vcs     # or: bun add -d pm-vcs
-pm package install pm-vcs
+pm init
+pm package install npm:pm-vcs
 pm vcs init
 ```
 
@@ -30,8 +31,7 @@ pm vcs init
 
 ## Install and release approval
 
-The first npm release is pending the maintainer's interactive bootstrap. After
-that first publish, the maintainer configures npm trusted publishing for
+For automated releases, the maintainer configures npm trusted publishing for
 `release.yml` and sets the repository variable `PM_RELEASE_APPROVED` to `true`.
 The daily workflow and manual dispatch both require this variable and `main`.
 Publishing uses OIDC with provenance; no stored npm token is needed.
@@ -51,8 +51,7 @@ reconciliation. The pinned workflow refuses retirement for that state.
 
 ### Install the package
 
-Once published, install the package and compatible pm host, then activate the
-extension in an initialized pm project:
+In an initialized pm project, install the package and compatible pm host, then activate the extension:
 
 ```sh
 npm install pm-vcs @unbrained/pm-cli
@@ -68,6 +67,11 @@ pm vcs --help
 The package exports its SDK through `main` and `types` and registers commands
 with pm. It has no standalone `bin`: use `npx pm` or `bunx --bun pm` through
 the installed host. npm/Bun dependency installation alone does not activate it.
+
+The examples below use the commands from this checkout. Run `npm ci` and
+`npm pack` in the checkout. Copy the tarball named by `npm pack` to your project,
+set `TARBALL` to its filename, then run
+`pm package install "./$TARBALL" --project` there.
 
 ## Capability-limited change bundles
 
@@ -1031,10 +1035,11 @@ ancestor replays descendants while preserving their identities and unchanged
 attestations. An ancestry-only rewrite retains validity; changed signed content
 becomes unsigned and must be signed again. Use `pm vcs undo` to undo signing.
 
-To stop trusting an agent key, the orchestrator runs on the receiver:
+To stop trusting an agent key, set `FINGERPRINT` to the `keyId` returned by
+`pm vcs trust-key` and run on the receiver:
 
 ```sh
-pm vcs revoke-key <fingerprint> --effective-at 2026-11-01T00:00:00Z
+pm vcs revoke-key "$FINGERPRINT" --effective-at 2026-11-01T00:00:00Z
 ```
 
 Omit `--effective-at` for immediate revocation. Revocation and publication share
