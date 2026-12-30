@@ -2,15 +2,20 @@ id: pm-vcs-offline-consumer-cache
 title: Provision npm registry metadata for offline packed-consumer tests
 description: "On PR #209 at 3c5304a, coverage shards 6 and 8 failed after successful npm ci. The offline packed composition and move-planning consumers reported ENOTCACHED for the pako registry metadata. A fresh cache containing only the pako 3.0.3 tarball reproduced the missing-metadata error in a one-dependency fixture. Caching pako@3.0.3 by package spec allowed the same offline install. Ensure clean CI jobs provision the registry metadata required by offline fixtures and verify with an empty npm cache."
 type: Issue
-status: in_progress
+status: closed
 priority: 1
 tags[4]: ci,follow-up,"gh:unbraind/pm-vcs#209",testing
 created_at: "2026-11-18T02:42:22.815Z"
-updated_at: "2026-11-18T05:41:43.402Z"
+updated_at: "2026-12-30T14:20:36.310Z"
+closed_at: "2026-12-30T14:20:36.287Z"
+completed_at: "2026-11-18T07:26:29.000Z"
 author: codex-sol
 parent: pm-vcs-ci-disk-reserve
+release: v2026.11.18
+repro_steps: Recorded in the description of this item.
+resolution: Packed offline consumers primed a fresh cache by the locked package spec before installing the archive offline.
 expected_result: Offline packed consumers pass on a CI runner with no restored npm cache.
-actual_result: Coverage collection refused the offline installs with ENOTCACHED.
+actual_result: "Checked on main on 2026-12-23: test/helpers/offline-packed-consumer.ts:13; test/helpers/offline-packed-consumer.ts:17; test/helpers/offline-packed-consumer.ts:25"
 comments[3]{created_at,author,text}:
   "2026-11-18T02:42:23.946Z",codex-sol,"Hosted evidence from run 44223802640: https://github.com/unbraind/pm-vcs/actions/runs/44223802640/job/134532123753 and https://github.com/unbraind/pm-vcs/actions/runs/44223802640/job/134532123938. Collection failed before merge. Shard 8 uploaded coverage-failure-shard-8 successfully."
   "2026-11-18T03:46:15.393Z",codex-sol,"Run 44223802640 showed ENOTCACHED for the pako packument in quick and coverage shards 6 and 8. A tarball-only scratch cache reproduced the failure. Adding the exact locked pako@3.0.3 package spec made the same offline install pass, and the generated consumer lockfile contained only the archive and pako. The SDK peer is supplied from the repository install. Commit 139c49f gives all four packed consumer fixtures a fresh cache, primes it online by exact package spec, and retains offline installation. The isolated cold-cache composition test passed all five Node, Bun and project CLI scenarios. Typecheck, lint, test compilation and changelog verification passed. The separate self-host child timeout remains tracked by pm-vcs-selfhost-audit-budget. The intermittent staging syscall baseline is tracked by pm-vcs-move-probe-baseline and the pinned-Bun TOON retry passed."
@@ -37,4 +42,5 @@ tests[10]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/ci-tiers.md,project
   docs/validation/pr150-full-suite-ci-repair.md,project
+close_reason: Packed offline consumers primed a fresh cache by the locked package spec before installing the archive offline.
 body: ""
