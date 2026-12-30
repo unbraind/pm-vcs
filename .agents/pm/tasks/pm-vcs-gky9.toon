@@ -1,0 +1,11 @@
+id: pm-vcs-gky9
+title: Publish the current native VCS command surface to npm
+description: "The npm latest tag points to pm-vcs 2026.7.30. A clean project can initialize that package, but its CLI lacks vcs compact from this checkout. The README gives a local-pack route. Track the next approved release here."
+type: Task
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-30T05:30:05.841Z"
+updated_at: "2026-12-30T05:30:05.841Z"
+author: codex-agent
+body: ""
