@@ -1,0 +1,30 @@
+id: pm-vcs-docstrings-after-interfaces
+title: Describe the declarations that the docstring check did not see
+description: "The docstring check of pm-ops skipped every declaration that follows an exported interface. The fixed check reports each one; this item writes the missing docstrings in the package sources, comments only."
+type: Chore
+pm_format_version: 4
+status: closed
+priority: 2
+tags[1]: docs
+created_at: "2026-12-28T00:39:23.329Z"
+updated_at: "2026-12-28T00:53:12.912Z"
+closed_at: "2026-12-28T00:53:10.217Z"
+completed_at: "2026-12-28T00:53:10.217Z"
+author: pi-agent
+acceptance_criteria: the fixed check reports 0 missing
+deferred_fields[2]{field,reason}:
+  deadline,Documentation chore; the requester set no deadline or estimate.
+  estimated_minutes,Documentation chore; the requester set no deadline or estimate.
+resolution: Docstrings for every declaration after an exported interface; only comments changed
+expected_result: The corrected docstring check finds nothing
+actual_result: 0 missing of 1223; the source without comments is identical to main
+comments[1]{created_at,author,text}:
+  "2026-12-28T00:39:23.329Z",pi-agent,"Wrote 6 docstrings in the move and signature engines and the self-host script. Comments only. The fixed check reports 0 missing of 1223; build, typecheck, lint, docstring gate, duplication gate and changelog check pass."
+files[3]{path,scope}:
+  engine/moves.ts,project
+  engine/signatures.ts,project
+  scripts/self-host.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node scripts/docstring-gate.ts,project,pi-agent,"2026-12-28T00:39:23.329Z",local_mutation,docs/after-interfaces
+close_reason: Every declaration that the old check skipped has a true docstring
+body: ""
