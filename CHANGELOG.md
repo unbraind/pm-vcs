@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other
+
+- Describe the declarations that the docstring check did not see ([pm-vcs-docstrings-after-interfaces](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-docstrings-after-interfaces.toon))
+
 ## 2026.11.18 - 2026-12-30
 
 ### Added
