@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026.11.18 - 2026-11-18
+## 2026.11.18 - 2026-12-30
 
 ### Added
 
@@ -41,7 +41,6 @@
 
 ### Other
 
-- Describe the declarations that the docstring check did not see ([pm-vcs-docstrings-after-interfaces](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-docstrings-after-interfaces.toon))
 - Refresh the committed snapshot for Dependabot PR \#283 ([pm-vcs-dependabot-283](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-dependabot-283.toon))
 - Keep changelog:check in the form release preparation writes ([pm-vcs-tbti](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-tbti.toon))
 - Unblock and adopt pm-ops' shared changelog date verifier (\#279) ([pm-vcs-cmix](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-cmix.toon)) ([pm-vcs-github-c1741e698b48-279](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-279.toon))
@@ -58,16 +57,18 @@
 - Closed: Current pack head fails native erasure and power-loss recovery acceptance ([pm-vcs-github-c1741e698b48-158](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-158.toon))
 - Closed: Restore the published 2026.7.30 changelog section before the next npm release ([pm-vcs-github-c1741e698b48-297](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-297.toon))
 - Closed: Daily gated issue sync is failing ([pm-vcs-github-c1741e698b48-237](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-237.toon))
-- Closed: Dependency Refresh fails before PR creation because Bun is absent ([pm-vcs-github-c1741e698b48-130](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-130.toon))
-- Closed: Text-conflict annotation borrows an unrelated identical line's origin ([pm-vcs-github-c1741e698b48-127](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-127.toon))
-- Closed: Overlapping recorded text contenders resolve with stale ranges and lose alternatives ([pm-vcs-github-c1741e698b48-124](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-124.toon))
-- Closed: Recorded conflict metadata masks new delete/edit and mode conflicts ([pm-vcs-github-c1741e698b48-123](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-123.toon))
-- Closed: A conflicted merge is committed into history, --fail-on-conflict exits 0, and status then reports the repository clean ([pm-vcs-github-c1741e698b48-26](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-26.toon))
+- Closed: Dependency Refresh fails before PR creation because Bun is absent ([pm-vcs-github-c1741e698b48-130](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-130.toon)) (recorded late, declared release v2026.7.30)
+- Closed: Text-conflict annotation borrows an unrelated identical line's origin ([pm-vcs-github-c1741e698b48-127](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-127.toon)) (recorded late, declared release v2026.7.30)
+- Closed: Overlapping recorded text contenders resolve with stale ranges and lose alternatives ([pm-vcs-github-c1741e698b48-124](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-124.toon)) (recorded late, declared release v2026.7.30)
+- Closed: Recorded conflict metadata masks new delete/edit and mode conflicts ([pm-vcs-github-c1741e698b48-123](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-123.toon)) (recorded late, declared release v2026.7.30)
+- Closed: A conflicted merge is committed into history, --fail-on-conflict exits 0, and status then reports the repository clean ([pm-vcs-github-c1741e698b48-26](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-26.toon)) (recorded late, declared release v2026.7.30)
 - Closed: served-defects test delivers its expected refusals to production Sentry and blocked the pm-cli daily release ([pm-vcs-github-c1741e698b48-176](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-176.toon))
 - Closed: Node 22 Bun-invoked release gate stops bisect crash/resume test during npm pack setup ([pm-vcs-github-c1741e698b48-175](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-175.toon))
 
 ### Dependencies
 
+- Bump the pm-toolchain group with 3 updates ([#323](https://github.com/unbraind/pm-vcs/pull/323))
+- Bump the pm-toolchain group with 3 updates ([#322](https://github.com/unbraind/pm-vcs/pull/322))
 - Bump pm-changelog ([#319](https://github.com/unbraind/pm-vcs/pull/319))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#317](https://github.com/unbraind/pm-vcs/pull/317))
 - Bump pm-changelog ([#316](https://github.com/unbraind/pm-vcs/pull/316))
