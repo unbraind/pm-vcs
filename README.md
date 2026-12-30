@@ -68,9 +68,10 @@ The package exports its SDK through `main` and `types` and registers commands
 with pm. It has no standalone `bin`: use `npx pm` or `bunx --bun pm` through
 the installed host. npm/Bun dependency installation alone does not activate it.
 
-The examples below use the commands from this checkout. Run `npm pack` in the
-checkout and copy the tarball to your project, then run
-`pm package install ./pm-vcs-*.tgz --project` there.
+The examples below use the commands from this checkout. Run `npm ci` and
+`npm pack` in the checkout. Copy the tarball named by `npm pack` to your project,
+set `TARBALL` to its filename, then run
+`pm package install "./$TARBALL" --project` there.
 
 ## Capability-limited change bundles
 
@@ -1034,7 +1035,8 @@ ancestor replays descendants while preserving their identities and unchanged
 attestations. An ancestry-only rewrite retains validity; changed signed content
 becomes unsigned and must be signed again. Use `pm vcs undo` to undo signing.
 
-To stop trusting an agent key, the orchestrator runs on the receiver:
+To stop trusting an agent key, set `FINGERPRINT` to the `keyId` returned by
+`pm vcs trust-key` and run on the receiver:
 
 ```sh
 pm vcs revoke-key "$FINGERPRINT" --effective-at 2026-11-01T00:00:00Z
