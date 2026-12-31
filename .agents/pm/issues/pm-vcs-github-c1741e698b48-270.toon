@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-vcs#270"
 created_at: "2026-12-07T22:52:34.633Z"
-updated_at: "2026-12-08T11:53:14.964Z"
+updated_at: "2026-12-31T11:58:03.929Z"
 closed_at: "2026-12-08T00:42:17Z"
 completed_at: "2026-12-08T00:42:17Z"
 author: codex-sol
@@ -30,7 +30,7 @@ github_closed_at: "2026-12-08T00:42:17Z"
 github_created_at: "2026-12-07T17:29:05Z"
 github_link_only: false
 github_number: 270
-github_release: ""
+github_release: v2026.11.18
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-08T00:42:17Z"

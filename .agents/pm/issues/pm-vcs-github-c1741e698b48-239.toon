@@ -6,10 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#239","github_author:unbraind"
 created_at: "2026-11-26T10:16:11Z"
-updated_at: "2026-12-08T11:53:12.393Z"
+updated_at: "2026-12-31T11:58:02.751Z"
 closed_at: "2026-12-07T19:53:07Z"
 completed_at: "2026-12-07T19:53:07Z"
 author: pm-github
+release: v2026.11.18
 comments[155]{created_at,author,text}:
   "2026-11-26T10:19:50.183Z",codex-agent,PR #236 links the #228 tracker item. Its merge commit 1504164 is the base of this work. Checking each reader contract on this base before changing the implementation.
   "2026-11-26T10:21:49.569Z",codex-agent,"Baseline 1504164 failed all seven new contract tests (0/7). First isolated reverts: restoring listTreeEntries accepted an unrepresentable name and failed its rejection assertion. Restoring parseBatchResponse accepted a signed size and failed its framing assertion. Restoring the fixes passed both regressions (2/2). Valid Unicode, the literal replacement character, and zero-byte objects remain supported."
@@ -453,7 +454,7 @@ github_closed_at: "2026-12-07T19:53:07Z"
 github_created_at: "2026-11-26T10:16:11Z"
 github_link_only: false
 github_number: 239
-github_release: ""
+github_release: v2026.11.18
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-07T19:53:07Z"

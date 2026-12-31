@@ -6,10 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#151","github_author:unbraind"
 created_at: "2026-10-25T06:41:50Z"
-updated_at: "2026-12-09T12:47:40.824Z"
+updated_at: "2026-12-31T11:58:01.521Z"
 closed_at: "2026-12-09T01:37:14Z"
 completed_at: "2026-12-09T01:37:14Z"
 author: pm-github
+release: v2026.11.18
 dependencies[2]{id,kind,created_at,author,source_kind,author_source}:
   pm-vcs-annotationteardown,related,"2026-11-30T09:52:46.539Z",pm-github,"cli:update:dep",detected
   pm-vcs-ci-disk-reserve,related,"2026-11-30T09:52:46.539Z",pm-github,"cli:update:dep",detected
@@ -39,7 +40,7 @@ github_closed_at: "2026-12-09T01:37:14Z"
 github_created_at: "2026-10-25T06:41:50Z"
 github_link_only: false
 github_number: 151
-github_release: ""
+github_release: v2026.11.18
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-09T01:37:14Z"

@@ -6,10 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#279","github_author:unbraind"
 created_at: "2026-12-10T00:09:29Z"
-updated_at: "2026-12-12T15:37:11.926Z"
+updated_at: "2026-12-31T11:58:04.311Z"
 closed_at: "2026-12-11T12:46:50Z"
 completed_at: "2026-12-11T12:46:50Z"
 author: pm-github
+release: v2026.11.18
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pm-vcs-cmix,related,"2026-12-12T15:37:11.496Z",pm-github,"cli:update:dep",detected
 close_reason: "Closed on GitHub as completed on 2026-12-11T12:46:50Z"
@@ -18,7 +19,7 @@ github_closed_at: "2026-12-11T12:46:50Z"
 github_created_at: "2026-12-10T00:09:29Z"
 github_link_only: false
 github_number: 279
-github_release: ""
+github_release: v2026.11.18
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-11T12:46:50Z"
