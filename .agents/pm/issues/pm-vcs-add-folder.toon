@@ -1,0 +1,12 @@
+id: pm-vcs-add-folder
+title: pm vcs add with a folder stages nothing and reports success
+description: "Reproduction with pm-vcs 2026.12.31 in a new project: pm vcs init, a file src/a.txt, then 'pm vcs add src --json'. The answer is {ok: true, staged: []} with exit code 0, and nothing is staged. 'pm vcs add src/a.txt' and 'pm vcs add' without a path work. People who know Git expect the content of the folder. In a new repository the following 'pm vcs commit' also succeeds, with an empty first commit, so the reader believes that the files are recorded."
+type: Issue
+status: open
+priority: 1
+tags[2]: data-safety,first-use
+created_at: "2026-12-31T22:37:11.413Z"
+updated_at: "2026-12-31T22:37:11.413Z"
+author: claude-orchestrator
+acceptance_criteria: "A folder stages every changed, new and deleted file below it, with the same rules as 'pm vcs add' without a path. A path that matches nothing is refused with a remedy and a nonzero exit code. A commit with nothing staged is refused in a new repository as well, unless --allow-empty is set."
+body: ""

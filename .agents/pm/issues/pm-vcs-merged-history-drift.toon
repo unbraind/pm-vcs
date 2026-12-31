@@ -2,12 +2,17 @@ id: pm-vcs-merged-history-drift
 title: A clean native item merge leaves PM history drift
 description: "In a fresh non-Git project using published pm-vcs 2026.12.31, follow README.md Quick start. Both branches start from one item and commit its TOON record and history. On review change priority to 1; on main change status to in_progress. Run pm vcs merge review, then pm validate --json. The merge reports clean and the item keeps both changes, but validation exits zero with validate_history_drift_chain_mismatches:1 and validate_history_drift_hash_mismatches:1. A subsequent pm update succeeds. Expected: merge the native item and its PM audit history coherently, with validation free of those drift warnings. engine/rewrite.ts currently unions byte-exact history events from both branches without reconciling their resulting chain and merged item state."
 type: Issue
-status: in_progress
+status: closed
 priority: 2
 tags[2]: follow-up,history
 created_at: "2026-12-31T20:28:22.923Z"
-updated_at: "2026-12-31T22:30:01.311Z"
+updated_at: "2026-12-31T22:37:10.511Z"
+closed_at: "2026-12-31T22:37:10.492Z"
+completed_at: "2026-12-31T22:37:10.492Z"
 author: codex-agent
+resolution: "Merges of item streams use mergeHistoryStreams of the SDK and store the result only when verifyHistoryEntries and verifyHistoryRewriteEvidence accept it. Otherwise the report names the item and pm merge reconcile, and the merge does not fail."
+expected_result: "pm validate finds no drift after a clean merge, and no event of either branch is lost."
+actual_result: "Checked with the packed build: three items changed on two branches (same tag removed, same priority, comments and tags on both sides, closed on one side and edited on the other). Six files merged, every event present, pm history --verify --strict-exit passes for all three, no drift, undo restores the state before the merge."
 comments[12]{created_at,author,text}:
   "2026-12-31T20:43:12.492Z",codex-agent,"On the packed walkthrough, pm merge reconcile --dry-run worked outside Git and reported one drifted stream, one entry to rehash, zero patch repairs, and reconciled_with_item=false. It returned nonzero with ok=false because reconciliation was only previewed. No repair was applied. A native fix could record both branch history heads and the merged item in a merge receipt, then use an SDK-supported reconciliation event while preserving the original branch audit events. Require drift-free validation for the native result before advertising the history as reconciled."
   "2026-12-31T21:58:32.197Z",codex-agent,"Checking the pinned host and the peer minimum for a deterministic, item-scoped history merge. I will trace native merge and replay before changing their behavior."
@@ -48,4 +53,5 @@ tests[2]:
 docs[2]{path,scope}:
   ARCHITECTURE.md,project
   README.md,project
+close_reason: A clean native merge leaves an item history that pm accepts.
 body: ""
