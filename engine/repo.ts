@@ -10,6 +10,7 @@ import { TrackerAdmissionRefusal } from "./tracker-admission.ts";
 import { attachCheckpoint, createSemanticCheckpoint, type CheckpointRequest } from "./checkpoints.ts";
 import { signChange } from "./signatures.ts";
 import { inspectClosure, type ClosureReport } from "./closure.ts";
+import type { HistoryMergeWarning } from "./item-history-merge.ts";
 // The porcelain: init, stage, commit, branch, switch, merge, log, diff.
 //
 // Everything user-facing goes through this class, and it owns two invariants the
@@ -205,6 +206,8 @@ export interface MergeReport {
   readonly conflicts: readonly MergeConflict[];
   /** True when nothing conflicted. */
   readonly clean: boolean;
+  /** Item streams left on the legacy union, with a recovery command. */
+  readonly history_warnings?: readonly HistoryMergeWarning[];
 }
 
 /**
@@ -239,6 +242,8 @@ export interface MergeState {
   readonly committer: Signature;
   /** Conflict-marker labels the original merge used, for consistent re-rendering. */
   readonly labels?: ConflictLabels;
+  /** History fallbacks from the initial merge attempt. */
+  readonly history_warnings?: readonly HistoryMergeWarning[];
 }
 
 /** One entry of `log` output. */
@@ -2237,13 +2242,14 @@ export class Repository {
         );
       }
       const baseTree = this.virtualBaseTree(bases, options.committer ?? options.author);
-      const { tree, merged, conflicts } = mergeTrees(
+      const { tree, merged, conflicts, history_warnings } = mergeTrees(
         { ...this.rewriteContext(options.committer ?? options.author), recordConflicts: options.recordConflicts, operation: "merge" },
         baseTree,
         readCommit(this.objects, ours).tree,
         readCommit(this.objects, theirs).tree,
         labels,
       );
+      const historyReport = history_warnings === undefined ? {} : { history_warnings };
       // The merged tree is fixed for the whole conflict scan: `tree` is one
       // content-addressed id computed before this loop, and the object store is
       // not mutated during the filter, so flattening it once is behaviour-
@@ -2295,8 +2301,9 @@ export class Repository {
           author: options.author,
           committer: options.committer ?? options.author,
           ...(labels === undefined ? {} : { labels }),
+          ...historyReport,
         });
-        return { kind: "conflicted", head: ours, bases, merged, conflicts, clean: false };
+        return { kind: "conflicted", head: ours, bases, merged, conflicts, clean: false, ...historyReport };
       }
       const draft = {
         tree,
@@ -2309,7 +2316,7 @@ export class Repository {
       // Ref before working tree, as in the fast-forward above and for the same reason.
       this.advanceHead(head, ours, id, "merge", `Merged ${revision} as ${id.slice(0, 12)}.`, now);
       this.materialize(tree);
-      return { kind: "merged", head: id, bases, merged, conflicts, clean: conflicts.length === 0 };
+      return { kind: "merged", head: id, bases, merged, conflicts, clean: conflicts.length === 0, ...historyReport };
     });
   }
 
@@ -2406,7 +2413,8 @@ export class Repository {
       // refuses rather than committing over a moved branch.
       this.advanceHead(head, state.ours, id, "merge", `Merged ${state.revision} as ${id.slice(0, 12)}.`, now);
       this.clearMergeState();
-      return { kind: "merged", head: id, bases: state.bases, merged: state.merged, conflicts: [], clean: true };
+      return { kind: "merged", head: id, bases: state.bases, merged: state.merged, conflicts: [], clean: true,
+        ...(state.history_warnings === undefined ? {} : { history_warnings: state.history_warnings }) };
     });
   }
 

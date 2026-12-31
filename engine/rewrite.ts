@@ -33,6 +33,7 @@ import {
   type Commit,
   type FileId,
   type FileMode,
+  type RecordDocument,
   type Signature,
   compareByteOrder,
   decodeRecord,
@@ -51,6 +52,8 @@ import {
   reachable,
 } from "./merge.ts";
 import { mergeAppendOnlyLog, mergeRecords } from "./records.ts";
+import { mergeItemHistory, type HistoryMergeWarning, type ItemHistoryInputs } from "./item-history-merge.ts";
+import { itemFromRecord } from "./record-format.ts";
 import { type RepositoryConfig, isRecordPath, matchesGlob } from "./config.ts";
 import { buildTree, flattenTree } from "./worktree.ts";
 import { readFragmentBlob, readFragmented } from "./fragments.ts";
@@ -167,7 +170,7 @@ export function mergePath(
   theirId: ObjectId,
   labels?: ConflictLabels,
   fileId?: FileId,
-): { id: ObjectId; conflicts?: readonly ObjectId[]; conflict?: MergeConflict } {
+): { id: ObjectId; conflicts?: readonly ObjectId[]; conflict?: MergeConflict; history?: ItemHistoryInputs } {
   return ctx.store.withDerivation([ourId, theirId, ...(baseId === null ? [] : [baseId])], /** Keep native inputs and publication inside the shared erasure lease. */ () => {
     // Only a durable denial means intentional absence. Verify every surviving
     // frame and hash before returning a conflict; missing or damaged bytes refuse.
@@ -265,7 +268,10 @@ export function mergePath(
       // Preserve the agreed prefix byte for byte, including whitespace and blanks.
       const separator = baseText.length > 0 && !baseText.endsWith("\n") ? "\n" : "";
       const text = baseText + (appended.length === 0 ? "" : `${separator}${appended.join("\n")}\n`);
-      return { id: ctx.store.write("blob", Buffer.from(text, "utf8"), fileId) };
+      return {
+        id: ctx.store.write("blob", Buffer.from(text, "utf8"), fileId),
+        history: { base: baseText, ours: ourText, theirs: theirText },
+      };
     }
     const units: ObjectId[] = [];
     const result: ContentMergeResult = mergeContent(
@@ -286,6 +292,51 @@ export function mergePath(
       conflict: result.clean ? undefined : { path, reason: "content", ...(ctx.recordConflicts === true ? { recorded: true as const } : {}) },
     };
   });
+}
+
+/** Reconcile only append unions that belong to a uniquely selected native item. */
+function settleItemHistories(
+  ctx: RewriteContext,
+  files: ReturnType<typeof flattenTree>,
+  histories: ReadonlyMap<string, ItemHistoryInputs>,
+  conflicts: readonly MergeConflict[],
+): HistoryMergeWarning[] {
+  const items = new Map<string, string[]>();
+  for (const path of files.keys()) {
+    const id = /^\.agents\/pm\/[^/]+\/([^/]+)\.(?:toon|md)$/.exec(path)?.[1];
+    if (id === undefined) continue;
+    const paths = items.get(id) ?? [];
+    paths.push(path);
+    items.set(id, paths);
+  }
+  const conflicted = new Set(conflicts.map(({ path }) => path));
+  const warnings: HistoryMergeWarning[] = [];
+  for (const [historyPath, input] of histories) {
+    const itemId = historyPath.slice(".agents/pm/history/".length, -".jsonl".length);
+    const paths = items.get(itemId);
+    if (paths === undefined) continue;
+    const [itemPath] = paths;
+    const itemEntry = files.get(itemPath)!;
+    const historyEntry = files.get(historyPath)!;
+    const source = ctx.store.state(itemEntry.id);
+    if (source.kind !== "present" || source.object.type !== "record") continue;
+    const record = decodeRecord(source.object.payload);
+    const item = itemFromRecord(itemPath, record);
+    if (item?.metadata.id !== itemId) continue;
+    const result = paths.length === 1 && !conflicted.has(itemPath) && !conflicted.has(historyPath)
+      && itemEntry.conflicts === undefined && historyEntry.conflicts === undefined
+      ? mergeItemHistory(input, item, ctx.config.recordPolicy) : undefined;
+    if (result === undefined) {
+      warnings.push({ item_id: itemId, remedy: "pm merge reconcile" });
+      continue;
+    }
+    files.set(historyPath, { ...historyEntry, id: ctx.store.write("blob", Buffer.from(result.raw), historyEntry.fileId) });
+    if (result.document !== item) {
+      const document = { ...record, ...result.document.metadata } as RecordDocument;
+      files.set(itemPath, { ...itemEntry, id: ctx.store.write("record", encodeRecord(document), itemEntry.fileId) });
+    }
+  }
+  return warnings;
 }
 
 /**
@@ -316,7 +367,7 @@ export function mergeTrees(
   ourTree: ObjectId,
   theirTree: ObjectId | null,
   labels?: ConflictLabels,
-): { tree: ObjectId; merged: string[]; conflicts: MergeConflict[] } {
+): { tree: ObjectId; merged: string[]; conflicts: MergeConflict[]; history_warnings?: HistoryMergeWarning[] } {
   return ctx.store.withWriteLock(/** Keep native reads and their resulting publication inside the shared erasure lease. */ () => {
     const base = flattenTree(ctx.store, baseTree);
     const ours = ourTree === baseTree ? new Map(base) : flattenTree(ctx.store, ourTree);
@@ -324,6 +375,7 @@ export function mergeTrees(
     const theirs = theirTree === ourTree ? new Map(ours) : theirTree === baseTree ? new Map(base) : flattenTree(ctx.store, theirTree);
     const files = new Map<string, { id: ObjectId; mode: FileMode; fileId?: FileId; copiedFrom?: FileId; conflicts?: readonly ObjectId[] }>();
     const merged: string[] = [];
+    const histories = new Map<string, ItemHistoryInputs>();
     const conflicts: MergeConflict[] = alignFileMoves(base, ours, theirs).map(path => ({ path, reason: "identity" }));
 
     /** Preserve compatible file identity and surface deterministic conflicts when both sides disagree. */
@@ -418,6 +470,7 @@ export function mergeTrees(
         identity.fileId = baseEntry?.fileId ?? migratedFileId({ path, id: baseEntry?.id ?? ourEntry.id });
       }
       const resolution = mergePath(ctx, path, baseEntry?.id ?? null, ourEntry.id, theirEntry.id, labels, identity.fileId);
+      if (resolution.history !== undefined) histories.set(path, resolution.history);
       const carried = inherited.flatMap((id) => carryConflicts(ctx.store, [id], ourEntry.conflicts?.includes(id) === true ? ourEntry.id : theirEntry.id, resolution.id, identity.fileId)!);
       const units = [...carried, ...(resolution.conflicts ?? [])];
       if (baseEntry?.conflicts !== undefined && ctx.virtualBase !== true
@@ -462,7 +515,8 @@ export function mergeTrees(
       }
       identities.set(entry.fileId, path);
     }
-    return { tree: buildTree(ctx.store, files), merged, conflicts };
+    const warnings = histories.size > 0 && ctx.virtualBase !== true ? settleItemHistories(ctx, files, histories, conflicts) : [];
+    return { tree: buildTree(ctx.store, files), merged, conflicts, ...(warnings.length > 0 ? { history_warnings: warnings } : {}) };
   });
 }
 
