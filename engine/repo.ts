@@ -10,6 +10,7 @@ import { TrackerAdmissionRefusal } from "./tracker-admission.ts";
 import { attachCheckpoint, createSemanticCheckpoint, type CheckpointRequest } from "./checkpoints.ts";
 import { signChange } from "./signatures.ts";
 import { inspectClosure, type ClosureReport } from "./closure.ts";
+import type { HistoryMergeWarning } from "./item-history-merge.ts";
 // The porcelain: init, stage, commit, branch, switch, merge, log, diff.
 //
 // Everything user-facing goes through this class, and it owns two invariants the
@@ -205,6 +206,8 @@ export interface MergeReport {
   readonly conflicts: readonly MergeConflict[];
   /** True when nothing conflicted. */
   readonly clean: boolean;
+  /** Item streams left on the legacy union, with a recovery command. */
+  readonly history_warnings?: readonly HistoryMergeWarning[];
 }
 
 /**
@@ -239,6 +242,8 @@ export interface MergeState {
   readonly committer: Signature;
   /** Conflict-marker labels the original merge used, for consistent re-rendering. */
   readonly labels?: ConflictLabels;
+  /** History fallbacks from the initial merge attempt. */
+  readonly history_warnings?: readonly HistoryMergeWarning[];
 }
 
 /** One entry of `log` output. */
@@ -300,6 +305,11 @@ export interface ViewChange {
   /** Paths that left the view; their working-tree files were removed while their
    * committed content stays staged as sparse index entries. */
   readonly narrowed: readonly string[];
+}
+
+/** Attach a rewrite's deduplicated item warnings only when a replay kept the legacy union. */
+function rewriteWarnings(warnings: ReadonlyMap<string, HistoryMergeWarning>): { history_warnings?: HistoryMergeWarning[] } {
+  return warnings.size ? { history_warnings: [...warnings.values()] } : {};
 }
 
 /**
@@ -800,7 +810,7 @@ export class Repository {
       const retainedId = regular && previous !== undefined && !isLink && !isRecordPath(path, this.config) && (this.objects.hasType(previous.id, "blob")
         ? chunked && blobFileContentId(absolute, planned) === previous.id
         : this.objects.hasType(previous.id, "manifest") && matchesFragmentedFile(this.objects, previous.id, absolute, planned)) ? previous.id : undefined;
-      const id = retainedId ?? (chunked ? cdcFragmentedFileContentId(absolute, STAGING_CDC_PARAMS, planned) : this.stagingContentId(path, content, isLink));
+      const id = retainedId ?? (chunked ? cdcFragmentedFileContentId(absolute, STAGING_CDC_PARAMS, planned) : this.stagingContentId(path, content, isLink, previous?.id));
       const mode = executable ? "100755" : "100644";
       const existing = index.get(path);
       const identitySource = explicit ?? existing;
@@ -846,7 +856,7 @@ export class Repository {
       if (buffered === undefined && !chunked && retainedId === undefined) {
         prepare.push(file => {
           const current = read(this.root, path, undefined, planned);
-          if (current.executable !== executable || this.stagingContentId(path, current.content, isLink) !== id) {
+          if (current.executable !== executable || this.stagingContentId(path, current.content, isLink, previous?.id) !== id) {
             throw new ObjectStoreError("source_changed", "Working file changed after staging identity planning; retry add.");
           }
           payloadOffset = snapshotBytes; payloadLength = current.content.length;
@@ -863,7 +873,7 @@ export class Repository {
         } else {
           const payload = buffered ?? this.readStagingSnapshot(snapshot!.fd, payloadOffset, payloadLength);
           if (isLink) this.objects.write("link", encodeLink(decodeLink(payload)), fileId);
-          else this.stageContent(path, payload, fileId);
+          else this.stageContent(path, payload, fileId, undefined, previous?.id);
         }
       }));
       publish.push(() => {
@@ -908,9 +918,9 @@ export class Repository {
   }
 
   /** Hash the exact canonical bytes used by both identity planning and deferred staging reads. */
-  private stagingContentId(path: string, content: Buffer, isLink: boolean): ObjectId {
+  private stagingContentId(path: string, content: Buffer, isLink: boolean, indexed?: ObjectId): ObjectId {
     if (isLink) return hashObject("link", encodeLink(decodeLink(content)));
-    if (isRecordPath(path, this.config)) return hashObject("record", encodeRecord(this.workingRecord(path, content)));
+    if (isRecordPath(path, this.config)) return hashObject("record", encodeRecord(this.workingRecord(path, content, indexed)));
     return hashObject("blob", content);
   }
 
@@ -929,9 +939,9 @@ export class Repository {
    *   object — storing it as a blob instead would silently drop it out of
    *   field-aware merging for the rest of its history.
    */
-  private stageContent(path: string, content: Buffer, fileId: string, canonical?: RecordDocument): ObjectId {
+  private stageContent(path: string, content: Buffer, fileId: string, canonical?: RecordDocument, indexed?: ObjectId): ObjectId {
     if (!isRecordPath(path, this.config)) return this.objects.write("blob", content, fileId);
-    return this.objects.write("record", encodeRecord(canonical ?? this.workingRecord(path, content)), fileId);
+    return this.objects.write("record", encodeRecord(canonical ?? this.workingRecord(path, content, indexed)), fileId);
   }
 
   /**
@@ -979,7 +989,7 @@ export class Repository {
       snapshot.entries,
       CONTROL_DIRECTORY,
       this.ignoreRules(),
-      (path, content) => this.workingIdentifier(path, content, indexedPaths.get(path)),
+      (path, content) => this.workingIdentifier(path, content, indexedPaths.get(path), true),
       read,
       (path, stat) => refreshed.set(path, stat),
       // Hinted paths are intersected with the index through a set: hints may
@@ -1019,16 +1029,26 @@ export class Repository {
     };
   }
 
-  /** Resolve native item status aliases through the same SDK registry for staging and status. */
-  private workingRecord(path: string, content: Buffer): RecordDocument {
-    return parseWorkingRecord(path, content, this.pmRoot ?? join(this.root, ".agents/pm"));
+  /** Preserve an indexed record when its exact PM checkout parses into a different order. */
+  private workingRecord(path: string, content: Buffer, indexed?: ObjectId): RecordDocument {
+    const parsed = parseWorkingRecord(path, content, this.pmRoot ?? join(this.root, ".agents/pm"));
+    if (indexed !== undefined && hashObject("record", encodeRecord(parsed)) !== indexed) {
+      const original = this.objects.readIfType(indexed, "record");
+      if (original !== undefined) {
+        const record = decodeRecord(original.payload);
+        try {
+          if (renderWorkingRecord(path, record).equals(content)) return record;
+        } catch { /* A legacy JSON record may have no native PM checkout. */ }
+      }
+    }
+    return parsed;
   }
 
-  /** Identify working bytes without reading stored payloads; exact descriptor hashes retain their typed identity. */
-  private workingIdentifier(path: string, content: Buffer, expected: ObjectId | undefined): ObjectId {
+  /** Compare working bytes with the indexed projection. Recognize links by their exact descriptor hash. */
+  private workingIdentifier(path: string, content: Buffer, expected: ObjectId | undefined, indexed = false): ObjectId {
     const link = hashObject("link", content);
     if (link === expected) return link;
-    return isRecordPath(path, this.config) ? hashObject("record", encodeRecord(this.workingRecord(path, content))) : hashObject("blob", content);
+    return this.stagingContentId(path, content, false, indexed ? expected : undefined);
   }
 
   /**
@@ -1756,7 +1776,7 @@ export class Repository {
       }
       const { content, executable } = read(this.root, entry.path);
       const mode = executable ? "100755" : "100644";
-      const id = this.workingIdentifier(entry.path, content, entry.id);
+      const id = this.workingIdentifier(entry.path, content, entry.id, true);
       if (mode !== entry.mode || id !== entry.id) dirty.add(entry.path);
     }
     const corrections: ScanCorrection[] = [];
@@ -2237,13 +2257,14 @@ export class Repository {
         );
       }
       const baseTree = this.virtualBaseTree(bases, options.committer ?? options.author);
-      const { tree, merged, conflicts } = mergeTrees(
+      const { tree, merged, conflicts, history_warnings } = mergeTrees(
         { ...this.rewriteContext(options.committer ?? options.author), recordConflicts: options.recordConflicts, operation: "merge" },
         baseTree,
         readCommit(this.objects, ours).tree,
         readCommit(this.objects, theirs).tree,
         labels,
       );
+      const historyReport = history_warnings === undefined ? {} : { history_warnings };
       // The merged tree is fixed for the whole conflict scan: `tree` is one
       // content-addressed id computed before this loop, and the object store is
       // not mutated during the filter, so flattening it once is behaviour-
@@ -2295,8 +2316,9 @@ export class Repository {
           author: options.author,
           committer: options.committer ?? options.author,
           ...(labels === undefined ? {} : { labels }),
+          ...historyReport,
         });
-        return { kind: "conflicted", head: ours, bases, merged, conflicts, clean: false };
+        return { kind: "conflicted", head: ours, bases, merged, conflicts, clean: false, ...historyReport };
       }
       const draft = {
         tree,
@@ -2309,7 +2331,7 @@ export class Repository {
       // Ref before working tree, as in the fast-forward above and for the same reason.
       this.advanceHead(head, ours, id, "merge", `Merged ${revision} as ${id.slice(0, 12)}.`, now);
       this.materialize(tree);
-      return { kind: "merged", head: id, bases, merged, conflicts, clean: conflicts.length === 0 };
+      return { kind: "merged", head: id, bases, merged, conflicts, clean: conflicts.length === 0, ...historyReport };
     });
   }
 
@@ -2406,7 +2428,8 @@ export class Repository {
       // refuses rather than committing over a moved branch.
       this.advanceHead(head, state.ours, id, "merge", `Merged ${state.revision} as ${id.slice(0, 12)}.`, now);
       this.clearMergeState();
-      return { kind: "merged", head: id, bases: state.bases, merged: state.merged, conflicts: [], clean: true };
+      return { kind: "merged", head: id, bases: state.bases, merged: state.merged, conflicts: [], clean: true,
+        ...(state.history_warnings === undefined ? {} : { history_warnings: state.history_warnings }) };
     });
   }
 
@@ -2819,18 +2842,24 @@ export class Repository {
    * @returns The commit HEAD ends up at.
    */
   rebase(source: string, onto: string, committer: Signature, now: Date): ObjectId | null {
+    return this.rebaseReport(source, onto, committer, now).head;
+  }
+
+  /** Replay the range and return its final HEAD and any item history fallbacks. */
+  rebaseReport(source: string, onto: string, committer: Signature, now: Date) {
+    const historyWarnings = new Map<string, HistoryMergeWarning>();
     return this.objects.withWriteLock(/** Keep the complete supported mutation inside the shared store transaction. */ () => {
       this.assertCleanWorktree();
       const plan = this.planned(() => (
           planRebase(
-            { ...this.rewriteContext(committer), operation: "rebase" },
+            { ...this.rewriteContext(committer), operation: "rebase", historyWarnings },
             this.resolve(source),
             this.resolve(onto),
             this.refSnapshots(),
             this.headSnapshot(),
           )
       ));
-      return this.applyRewrite(plan, now);
+      return { head: this.applyRewrite(plan, now), ...rewriteWarnings(historyWarnings) };
     });
   }
 
@@ -2880,6 +2909,11 @@ export class Repository {
    * @returns The new commit's id.
    */
   cherryPick(revision: string, committer: Signature, now: Date): ObjectId {
+    return this.cherryPickReport(revision, committer, now).commit;
+  }
+
+  /** Apply a commit and report any fallback for its item histories. */
+  cherryPickReport(revision: string, committer: Signature, now: Date) {
     return this.replayRevision(revision, committer, now, "cherry-pick");
   }
 
@@ -2893,25 +2927,31 @@ export class Repository {
    * @returns The new commit's id.
    */
   revert(revision: string, message: string, committer: Signature, now: Date): ObjectId {
+    return this.revertReport(revision, message, committer, now).commit;
+  }
+
+  /** Apply an inverse change and report any fallback for its item histories. */
+  revertReport(revision: string, message: string, committer: Signature, now: Date) {
     return this.replayRevision(revision, committer, now, "revert", message);
   }
 
   /** Plan an attributed single-commit replay, check collisions, and publish its ref, audit and worktree inside one erasure lease. */
-  private replayRevision(revision: string, committer: Signature, now: Date, command: "cherry-pick" | "revert", message = ""): ObjectId {
+  private replayRevision(revision: string, committer: Signature, now: Date, command: "cherry-pick" | "revert", message = "") {
+    const historyWarnings = new Map<string, HistoryMergeWarning>();
     return this.objects.withWriteLock(/** Replay planning and materialization cannot retain a payload across an intervening erasure. */ () => {
       this.assertCleanWorktree();
       const head = this.refs.readHead();
       const expected = head.target;
       if (expected === null) throw new ObjectStoreError("unborn_head", `HEAD has no commit yet to ${command} onto.`);
       const commit = this.planned(/** Both replay kinds preserve the tree merge's FileId provenance. */ () => command === "cherry-pick"
-        ? planCherryPick({ ...this.rewriteContext(committer), operation: command }, this.resolve(revision), expected)
-        : planRevert({ ...this.rewriteContext(committer), operation: command }, this.resolve(revision), expected, message));
+        ? planCherryPick({ ...this.rewriteContext(committer), operation: command, historyWarnings }, this.resolve(revision), expected)
+        : planRevert({ ...this.rewriteContext(committer), operation: command, historyWarnings }, this.resolve(revision), expected, message));
       const tree = readCommit(this.objects, commit).tree;
       const verb = command === "cherry-pick" ? "Cherry-picked" : "Reverted";
       this.assertNoUntrackedCollisions(tree, `${verb} changes would overwrite it.`);
       this.advanceHead(head, expected, commit, command, `${verb} ${revision} as ${commit.slice(0, 12)}.`, now);
       this.materialize(tree);
-      return commit;
+      return { commit, ...rewriteWarnings(historyWarnings) };
     });
   }
 

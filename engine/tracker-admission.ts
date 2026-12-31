@@ -53,6 +53,11 @@ export function parseTrackerAdmissionRequest(raw: unknown): TrackerAdmissionRequ
 const require = createRequire(import.meta.url);
 /** Acquire public SDK capabilities lazily through Node's supported package loader. */
 function sdk(): typeof Sdk { return require("@unbrained/pm-cli/sdk") as typeof Sdk; }
+/** Resolve tracker folders using the host's currently active extension contributions. */
+export function trackerItemTypes(settings: Sdk.PmSettings): Sdk.ItemTypeRegistry {
+  const api = sdk();
+  return api.resolveItemTypeRegistry(settings, api.getActiveExtensionRegistrations());
+}
 interface Pair {
   readonly files: readonly { readonly path: string; readonly content: Buffer; readonly record?: RecordDocument; readonly itemId?: string; readonly itemRoot?: string; readonly itemFolders?: readonly string[] }[];
   readonly transactions: ReadonlyMap<string, readonly string[]>;
@@ -130,7 +135,7 @@ export class TrackerCapture {
     let reason: TrackerRetryWitness["reason"] = "pair_unavailable";
     try {
       const api = sdk();
-      const registry = api.resolveItemTypeRegistry(settings, api.getActiveExtensionRegistrations());
+      const registry = trackerItemTypes(settings);
       const located = await api.locateItem(this.pmRoot, rawId, settings.id_prefix, settings.item_format, registry.type_to_folder);
       await trackerAdmissionBoundary.visit("located", rawId);
       if (located === null || located.id !== rawId) return { id: rawId, reason };

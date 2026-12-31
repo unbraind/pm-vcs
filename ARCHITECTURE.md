@@ -294,35 +294,63 @@ human's attention. Only genuine disagreement produces markers.
 | `sequence` | Append-only. Both sides' additions survive in deterministic order. |
 | `timestamp` | Both sides must provide valid timestamps; the chronologically latest value wins, with UTF-8 byte order breaking equal-instant ties deterministically. |
 
-**Native PM event history** uses byte-exact JSONL line identity and a multiset union
-relative to the merge base. For each nonblank line, the result count is
-`base_count + max(left_extra, right_extra)`, where each extra count is the number
-of occurrences beyond those inherited from the base. A cherry-picked event or the
-same event commit merged into two branches appears once. Two identical appends on
-one branch remain two; repeated lines in the base remain exactly as recorded.
-Whitespace differences make distinct events; appended blank lines carry no event.
-
-The base remains a byte-for-byte prefix, including whitespace and blank lines.
-Appended events retain the existing timestamp ordering (`ts` for native PM history),
-with missing timestamps inheriting the previous timestamp on their own side and
-stable arrival order on ties, ours before theirs. Overlapping occurrences are kept
-from ours, followed by any surplus occurrences from theirs. Identical history blobs
-already contain the maximum multiplicity, so the tree shortcut and event union
-agree on event counts even when unrelated edits force the union path.
-
-This union applies only to direct `.agents/pm/history/*.jsonl` children when both
-sides preserve the base prefix at a line boundary. Rewritten prefixes, nested history
-paths and other blobs keep ordinary content merge. The union does not reanchor PM
-hash chains: the PM CLI history driver does, and post-merge chain validation and
-reconciliation remain separate from preserving event identity. The regression suite
-compares event payloads from hash-chain-valid PM-written inputs with that driver,
-excluding hashes and reanchor evidence that the driver regenerates.
-
 A conflict is scoped to the thing that conflicted. A scalar disagreement on `status` conflicts
 on `status`; `priority`, `tags` and `history` still merge. A document does not become
 unreadable because one value disagreed, and no conflict markers are ever written into a
 record — markers would make the record unparseable, which is how a line-merge model turns one
 disagreement into a broken file.
+
+### Verifying a clean item merge
+
+For direct `.agents/pm/history/*.jsonl` streams whose two sides extend the base
+at a line boundary, pm-vcs first computes the legacy append union. It retains
+the base bytes and the maximum occurrence count of each appended line, ordered
+by timestamp and then arrival on each side.
+
+pm-vcs pairs the stream with a unique stored item record whose metadata ID
+matches. Tracker admission and merge resolve folders through the same SDK registry
+using active extensions and the tracker's inline and file-backed definitions.
+If either registry file is conflicted or present on only one side, all item
+history unions keep their original events and report the affected IDs. Backups
+outside those folders and plain files do not count. It sorts the two streams by bytes before calling the public SDK's
+`mergeHistoryStreams`, so timestamp ties give the same result in either merge
+direction. Each legacy union occurrence must match a separate SDK event by its
+immutable fields and patch, including earlier patches in verified evidence.
+Byte-identical appends shared by the branches count once per shared occurrence.
+
+The record merge writes the item once, in the order selected by its field policy.
+The SDK's `verifyHistoryEntries` checks the resulting history against that record
+using PM's own canonicalization of tags and comments. If PM renders a different
+order on checkout, status and staging recognize the exact rendered bytes as the
+indexed record. Each output derives only from versions of its own
+file, so erasing the history preserves the record and vice versa.
+
+The original patch is either in the event or in the SDK's sealed
+`reanchor_evidence`, which `verifyHistoryRewriteEvidence` checks. A native merge
+commit also addresses both original streams through its two parents. Read their
+IDs from `pm vcs log --limit 1 --json`, then switch a disposable checkout to each
+parent and run `pm history <item-id> --verify --strict-exit`. `pm vcs verify`
+checks the underlying native object addresses.
+
+pm-vcs keeps the legacy result if the item is missing, ambiguous or conflicted,
+the SDK refuses the stream, an event or its evidence is lost, or replay differs
+from the resolved item. For example, a clock moving backward on one branch can
+leave replay with a different final timestamp. The merge's optional
+`history_warnings` lists each affected item ID and the `pm merge reconcile`
+remedy. Conflict status and exit codes keep their usual meaning. Logs outside
+the tracker history folder, rewritten prefixes and virtual bases keep their
+existing merge behavior. Fast-forwards take the incoming tree. The repository SDK
+exposes the rewrite receipts through `rebaseReport`, `cherryPickReport` and
+`revertReport`. The revision-only methods still return the commit ID or HEAD.
+
+| Operation | History handling |
+| --- | --- |
+| Merge with a conflict or `--record-conflicts` | Unconflicted items still use verified replay. A conflicted item can retain drift. |
+| `merge --continue` | Commits the staged resolution and carries the initial history warnings forward. |
+| `merge --abort` | Restores the original tree and index. It introduces no drift. |
+| Rebase and cherry-pick | Use the same append union and SDK check. The receipt lists each affected item once across replayed commits. |
+| Squash | Copies the selected tree and can carry existing drift. |
+| Revert | Reverting a truncation can append events and report a fallback. An inverse that shortens a stream bypasses the append union and can break subsequent replay. |
 
 ---
 

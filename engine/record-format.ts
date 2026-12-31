@@ -152,13 +152,16 @@ export function parseWorkingRecord(path: string, content: Buffer, pmRoot?: strin
  * @returns Native PM TOON or JSON-markdown for PM item paths, canonical JSON otherwise.
  */
 export function renderWorkingRecord(path: string, document: RecordDocument): Buffer {
-  if ((path.endsWith(".toon") || path.endsWith(".md")) && PM_ITEM_FIELDS.every((field) => document[field] !== undefined)) {
-    const metadata = Object.fromEntries(Object.entries(document).filter(([field]) => field !== "body"));
-    const item: ItemDocument = {
-      metadata: metadata as ItemMetadata,
-      body: typeof document.body === "string" ? document.body : "",
-    };
+  const item = itemFromRecord(path, document);
+  if (item !== undefined) {
     return Buffer.from(serializeItemDocument(item, { format: path.endsWith(".toon") ? "toon" : "json_markdown" }), "utf8");
   }
   return encodeRecord(document);
+}
+
+/** Project a native record into the same item document used for checkout. */
+export function itemFromRecord(path: string, document: RecordDocument): ItemDocument | undefined {
+  if (!(path.endsWith(".toon") || path.endsWith(".md")) || !PM_ITEM_FIELDS.every((field) => document[field] !== undefined)) return undefined;
+  const { body, ...metadata } = document;
+  return { metadata: metadata as ItemMetadata, body: typeof body === "string" ? body : "" };
 }

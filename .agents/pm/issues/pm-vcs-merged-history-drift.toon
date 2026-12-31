@@ -2,16 +2,60 @@ id: pm-vcs-merged-history-drift
 title: A clean native item merge leaves PM history drift
 description: "In a fresh non-Git project using published pm-vcs 2026.12.31, follow README.md Quick start. Both branches start from one item and commit its TOON record and history. On review change priority to 1; on main change status to in_progress. Run pm vcs merge review, then pm validate --json. The merge reports clean and the item keeps both changes, but validation exits zero with validate_history_drift_chain_mismatches:1 and validate_history_drift_hash_mismatches:1. A subsequent pm update succeeds. Expected: merge the native item and its PM audit history coherently, with validation free of those drift warnings. engine/rewrite.ts currently unions byte-exact history events from both branches without reconciling their resulting chain and merged item state."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: follow-up,history
 created_at: "2026-12-31T20:28:22.923Z"
-updated_at: "2026-12-31T20:43:12.492Z"
+updated_at: "2026-12-31T23:30:34.353Z"
+closed_at: "2026-12-31T22:37:10.492Z"
+completed_at: "2026-12-31T22:37:10.492Z"
 author: codex-agent
-comments[1]{created_at,author,text}:
+resolution: "Merges of item streams use mergeHistoryStreams of the SDK and store the result only when verifyHistoryEntries and verifyHistoryRewriteEvidence accept it. Otherwise the report names the item and pm merge reconcile, and the merge does not fail."
+expected_result: "pm validate finds no drift after a clean merge, and no event of either branch is lost."
+actual_result: "Checked with the packed build: three items changed on two branches (same tag removed, same priority, comments and tags on both sides, closed on one side and edited on the other). Six files merged, every event present, pm history --verify --strict-exit passes for all three, no drift, undo restores the state before the merge."
+comments[15]{created_at,author,text}:
   "2026-12-31T20:43:12.492Z",codex-agent,"On the packed walkthrough, pm merge reconcile --dry-run worked outside Git and reported one drifted stream, one entry to rehash, zero patch repairs, and reconciled_with_item=false. It returned nonzero with ok=false because reconciliation was only previewed. No repair was applied. A native fix could record both branch history heads and the merged item in a merge receipt, then use an SDK-supported reconciliation event while preserving the original branch audit events. Require drift-free validation for the native result before advertising the history as reconciled."
-files[1]{path,scope}:
+  "2026-12-31T21:58:32.197Z",codex-agent,"Checking the pinned host and the peer minimum for a deterministic, item-scoped history merge. I will trace native merge and replay before changing their behavior."
+  "2026-12-31T22:02:51.704Z",codex-agent,Reproduced the README on published pm-vcs 2026.12.31 with host 2026.12.30. The clean merge retained both fields. Validation counted one chain mismatch and one item hash mismatch. Both original parent checkouts verified and matched the saved streams byte for byte. All 34 reachable native objects verified.
+  "2026-12-31T22:02:52.661Z",codex-agent,"Both the pin and peer minimum (2026.10.30) export the four named APIs. mergeHistoryStreams fixes the README case but rewrites original JSON Patch operations on concurrent tags, comments and equal writes. Swapping equal-time suffixes changes its output. With both branches removing the same tag, reanchorHistoryEntries repairs one patch and skips one operation. An audit event appended afterward cannot restore an original patch in place. The missing public operation takes three streams and the resolved item together. Proceeding with the requested design only."
+  "2026-12-31T22:05:46.083Z",codex-agent,"Proposed public API in sdk/merge: mergeHistoryForItem(base: string, left: string, right: string, resolved: ItemDocument, audit: { author: string; timestamp: string }): string. Return JSONL verified against resolved. Keep each original patch, including independent equal writes and removals. Order original events independently of side labels, preserve branch dependencies and use only commit metadata for any audit event. The function must operate on values, before publication. In a verified SDK fixture with priority edits at seconds 5 then 1 and a status edit at second 3, mergeHistoryStreams produced a valid chain but current_item_hash_mismatch on the native resolved item on both host versions."
+  "2026-12-31T22:05:47.384Z",codex-agent,"Original streams remain in the two native merge parents. Read the parent IDs with pm vcs log --limit 1 --json, switch a disposable checkout to each, then run pm history <id> --verify --strict-exit. Conflict and --record-conflicts can carry the same union. --continue commits the staged result and can retain drift. --abort restores the parent. Rebase and cherry-pick can produce the same drift through mergeTrees and need a proof plan for rewritten ancestry. Squash copies the tree and can carry existing drift. Revert normally shortens the history and bypasses append union. Removing an earlier event can break subsequent replay separately."
+  "2026-12-31T22:05:48.331Z",codex-agent,"The existing duplicate-events guard passed all five tests through pm test --run --progress. The README demo also passed native object verification (34 of 34). Undo of the merge restored the exact main stream and strict PM verification passed. The six integration cases, fixed-seed property, reversed inputs and clone determinism remain implementation acceptance tests. The SDK needs to supply the patch-preserving contract first."
+  "2026-12-31T22:05:59.314Z",codex-agent,"Typecheck, lint, duplicates and docstring gates passed. The design changes documentation and the tracker only. There are no new executable lines to cover."
+  "2026-12-31T22:12:45.641Z",codex-agent,"Correction to the design notes: the accepted preservation rule includes sealed reanchor_evidence carrying the complete original patch. The existing SDK merge helper is sufficient when its result verifies against the resolved item. Use deterministic inputs, keep the current merge when verification fails, and report affected item ids."
+  "2026-12-31T22:21:13.150Z",codex-agent,"The shared tree merge now tries a deterministic SDK append union and validates rewrite evidence, event payloads and the resolved record. Set-valued tags and comments use the SDK canonical order when only the order differs. The optional history_warnings report names items that kept their legacy result. The packed README exercise passed strict history verification and undo."
+  "2026-12-31T22:29:58.364Z",codex-agent,"Verification passed: 16 item-history tests and 5 duplicate-event guards via the linked PM runner at quick depth, plus 17 merge-conflict guards. The seeded one-to-three-item test took 6.9 seconds. All 82 added or changed branches and all changed statements and functions were covered. Positive merge and replay cases check the resulting item, original events and rewrite evidence. The refusal, legacy logs, virtual bases, conflict outcomes and independent context cases guard the fallback and compatibility boundaries."
+  "2026-12-31T22:29:59.785Z",codex-agent,"The final packed README workflow reported zero history drift. Strict PM history and native object verification passed. Undo and the review checkout restored each original parent stream byte for byte. The SDK imports exist at the declared peer minimum. Typecheck, lint, duplicate and docstring gates passed. Remaining cases include an out-of-order clock that changes the resolved timestamp, SDK refusals, conflicted items and rewritten prefixes. The merge report names legacy-union fallbacks and the reconcile command."
+  "2026-12-31T22:49:48.051Z",codex-agent,"Addressed the four reviews on PR #333. Verified histories and reordered records inherit both inputs' erasure provenance. The matcher consumes one SDK event per byte-exact union occurrence and checks immutable attribution plus original patch evidence. Nested tracker records verify by metadata ID. Plain files cannot hide a record, and missing or ambiguous records produce an item warning. The erasure regression removed both replacement objects and their worktree files. The two linked tests passed 25 cases at quick depth. The 17 merge-conflict tests also passed. The added evidence-form test guards repeated occurrences and digest-only evidence. Typecheck, lint, duplicates and docstrings passed. All changed production lines, statements, functions and branches were covered."
+  "2026-12-31T23:08:58.065Z",codex-agent,"PR #333 follow-up corrects the earlier erasure rule. The record merge orders item sets and writes the record once. Verified histories derive only from history inputs. Erasing either file leaves the independent file byte-identical. The SDK registry uses inline settings and file-backed definitions from the merged tree. A tracked backup outside those folders leaves the item verifiable. The registered nested-type test guards the valid lookup. Rebase, cherry-pick and revert receipts in vcs-commands.ts list each fallback item once. The existing revision-only methods retain their return types. Clock-reversal tests exercise all three CLI receipts and a two-commit rebase covers deduplication. The linked item history and duplicate event tests passed 32 cases. The rewrite command and merge conflict files passed 36, and the three revert cases in test/rewrite.test.ts passed. The packed README example validated and strict history verification and undo passed. All four quick gates passed. Changed production code had full statement, line, function and branch coverage."
+  "2026-12-31T23:30:34.352Z",codex-agent,"Final review of PR 333. The record merge again uses its original field policies. PM verifies the stored item directly. No order-only fallback reproduced for untouched sequence or set tags or equal-time comments. Status, scan and staging recognize the exact checkout of a stored item. Admission and merge use the same registry with active extensions. Conflicting or one-sided registry files preserve the original union and report every affected item. Each of the four review regressions failed on ae06c57. The two linked commands passed 36 tests. The packed README workflow passed validation, strict history verification for three events, native verification and undo. Focused staging, admission, conflict resolution and rewrite tests passed. Typecheck, lint, duplicates and docstrings passed. All 265 changed production lines, 22 functions and 153 branches were covered against main."
+files[8]{path,scope}:
+  engine/item-history-merge.ts,project
+  engine/record-format.ts,project
+  engine/records.ts,project
+  engine/repo.ts,project
   engine/rewrite.ts,project
-docs[1]{path,scope}:
+  engine/tracker-admission.ts,project
+  test/duplicate-events.test.ts,project
+  test/item-history-merge.test.ts,project
+tests[2]:
+  - command: node --test test/duplicate-events.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-31T22:02:58.231Z"
+      source_kind: local_mutation
+      source_ref: fix/merged-history-drift
+  - command: node --test test/item-history-merge.test.ts
+    scope: project
+    timeout_seconds: 300
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-31T22:21:11.686Z"
+      source_kind: local_mutation
+      source_ref: fix/merged-history-drift
+docs[2]{path,scope}:
+  ARCHITECTURE.md,project
   README.md,project
+close_reason: A clean native merge leaves an item history that pm accepts.
 body: ""

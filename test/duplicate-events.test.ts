@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { readHistoryEntries, verifyHistoryEntries } from "@unbrained/pm-cli/sdk";
+import { readHistoryEntries, verifyHistoryEntries, verifyHistoryRewriteEvidence, type HistoryEntry } from "@unbrained/pm-cli/sdk";
 
 import { type Signature } from "../engine/model.ts";
 import { mergeAppendOnlyLog } from "../engine/records.ts";
@@ -187,7 +187,10 @@ test("pm-history driver agrees on pm-written hash-chain-valid shared events", as
     // The CLI reanchors divergent hashes; compare event payloads, not new hashes.
     /** Compare original event payloads while excluding regenerated chain evidence. */
     const payloads = (lines: readonly string[]): unknown[] => lines.map((line) => {
-      const entry = JSON.parse(line) as Record<string, unknown>;
+      const event = JSON.parse(line) as HistoryEntry;
+      assert.equal(verifyHistoryRewriteEvidence(event).ok, true);
+      const original = event.reanchor_evidence?.find((proof) => proof.patch !== undefined);
+      const entry: Record<string, unknown> = { ...event, patch: original?.patch ?? event.patch };
       delete entry.before_hash;
       delete entry.after_hash;
       delete entry.record_hash;
