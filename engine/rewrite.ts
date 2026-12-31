@@ -270,7 +270,7 @@ export function mergePath(
       const text = baseText + (appended.length === 0 ? "" : `${separator}${appended.join("\n")}\n`);
       return {
         id: ctx.store.write("blob", Buffer.from(text, "utf8"), fileId),
-        history: { base: baseText, ours: ourText, theirs: theirText },
+        history: { base: baseText, ours: ourText, theirs: theirText, union: text },
       };
     }
     const units: ObjectId[] = [];
@@ -294,6 +294,21 @@ export function mergePath(
   });
 }
 
+/** Read a tracker record from the merged tree using the checkout codec, including custom type folders. */
+function historyItem(store: ObjectStore, path: string, id: ObjectId, histories: ReadonlyMap<string, ItemHistoryInputs>) {
+  // Admission locates <type folder>/<id>.{toon,md}. A committed custom folder can span several segments.
+  const name = /^\.agents\/pm\/.+\/([^/]+)\.(?:toon|md)$/.exec(path)?.[1];
+  if (name === undefined || !histories.has(`.agents/pm/history/${name}.jsonl`)) return undefined;
+  const source = store.state(id);
+  if (source.kind !== "present" || source.object.type !== "record") return undefined;
+  // A malformed record cannot identify a history, and must not prevent other pairs from merging.
+  try {
+    const record = decodeRecord(source.object.payload);
+    const item = itemFromRecord(path, record);
+    if (item?.metadata.id === name) return { path, record, item };
+  } catch { /* Leave this record in the selected tree. */ }
+}
+
 /** Reconcile only append unions that belong to a uniquely selected native item. */
 function settleItemHistories(
   ctx: RewriteContext,
@@ -301,40 +316,36 @@ function settleItemHistories(
   histories: ReadonlyMap<string, ItemHistoryInputs>,
   conflicts: readonly MergeConflict[],
 ): HistoryMergeWarning[] {
-  const items = new Map<string, string[]>();
-  for (const path of files.keys()) {
-    const id = /^\.agents\/pm\/[^/]+\/([^/]+)\.(?:toon|md)$/.exec(path)?.[1];
-    if (id === undefined) continue;
-    const paths = items.get(id) ?? [];
-    paths.push(path);
-    items.set(id, paths);
+  const items = new Map<string, NonNullable<ReturnType<typeof historyItem>> | null>();
+  for (const [path, entry] of files) {
+    const candidate = historyItem(ctx.store, path, entry.id, histories);
+    if (candidate === undefined) continue;
+    const id = candidate.item.metadata.id;
+    items.set(id, items.has(id) ? null : candidate);
   }
   const conflicted = new Set(conflicts.map(({ path }) => path));
   const warnings: HistoryMergeWarning[] = [];
   for (const [historyPath, input] of histories) {
     const itemId = historyPath.slice(".agents/pm/history/".length, -".jsonl".length);
-    const paths = items.get(itemId);
-    if (paths === undefined) continue;
-    const [itemPath] = paths;
-    const itemEntry = files.get(itemPath)!;
+    const candidate = items.get(itemId);
     const historyEntry = files.get(historyPath)!;
-    const source = ctx.store.state(itemEntry.id);
-    if (source.kind !== "present" || source.object.type !== "record") continue;
-    const record = decodeRecord(source.object.payload);
-    const item = itemFromRecord(itemPath, record);
-    if (item?.metadata.id !== itemId) continue;
-    const result = paths.length === 1 && !conflicted.has(itemPath) && !conflicted.has(historyPath)
-      && itemEntry.conflicts === undefined && historyEntry.conflicts === undefined
-      ? mergeItemHistory(input, item, ctx.config.recordPolicy) : undefined;
-    if (result === undefined) {
-      warnings.push({ item_id: itemId, remedy: "pm merge reconcile" });
-      continue;
+    if (candidate && !conflicted.has(candidate.path) && !conflicted.has(historyPath)) {
+      const itemEntry = files.get(candidate.path)!;
+      const result = itemEntry.conflicts === undefined && historyEntry.conflicts === undefined
+        ? mergeItemHistory(input, candidate.item, ctx.config.recordPolicy) : undefined;
+      if (result !== undefined) {
+        // Both intermediate objects already carry the contributions of their merge parents.
+        ctx.store.withDerivation([historyEntry.id, itemEntry.id], () => {
+          files.set(historyPath, { ...historyEntry, id: ctx.store.write("blob", Buffer.from(result.raw), historyEntry.fileId) });
+          if (result.document !== candidate.item) {
+            const document = { ...candidate.record, ...result.document.metadata } as RecordDocument;
+            files.set(candidate.path, { ...itemEntry, id: ctx.store.write("record", encodeRecord(document), itemEntry.fileId) });
+          }
+        });
+        continue;
+      }
     }
-    files.set(historyPath, { ...historyEntry, id: ctx.store.write("blob", Buffer.from(result.raw), historyEntry.fileId) });
-    if (result.document !== item) {
-      const document = { ...record, ...result.document.metadata } as RecordDocument;
-      files.set(itemPath, { ...itemEntry, id: ctx.store.write("record", encodeRecord(document), itemEntry.fileId) });
-    }
+    warnings.push({ item_id: itemId, remedy: "pm merge reconcile" });
   }
   return warnings;
 }

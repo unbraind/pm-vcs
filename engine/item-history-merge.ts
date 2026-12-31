@@ -14,6 +14,7 @@ export interface ItemHistoryInputs {
   readonly base: string;
   readonly ours: string;
   readonly theirs: string;
+  readonly union: string;
 }
 
 /** An item whose native merge kept the ordinary history union. */
@@ -27,20 +28,42 @@ function entries(raw: string): HistoryEntry[] {
   return raw.split("\n").filter((line) => line.trim().length > 0).map((line) => JSON.parse(line) as HistoryEntry);
 }
 
-/** Count event payloads, including earlier versions of a patch proven by SDK rewrite evidence. */
-function payloadCounts(history: HistoryEntry[]): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const { ts, author, op, message, context, patch, reanchor_evidence } of history) {
-    const patches = [patch];
-    for (const proof of reanchor_evidence ?? []) {
-      const original = proof.patch ?? proof.record?.patch;
-      if (original !== undefined) patches.push(original);
+/** Identify each proven version of an event by its immutable fields and patch history. */
+function eventVersions(entry: HistoryEntry): string[] {
+  const { before_hash: _before, after_hash: _after, record_hash: _seal, reanchor_evidence, patch, ...fields } = entry;
+  let key = canonicalRecordValue(fields as unknown as RecordValue);
+  const patches = (reanchor_evidence ?? []).map(proof => proof.patch ?? proof.record?.patch);
+  const versions: string[] = [];
+  let previous: string | undefined;
+  for (const original of [...patches, patch]) {
+    if (original === undefined) continue;
+    const value = canonicalRecordValue(original as unknown as RecordValue);
+    if (value !== previous) {
+      key += `\n${value}`;
+      versions.push(key);
+      previous = value;
     }
-    const keys = new Set(patches.map((original) =>
-      canonicalRecordValue([ts, author, op, message ?? null, context ?? null, original] as RecordValue)));
-    for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return counts;
+  return versions;
+}
+
+/** Consume one legacy occurrence per SDK event, preferring the longest matching evidence prefix. @internal */
+export function preservesUnion(union: string, history: HistoryEntry[]): boolean {
+  const expected = entries(union);
+  if (expected.length !== history.length) return false;
+  const counts = new Map<string, number>();
+  for (const entry of expected) {
+    const key = eventVersions(entry).at(-1)!;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const entry of history) {
+    const version = eventVersions(entry).reverse().find(key => counts.has(key));
+    if (version === undefined) return false;
+    const remaining = counts.get(version)! - 1;
+    if (remaining === 0) counts.delete(version);
+    else counts.set(version, remaining);
+  }
+  return true;
 }
 
 /** Compare unordered metadata without dropping duplicate occurrences or rewriting members. */
@@ -59,14 +82,7 @@ export function mergeItemHistory(
     const raw = mergeHistoryStreams(input.base, sides[0], sides[1]).merged;
     const history = entries(raw);
     if (!history.every((entry) => verifyHistoryRewriteEvidence(entry).ok)) return undefined;
-    const available = payloadCounts(history);
-    // Both sides may claim an inherited event, but distinct payloads and
-    // repeated occurrences within either side must survive.
-    for (const side of sides) {
-      for (const [event, count] of payloadCounts(entries(side))) {
-        if ((available.get(event) ?? 0) < count) return undefined;
-      }
-    }
+    if (!preservesUnion(input.union, history)) return undefined;
     // The SDK hashing and replay codecs canonicalize these set-valued fields.
     // Use that same representation in the tree so checkout and re-staging agree.
     const replay = toReplayDocument(resolved);

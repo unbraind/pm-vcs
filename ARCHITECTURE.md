@@ -307,20 +307,18 @@ at a line boundary, pm-vcs first computes the legacy append union. It retains
 the base bytes and the maximum occurrence count of each appended line, ordered
 by timestamp and then arrival on each side.
 
-When the stream has a corresponding native record, pm-vcs passes the original
-streams to the public PM SDK's `mergeHistoryStreams` before publishing the
-merged tree. The side streams are sorted by their bytes, so reversing the
-branches produces the same verified history even with timestamp ties. The SDK
-implements the hash chain rules. pm-vcs verifies the rewritten events' evidence,
-checks that both sides' event payloads survive, and verifies the stream against
-the resolved record. This uses the SDK supported by the minimum peer, works
-without Git, and takes no tracker path. Only items in the append union are
-eligible, and no separate merge event or audit timestamp is needed.
+pm-vcs pairs the stream with a unique stored item record whose metadata ID
+matches, in any tracker type folder (including nested folders). Plain files do
+not count. It sorts the two streams by bytes before calling the public SDK's
+`mergeHistoryStreams`, so timestamp ties give the same result in either merge
+direction. Each legacy union occurrence must match a separate SDK event by its
+immutable fields and patch, including earlier patches in verified evidence.
+Byte-identical appends shared by the branches count once per shared occurrence.
 
-If replay differs only in the order of set-valued tags or comments, pm-vcs can
-use the verified replay order. The members, including duplicate counts, must
-agree. Explicit sequence order, scalar fields and timestamps retain the record
-merge result.
+The SDK verifies the result against the selected record. Set-valued tags and
+comments may take replay order when all members and their counts agree.
+The verified history and any reordered record inherit the native derivation
+links of both intermediate objects, so erasure reaches the replacements.
 
 The original patch is either in the event or in the SDK's sealed
 `reanchor_evidence`, which `verifyHistoryRewriteEvidence` checks. A native merge
@@ -329,13 +327,14 @@ IDs from `pm vcs log --limit 1 --json`, then switch a disposable checkout to eac
 parent and run `pm history <item-id> --verify --strict-exit`. `pm vcs verify`
 checks the underlying native object addresses.
 
-If the SDK refuses a stream, loses evidence, or its replay differs from the
-resolved item, pm-vcs leaves the legacy result. This includes a clock moving
-backward within a branch when replay's final timestamp differs from the
-record's selected timestamp. The merge's optional `history_warnings` lists the
-affected item IDs and the `pm merge reconcile` remedy. Conflict status and exit
-codes keep their usual meaning. Non-item logs, rewritten prefixes and virtual
-bases keep their existing merge behavior. Fast-forwards take the incoming tree.
+pm-vcs keeps the legacy result if the item is missing, ambiguous or conflicted,
+the SDK refuses the stream, an event or its evidence is lost, or replay differs
+from the resolved item. For example, a clock moving backward on one branch can
+leave replay with a different final timestamp. The merge's optional
+`history_warnings` lists each affected item ID and the `pm merge reconcile`
+remedy. Conflict status and exit codes keep their usual meaning. Logs outside
+the tracker history folder, rewritten prefixes and virtual bases keep their
+existing merge behavior. Fast-forwards take the incoming tree.
 
 | Operation | History handling |
 | --- | --- |

@@ -1,20 +1,20 @@
 import "./helpers/isolate-session.ts";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import {
-  PmClient, createHistoryEntry, parseItemDocument, sealHistoryRecord, serializeItemDocument, verifyHistoryEntries,
+  PmClient, createHistoryEntry, parseItemDocument, resealHistoryRewrite, sealHistoryRecord, serializeItemDocument, verifyHistoryEntries,
   verifyHistoryRewriteEvidence, type HistoryEntry, type ItemDocument,
 } from "@unbrained/pm-cli/sdk";
 import { Repository } from "../engine/repo.ts";
-import { encodeRecord, readCommit, type RecordDocument } from "../engine/model.ts";
+import { decodeRecord, encodeRecord, readCommit, type RecordDocument } from "../engine/model.ts";
 import { itemFromRecord } from "../engine/record-format.ts";
 import { mergeTrees } from "../engine/rewrite.ts";
 import { cloneFrom } from "../engine/sync.ts";
 import { buildTree, flattenTree } from "../engine/worktree.ts";
-import { mergeItemHistory } from "../engine/item-history-merge.ts";
+import { mergeItemHistory, preservesUnion } from "../engine/item-history-merge.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
 import { testDepth } from "./support/depth.ts";
 
@@ -302,7 +302,136 @@ test("different contexts on otherwise identical events cannot be deduplicated", 
   const theirs = base + JSON.stringify(sealHistoryRecord({ ...last, context: { fixture: "other" } })) + "\n";
   assertHistory(repo, id, ours);
   assert.equal(verifyHistoryEntries(entries(theirs), document(repo, id)).ok, true);
-  assert.equal(mergeItemHistory({ base, ours, theirs }, document(repo, id), {}), undefined);
+  assert.equal(mergeItemHistory({ base, ours, theirs, union: ours + theirs.slice(base.length) }, document(repo, id), {}), undefined);
+});
+
+test("the legacy union keeps byte-distinct events when the SDK folds them together", async (t) => {
+  const { repo, ids: [id] } = await fixture(t);
+  const base = rawHistory(repo, id);
+  writeEdit(repo, id, { priority: 1 }, 1, "same");
+  const original = rawHistory(repo, id);
+  const suffix = original.slice(base.length);
+  const last = entries(suffix)[0];
+  const snapshot = document(repo, id);
+  commit(repo, [id]);
+  const ours = readCommit(repo.objects, repo.resolve("HEAD")).tree;
+  const ancestor = readCommit(repo.objects, repo.resolve("right")).tree;
+  const ctx = { store: repo.objects, config: repo.config, committer: author };
+  for (const alternate of [
+    ` ${suffix}`,
+    ...[{ author_source: last.author_source === "asserted" ? "configured" as const : "asserted" as const }, { agent_instance: "other-session" }, { agent_harness: "other" },
+      { agent_provenance: { model: { value: "other", source: "environment" as const } } }]
+      .map(fields => JSON.stringify(sealHistoryRecord({ ...last, ...fields })) + "\n"),
+  ]) {
+    assert.notEqual(alternate, suffix);
+    const other = base + alternate;
+    assert.equal(verifyHistoryEntries(entries(other), snapshot).ok, true);
+    const files = flattenTree(repo.objects, ours);
+    const history = files.get(historyPath(id))!;
+    files.set(historyPath(id), { ...history, id: repo.objects.write("blob", Buffer.from(other), history.fileId) });
+    const merged = mergeTrees(ctx, ancestor, ours, buildTree(repo.objects, files));
+    assert.deepEqual(merged.conflicts, []);
+    assert.deepEqual(merged.history_warnings, [{ item_id: id, remedy: "pm merge reconcile" }], alternate);
+    const tree = flattenTree(repo.objects, merged.tree);
+    assert.equal(tree.get(recordPath(id))!.id, files.get(recordPath(id))!.id);
+    assert.equal(repo.objects.read(tree.get(historyPath(id))!.id).payload.toString(), original + alternate);
+  }
+});
+
+test("matching sealed evidence consumes each occurrence and compares every attribution field", async (t) => {
+  const { repo, ids: [id] } = await fixture(t);
+  writeEdit(repo, id, { priority: 1 }, 1, "same");
+  const original = entries(rawHistory(repo, id)).at(-1)!;
+  // A prior record alone and a digest-only unchanged patch are both genuine SDK evidence forms.
+  const projected = resealHistoryRewrite(original, { ...original, patch: [] }, { retainPriorRecord: true });
+  const anchored = resealHistoryRewrite(projected, { ...projected, before_hash: projected.after_hash }, { retainPriorRecordHash: false });
+  assert.equal(anchored.reanchor_evidence!.at(-1)!.record, undefined);
+  assert.equal(anchored.reanchor_evidence!.at(-1)!.patch, undefined);
+  for (const entry of [original, projected, anchored]) assert.equal(verifyHistoryRewriteEvidence(entry).ok, true);
+  const union = [original, projected, original].map(event => JSON.stringify(event)).join("\n");
+  assert.ok(preservesUnion(union, [anchored, original, original]));
+  assert.equal(preservesUnion(union, [original, original, original]), false);
+  for (const field of ["agent_harness", "agent_instance", "agent_provenance", "author_source", "extension_field"]) {
+    const changed = { ...original, [field]: "changed" };
+    assert.equal(preservesUnion(JSON.stringify(original), [changed]), false, field);
+  }
+});
+
+test("nested tracker records verify beside same-name documents in either sort order", async (t) => {
+  const { repo, ids: [id, otherId] } = await fixture(t, 2);
+  const { objects: store } = repo;
+  const tree = () => readCommit(store, repo.resolve("HEAD")).tree;
+  const base = tree();
+  writeEdit(repo, id, { priority: 1 }, 1, "left");
+  const left = rawHistory(repo, id);
+  commit(repo, [id]);
+  const ours = tree();
+  repo.switchTo("right", now);
+  writeEdit(repo, id, { status: "in_progress" }, 2, "right");
+  const right = rawHistory(repo, id);
+  commit(repo, [id]);
+  const theirs = tree();
+  const doc = store.write("blob", Buffer.from("Plain Markdown with an item name."));
+  const ctx = { store, config: repo.config, committer: author };
+  for (const folder of ["research/cards", "cards", "tasks", "duplicate"]) {
+    const path = `.agents/pm/${folder}/${id}.toon`;
+    const place = (revision: string) => {
+      const files = flattenTree(store, revision);
+      const record = files.get(recordPath(id))!;
+      files.delete(recordPath(id));
+      files.set(path, record);
+      files.set(`.agents/pm/references/${id}.toon`, { id: files.get(recordPath(otherId))!.id, mode: "100644" });
+      files.set(`.agents/pm/docs/${id}.md`, { id: doc, mode: "100644" });
+      if (folder === "duplicate") files.set(recordPath(id), { id: record.id, mode: "100644", fileId: "e".repeat(32) });
+      return buildTree(store, files);
+    };
+    const merged = mergeTrees(ctx, place(base), place(ours), place(theirs));
+    const files = flattenTree(store, merged.tree);
+    const item = itemFromRecord(path, decodeRecord(store.read(files.get(path)!.id).payload))!;
+    const history = entries(store.read(files.get(historyPath(id))!.id).payload.toString());
+    assert.equal(item.metadata.priority, 1);
+    assert.equal(item.metadata.status, "in_progress");
+    assertOriginals(history, left, right);
+    assert.equal(verifyHistoryEntries(history, item).ok, folder !== "duplicate");
+    assert.deepEqual(merged.history_warnings, folder === "duplicate" ? [{ item_id: id, remedy: "pm merge reconcile" }] : undefined);
+  }
+});
+
+test("erasing a contributing identity removes both verified merge products", async (t) => {
+  const { repo, ids: [id], client } = await fixture(t);
+  repo.setAuthority("fixture", "read-fixture", "erase-fixture");
+  writeFileSync(join(repo.root, "source"), "Input to the left branch edit.");
+  repo.stage(["source"]);
+  const source = repo.readIndex().find(entry => entry.path === "source")!;
+  repo.commit({ author, message: "Add source" }, now);
+  t.mock.timers.tick(1000);
+  await comment("first")(client("zulu"), id);
+  const left = rawHistory(repo, id);
+  repo.objects.withDerivation([source.id], () => repo.stage([recordPath(id), historyPath(id)]));
+  repo.commit({ author, message: "Apply source" }, now);
+  repo.switchTo("right", now);
+  t.mock.timers.tick(1000);
+  await comment("second")(client("alpha"), id);
+  const right = rawHistory(repo, id);
+  commit(repo, [id]);
+  const tree = (ref: string) => readCommit(repo.objects, repo.resolve(ref)).tree;
+  const base = readCommit(repo.objects, repo.resolve("right")).parents[0];
+  const ordinary = mergeTrees({ store: repo.objects, config: repo.config, committer: author, virtualBase: true },
+    tree(base), tree("right"), tree("main"));
+  assert.equal(repo.merge("main", options, now).history_warnings, undefined);
+  assertHistory(repo, id, left, right);
+  const merged = flattenTree(repo.objects, tree("HEAD"));
+  const legacy = flattenTree(repo.objects, ordinary.tree);
+  const paths = [recordPath(id), historyPath(id)];
+  for (const path of paths) assert.notEqual(merged.get(path)!.id, legacy.get(path)!.id);
+  const receipt = repo.obliterate(source.fileId!, "erase-fixture", "provenance", now);
+  for (const path of paths) {
+    const objectId = merged.get(path)!.id;
+    assert.ok(receipt.removed.includes(objectId));
+    assert.throws(() => repo.objects.read(objectId), { code: "object_obliterated" });
+    assert.equal(existsSync(join(repo.root, path)), false);
+  }
+  assert.equal(repo.verify().verification.status, "verified");
 });
 
 test("a sealed history with invalid rewrite evidence cannot pass as a verified candidate", async (t) => {
@@ -315,7 +444,7 @@ test("a sealed history with invalid rewrite evidence cannot pass as a verified c
   });
   const ours = base + JSON.stringify(bad) + "\n";
   assert.equal(verifyHistoryRewriteEvidence(bad).ok, false);
-  assert.equal(mergeItemHistory({ base, ours, theirs: ours }, document(repo, id), {}), undefined);
+  assert.equal(mergeItemHistory({ base, ours, theirs: ours, union: ours }, document(repo, id), {}), undefined);
 });
 
 test("non-item paths, virtual bases and recorded item conflicts retain the legacy union", async (t) => {
@@ -346,7 +475,9 @@ test("non-item paths, virtual bases and recorded item conflicts retain the legac
   assert.equal(historyId(legacy.tree), historyId(tree()));
   const generic = store.write("record", encodeRecord({ label: "ordinary record" }));
   const blob = store.write("blob", Buffer.from("ordinary file"));
-  for (const replacement of [null, generic, blob, "f".repeat(64)]) {
+  const malformed = store.write("record", Buffer.from("{"));
+  const wrongId = store.write("record", encodeRecord({ ...decodeRecord(store.read(flattenTree(store, base).get(path)!.id).payload), id: "another-item" }));
+  for (const replacement of [null, generic, blob, malformed, wrongId, "f".repeat(64)]) {
     const changeItem = (revision: string) => {
       const files = flattenTree(store, revision);
       if (replacement === null) files.delete(path);
@@ -354,9 +485,20 @@ test("non-item paths, virtual bases and recorded item conflicts retain the legac
       return buildTree(store, files);
     };
     const result = mergeTrees(ctx, changeItem(base), changeItem(ours), changeItem(theirs));
-    assert.equal(result.history_warnings, undefined);
+    assert.deepEqual(result.history_warnings, [{ item_id: id, remedy: "pm merge reconcile" }]);
     assert.equal(historyId(result.tree), historyId(legacy.tree));
   }
+  // An inherited conflict stays on the record even when this merge only changes its history.
+  const conflicted = flattenTree(store, tree()).get(path)!;
+  assert.ok(conflicted.conflicts?.length);
+  const retainConflict = (revision: string) => {
+    const files = flattenTree(store, revision);
+    files.set(path, conflicted);
+    return buildTree(store, files);
+  };
+  const carried = mergeTrees(ctx, retainConflict(base), retainConflict(ours), retainConflict(theirs));
+  assert.deepEqual(carried.history_warnings, [{ item_id: id, remedy: "pm merge reconcile" }]);
+  assert.equal(historyId(carried.tree), historyId(legacy.tree));
   assert.equal(itemFromRecord("config.json", {}), undefined);
   assert.equal(itemFromRecord(path, document(repo, id).metadata as RecordDocument)?.body, "");
 });
