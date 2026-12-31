@@ -27,7 +27,7 @@ export function registerCheckpointCommands(api: ExtensionApi): void {
       const request = parseCheckpointRequest(input(context, repository.root));
       const verdict = await loadCheckpointReceipt(context.pm_root, request);
       const now = new Date();
-      const head = repository.checkpoint(revision, request, verdict, signatureFor(context, now), now);
+      const head = repository.checkpoint(revision, request, verdict, await signatureFor(context, now), now);
       return { ok: true, checkpoint: request.id, head };
     },
   });

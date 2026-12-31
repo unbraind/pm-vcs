@@ -6,8 +6,25 @@ status: open
 priority: 2
 tags[2]: cli,follow-up
 created_at: "2026-12-31T20:25:50.906Z"
-updated_at: "2026-12-31T20:25:54.186Z"
+updated_at: "2026-12-31T20:50:38.416Z"
 author: codex-agent
-files[1]{path,scope}:
+comments[2]{created_at,author,text}:
+  "2026-12-31T20:34:46.481Z",codex-agent,Use the SDK author resolver in native signatures and verify stored author or committer attribution through each affected command family. Rerun the same README with the published and packed packages.
+  "2026-12-31T20:50:35.234Z",codex-agent,"The real SDK tests cover explicit, environment and configured authors, blank and unset identities, and serialized harness and host names. Source tests also verify caller attribution in describe, checkpoint, series creation and replay, sign, and tracker capture. The linked test passed all six assertions; reverting only signatureFor failed all five attribution regressions. All 11 measured V8 ranges in signatureFor ran. Published and packed README walks both reached all five blocks with zero failures. Only the packed build credits agent-a on setup, main and merge; both builds credit agent-b on review. The extra probes confirmed clone project setup and the bisect cleanliness requirement. The six other affected files passed 108 assertions; the signing file is being rerun at quick depth after interrupting its full-depth benchmark. Build, test typecheck, lint, duplication and docstrings passed; the unused-name check still reports 23 pre-existing diagnostics."
+files[10]{path,scope}:
+  checkpoint-commands.ts,project
+  forge-commands.ts,project
+  signing-commands.ts,project
+  test/checkpoints.test.ts,project
+  test/served-forge.test.ts,project
+  test/signatures.test.ts,project
+  test/tracker-admission-review.test.ts,project
+  test/vcs-commands.test.ts,project
+  tracker-admission-commands.ts,project
   vcs-commands.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 --test-name-pattern='native commits store SDK|signatureFor parses|CLI harness delegates|sign attributes descendant|extension forge command defaults|commit-tracker stores' test/vcs-commands.test.ts test/checkpoints.test.ts test/signatures.test.ts test/served-forge.test.ts test/tracker-admission-review.test.ts,project,codex-agent,"2026-12-31T20:42:20.337Z",local_mutation,docs/readme-walk
+docs[2]{path,scope}:
+  docs/change-signatures.md,project
+  README.md,project
 body: ""

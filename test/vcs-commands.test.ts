@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, mock, test } from "node:test";
 
-import { PmClient } from "@unbrained/pm-cli/sdk";
+import { PmClient, readSettings, writeSettings } from "@unbrained/pm-cli/sdk";
 import { createExtensionTestHarness } from "@unbrained/pm-cli/sdk/testing";
 import { createWorkspaceHarness } from "./helpers/workspace-harness.ts";
 
@@ -23,6 +23,7 @@ import {
 } from "../vcs-commands.ts";
 import type { CommandHandlerContext } from "@unbrained/pm-cli/sdk/authoring";
 import { CONTROL_DIRECTORY, Repository } from "../engine/repo.ts";
+import { readCommit } from "../engine/model.ts";
 import { flattenTree } from "../engine/worktree.ts";
 import type { RepositoryConfig } from "../engine/config.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
@@ -268,18 +269,70 @@ test("option helpers treat blank and non-string values as absent", () => {
   assert.deepEqual(commaSeparated(undefined, "ref"), []);
 });
 
-test("signatureFor parses a Name <email> author and synthesises one when absent", () => {
+test("signatureFor parses a Name <email> author and synthesises one when absent", async () => {
   const now = new Date("2024-06-01T12:00:00Z");
-  const withEmail = signatureFor({ command: "vcs commit", args: [], options: {}, global: { author: "Ada Lovelace <ada@analytical.invalid>" }, pm_root: "" }, now);
+  const withEmail = await signatureFor({ command: "vcs commit", args: [], options: {}, global: { author: "Ada Lovelace <ada@analytical.invalid>" }, pm_root: "" }, now);
   assert.equal(withEmail.name, "Ada Lovelace");
   assert.equal(withEmail.email, "ada@analytical.invalid");
 
-  const bare = signatureFor({ command: "vcs commit", args: [], options: {}, global: { author: "just-a-name" }, pm_root: "" }, now);
+  const bare = await signatureFor({ command: "vcs commit", args: [], options: {}, global: { author: "just-a-name" }, pm_root: "" }, now);
   assert.equal(bare.name, "just-a-name");
   assert.match(bare.email, /@pm-vcs\.local$/);
 
-  const none = signatureFor({ command: "vcs commit", args: [], options: {}, global: {}, pm_root: "" }, now);
+  const none = await signatureFor({ command: "vcs commit", args: [], options: {}, global: {}, pm_root: "" }, now);
   assert.equal(none.name, "pm-vcs");
+});
+
+test("native commits store SDK author precedence and round-trip both address forms", async t => {
+  const harness = await activate();
+  const { root } = freshRepoDir();
+  const pmRoot = join(root, ".agents", "pm");
+  const client = new PmClient({ pmRoot, cwd: root, noExtensions: true });
+  await client.init("test", { defaults: true, author: "Configured Agent <configured@example.invalid>" });
+  const repo = Repository.init(root);
+  const ci = process.env.CI;
+  const githubActions = process.env.GITHUB_ACTIONS;
+  delete process.env.CI;
+  delete process.env.GITHUB_ACTIONS;
+  t.after(() => {
+    delete process.env.PM_AUTHOR;
+    if (ci !== undefined) process.env.CI = ci;
+    if (githubActions !== undefined) process.env.GITHUB_ACTIONS = githubActions;
+  });
+
+  /** Assert the stored native signature, independent of how the host renders it. */
+  const checkCommit = async (option: string | undefined, name: string, email: string) => {
+    const result = await harness.runCommand({ command: "vcs commit", pmRoot,
+      options: { message: name, allowEmpty: true }, global: { author: option } });
+    assert.equal(result.errorMessage, undefined);
+    const { author } = readCommit(repo.objects, (result.result as { commit: string }).commit);
+    assert.equal(author.name, name);
+    assert.equal(author.email, email);
+  };
+
+  process.env.PM_AUTHOR = "Environment Agent <env@example.invalid>";
+  await checkCommit("Explicit Agent <explicit@example.invalid>", "Explicit Agent", "explicit@example.invalid");
+  await checkCommit(undefined, "Environment Agent", "env@example.invalid");
+  await checkCommit("   ", "pm-vcs", "pm-vcs@pm-vcs.local");
+  delete process.env.PM_AUTHOR;
+  await checkCommit(undefined, "Configured Agent", "configured@example.invalid");
+  await checkCommit("harness:codex", "harness:codex", "harness-codex@pm-vcs.local");
+  await checkCommit("dev@build-host", "dev@build-host", "dev-build-host@pm-vcs.local");
+
+  const described = await harness.runCommand({ command: "vcs describe", args: ["HEAD"], pmRoot,
+    options: { message: "Updated message" } });
+  assert.equal(described.errorMessage, undefined);
+  const rewritten = readCommit(repo.objects, (described.result as { head: string }).head);
+  assert.equal(rewritten.author.name, "dev@build-host");
+  assert.equal(rewritten.committer.email, "configured@example.invalid");
+
+  const settings = await readSettings(pmRoot);
+  settings.author_default = "";
+  await writeSettings(pmRoot, settings);
+  await checkCommit(undefined, "pm-vcs", "pm-vcs@pm-vcs.local");
+  process.env.PM_AUTHOR = "Standalone override";
+  const fallback = await signatureFor({ command: "vcs commit", args: [], options: {}, global: {}, pm_root: root }, new Date());
+  assert.equal(fallback.name, "pm-vcs");
 });
 
 test("a full repository workflow runs end to end through the host", async () => {

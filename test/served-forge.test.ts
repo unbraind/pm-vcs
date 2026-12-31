@@ -7,6 +7,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSyn
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { test } from "node:test";
+import { PmClient } from "@unbrained/pm-cli/sdk";
 import { createWorkspaceHarness } from "./helpers/workspace-harness.ts";
 import extension from "../index.ts";
 import { Repository } from "../engine/repo.ts";
@@ -360,15 +361,19 @@ test("extension forge command defaults explicit remotes and refusal paths use re
   const source = fixture();
   const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   try {
+    const pmRoot = join(source.sender.root, ".agents", "pm");
+    const client = new PmClient({ pmRoot, cwd: source.sender.root, noExtensions: true });
+    await client.init("forge", { defaults: true, author: "forge-agent" });
     source.sender.remotes.add("origin", source.receiver.root);
     source.sender.remotes.add("named", source.receiver.root);
     /** Exercise source handlers as well as the compiled installed CLI with the same SDK contract. */
     const run = async (command: string, args: string[], options: Record<string, unknown> = {}) => {
-      const result = await harness.runCommand({ command, args, options, pmRoot: source.sender.root });
+      const result = await harness.runCommand({ command, args, options, pmRoot });
       assert.equal(result.errorMessage, undefined, result.errorMessage ?? "command refused"); return result.result as RecordDocument;
     };
     const created = await run("vcs series create", [source.base, source.tip], { description: "command proposal" });
     const id = created.id as string;
+    assert.equal(readSeries(source.sender.objects, id).author.name, "forge-agent");
     await run("vcs lease", ["acquire", source.fileId, "named"], { refs: "refs/heads/main", ttlMs: "60000" });
     await run("vcs lease", ["renew", source.fileId], { fence: (await new FileTransport("receiver", source.receiver.root).lease({ action: "inspect", fileId: source.fileId }))!.token, ttlMs: "60000" });
     const publication = await run("vcs series push", ["commands", id, "named"], { branch: "refs/heads/main" });
@@ -384,7 +389,8 @@ test("extension forge command defaults explicit remotes and refusal paths use re
     const fetched = await run("vcs review fetch", ["commands"]);
     await run("vcs review update", ["commands"], { base: fetched.revision, fields: '{"status":"approved"}' });
     // Applying on another HEAD uses native replay while retaining the original series for rederivation.
-    await run("vcs series apply", [id]);
+    const applied = await run("vcs series apply", [id]);
+    assert.equal(readCommit(source.sender.objects, applied.commit as string).committer.name, "forge-agent");
     const noDescription = await harness.runCommand({ command: "vcs series create", args: [source.base, source.tip], pmRoot: source.sender.root });
     assert.match(noDescription.errorMessage!, /--description/);
     const empty = writeSeries(source.sender.objects, { base: source.base, patches: [], description: "empty", author });

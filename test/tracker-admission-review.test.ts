@@ -193,8 +193,9 @@ test("commit-tracker stores exactly the same terminated message as the vcs commi
     writeFileSync(join(f.root, "selection.json"), JSON.stringify({ items: [f.item.id], expectedTip: repo.refs.readHead().target }));
     const captured = await harness.runCommand({ command: "vcs commit-tracker", pmRoot: f.pmRoot, args: [message], options: { input: join(f.root, "selection.json") } });
     assert.equal(captured.errorMessage, undefined);
-    const actual = readCommit(repo.objects, (captured.result as { revision: string }).revision).message;
-    assert.equal(actual, baseline); assert.equal(actual, `${message.trim()}\n`);
+    const actual = readCommit(repo.objects, (captured.result as { revision: string }).revision);
+    assert.equal(actual.author.name, "fixture");
+    assert.equal(actual.message, baseline); assert.equal(actual.message, `${message.trim()}\n`);
   }
 });
 

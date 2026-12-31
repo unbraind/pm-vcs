@@ -68,10 +68,10 @@ pm vcs add "$record_path" "$history_path"
 pm vcs commit --message "Start the task" --item "$item"
 pm vcs merge review
 pm show "$item"
-pm vcs log --limit 1
+pm vcs log review --limit 2
 ```
 
-Expect `clean: true`, status `in_progress`, priority `1` and the added line. pm-vcs merges the fields independently where Git’s default text merge can conflict on adjacent lines. `pm validate` can report history drift after this merge.
+Expect `clean: true`, status `in_progress`, priority `1` and the added line. pm-vcs merges the fields independently where Git’s default text merge can conflict on adjacent lines. `pm validate` can report history drift after this merge. The source build logs `agent-b` and `agent-a`, and the published release still shows `pm-vcs` for Agent A until the author fix ships.
 
 ## Capability-limited change bundles
 
@@ -381,15 +381,14 @@ being git. These three are the only commands that touch git:
 Bisect walks the native change graph, including merges. Use an existing item, a known-good revision and a test available in each candidate.
 
 ```text
-pm test project-regression --add command="npm test"
-pm vcs bisect start good-release main --item project-regression --max-steps 8
+pm vcs bisect start good-release main --item project-regression --command "npm test" --max-steps 8
 pm vcs bisect run
 pm vcs bisect status --json --full
 pm vcs bisect run --max-steps 32
 pm vcs bisect reset
 ```
 
-Add `--command "npm test"` to `bisect start` to link and select the test in one step.
+If you link a test with `pm test` first, commit the item and history changes before starting bisect.
 
 Each candidate runs in an isolated native checkout. The original files and HEAD
 stay in place. Runs pause at the saved step limit (default 128) and resume with
@@ -719,7 +718,7 @@ any mutating request whose content type is not JSON (the one shape a cross-site 
 without a preflight this server never answers). A wildcard bind accepts address literals
 in `Host` at the bound port; reach such a server by its address, or bind to the name you use.
 
-Use the reported port. Run subsequent commands inside the clone with credentials and publication leases.
+Use the reported port. In the clone, initialize pm if needed and install `pm-vcs` with `pm package install npm:pm-vcs --project`. The remaining commands need receiver credentials and publication leases.
 
 ```text
 PM_VCS_TOKEN="$WRITE_TOKEN" pm vcs clone http://127.0.0.1:43210 agent-a
@@ -771,7 +770,7 @@ its series object before importing the series bundle.
 
 ## Distribution
 
-Run inside `work` after cloning, with an upstream checkout and leases for `feature`.
+Clone a source on `main`. In `work`, initialize pm if needed and install `pm-vcs`. Supply an upstream checkout and `origin` leases for `main`.
 
 ```text
 pm vcs clone /srv/project work
@@ -779,21 +778,14 @@ pm vcs remote upstream ../other-checkout
 pm vcs fetch upstream
 pm vcs branch --remotes
 pm vcs merge upstream/main
-pm vcs push --branch feature
+pm vcs push origin --branch main
 ```
 
 A clone adopts the source record configuration.
 
-A fetched branch is reachable two ways: by its full `refs/remotes/upstream/main`, and by the
-`upstream/main` shorthand any command taking a revision accepts. A local branch **or tag** of
-the same name always wins that shorthand — the remote-tracking namespace is searched last — so
-adding it cannot retarget a name a repository already uses.
+Use `refs/remotes/upstream/main` or `upstream/main` for a fetched branch. A local branch or tag of the same name takes precedence over the shorthand.
 
-`branch --remotes` reports each tracking branch with how many commits HEAD is `ahead` of it and
-`behind` it. Both numbers are needed to act: `behind 0` is a push that will be accepted, `ahead 0`
-is a fast-forward, and two non-zero counts are a divergence to merge first. An agent that skips
-this learns the same fact from a push refusal instead — one round trip to a remote to discover
-something both sides already knew. An unborn HEAD omits both counts rather than reporting zero.
+`branch --remotes` reports `ahead` and `behind` counts relative to HEAD. `behind 0` means the update can fast-forward the receiver. `ahead 0` means the local branch can fast-forward. Two nonzero counts indicate divergence. An unborn HEAD omits both counts.
 
 Three properties hold, and each exists because the alternative loses an agent's work:
 

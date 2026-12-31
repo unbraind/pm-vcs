@@ -36,25 +36,25 @@ export function registerForgeCommands(api: ExtensionApi): void {
     arguments: [{ name: "base", required: true, description: "Exclusive range base" }, { name: "tip", required: true, description: "Inclusive range tip" }],
     flags: [{ long: "--description", value_name: "text", value_type: "string", description: "Proposal description" }],
     /** Use the command author once; rederive later reuses this stored signature. */
-    run(context: CommandHandlerContext) {
+    async run(context: CommandHandlerContext) {
       const repository = openRepository(context);
       const base = repository.resolve(requiredArgument(context, 0, "base", "Pass base and tip revisions."));
       const tip = repository.resolve(requiredArgument(context, 1, "tip", "Pass base and tip revisions."));
-      return { ok: true, id: createSeries(repository.objects, base, tip, { description: flag(context, "description"), author: signatureFor(context, new Date()) }) };
+      return { ok: true, id: createSeries(repository.objects, base, tip, { description: flag(context, "description"), author: await signatureFor(context, new Date()) }) };
     },
   });
   for (const action of ["rederive", "apply"] as const) api.registerCommand({
     name: `vcs series ${action}`, description: action === "apply" ? "Apply a fetched series onto HEAD." : "Reproduce a fetched series using its original range and author; compare canonical bytes.",
     arguments: [{ name: "id", required: true, description: "Native series object id" }],
     /** Reuse the stored series metadata to make identity independent of the fetching agent's clock. */
-    run(context: CommandHandlerContext) {
+    async run(context: CommandHandlerContext) {
       const repository = openRepository(context);
       const id = requiredArgument(context, 0, "series id", "Pass a fetched series object id.");
       const series = readSeries(repository.objects, id);
       if (series.patches.length === 0) throw new ObjectStoreError("empty_series", "The series contains no patches.");
       if (action === "apply") {
         const now = new Date();
-        const author = signatureFor(context, now);
+        const author = await signatureFor(context, now);
         const tip = series.patches.at(-1)!.commit;
         // Landing on the original base preserves the exact commits and permits rederivation from the applied HEAD,
         // but only when base..tip holds exactly the declared patches: a merge patch's other parent must never
