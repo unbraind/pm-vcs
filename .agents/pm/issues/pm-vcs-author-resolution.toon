@@ -1,0 +1,13 @@
+id: pm-vcs-author-resolution
+title: Native commits ignore the project author and PM_AUTHOR
+description: "Reproduced with pm CLI and pm-vcs 2026.12.31 in a new non-Git project. Run pm init demo --author agent-a --defaults --agent-guidance skip, pm package install npm:pm-vcs --project, and pm vcs init. Run pm vcs commit --message default --allow-empty, PM_AUTHOR=agent-b pm vcs commit --message environment --allow-empty, and PM_AUTHOR=agent-b pm --author agent-c vcs commit --message explicit --allow-empty. Run pm vcs log --limit 3. Expected authors, newest first: agent-c, agent-b, agent-a. Actual: agent-c, pm-vcs, pm-vcs. signatureFor in vcs-commands.ts reads only context.global.author; follow pm author precedence for native attribution."
+type: Issue
+status: open
+priority: 2
+tags[2]: cli,follow-up
+created_at: "2026-12-31T20:25:50.906Z"
+updated_at: "2026-12-31T20:25:54.186Z"
+author: codex-agent
+files[1]{path,scope}:
+  vcs-commands.ts,project
+body: ""

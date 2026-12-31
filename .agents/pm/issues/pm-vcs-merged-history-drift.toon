@@ -1,0 +1,15 @@
+id: pm-vcs-merged-history-drift
+title: A clean native item merge leaves PM history drift
+description: "In a fresh non-Git project using published pm-vcs 2026.12.31, follow README.md Quick start. Both branches start from one item and commit its TOON record and history. On review change priority to 1; on main change status to in_progress. Run pm vcs merge review, then pm validate --json. The merge reports clean and the item keeps both changes, but validation exits zero with validate_history_drift_chain_mismatches:1 and validate_history_drift_hash_mismatches:1. A subsequent pm update succeeds. Expected: merge the native item and its PM audit history coherently, with validation free of those drift warnings. engine/rewrite.ts currently unions byte-exact history events from both branches without reconciling their resulting chain and merged item state."
+type: Issue
+status: open
+priority: 2
+tags[2]: follow-up,history
+created_at: "2026-12-31T20:28:22.923Z"
+updated_at: "2026-12-31T20:28:28.715Z"
+author: codex-agent
+files[1]{path,scope}:
+  engine/rewrite.ts,project
+docs[1]{path,scope}:
+  README.md,project
+body: ""

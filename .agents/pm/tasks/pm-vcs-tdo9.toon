@@ -6,18 +6,37 @@ status: open
 priority: 2
 tags: []
 created_at: "2026-12-30T05:27:10.480Z"
-updated_at: "2026-12-30T05:54:40.401Z"
+updated_at: "2026-12-31T20:29:24.372Z"
 author: codex-agent
-comments[4]{created_at,author,text}:
+comments[9]{created_at,author,text}:
   "2026-12-30T05:27:17.789Z",codex-agent,Check the published install and replay user shell examples in a clean project. Add a network-free regression for the README install syntax.
   "2026-12-30T05:30:49.834Z",codex-agent,"On pm 2026.12.29 the bare name installs the bundled VCS exemplar. The unpinned registry install loaded pm-vcs 2026.7.30 and initialized native VCS. The disposable README revert failed 1 of 1, and the fixed README passed 1 of 1 directly and through pm test. Replayed all user shell and console examples in a clean project. Commands needing branches, bundle inputs, credentials, or example files retained their documented prerequisites. The registry release lacks vcs compact, while the packed checkout ran compact, verify and both gc modes in the same project. Track publication separately in pm-vcs-gky9."
   "2026-12-30T05:54:01.692Z",codex-agent,"The original linked command failed with exit 127 without GNU timeout. The portable Node command passed 1 of 1, and pm test enforced its 30-second limit. The earlier assertion failed 1 of 1 on CRLF Markdown; the current one passed 1 of 1. The source-pack instructions include checkout dependency installation and name one tarball. The revocation example identifies where to get the key fingerprint."
   "2026-12-30T05:54:37.482Z",codex-agent,"With two tarballs in the project, the glob exited 2 and installation by the filename printed by npm pack activated the package. Revocation passed using the keyId returned by trust-key for a scratch public key."
+  "2026-12-31T20:19:22.020Z",codex-agent,"Run the published README, then build one non-Git walkthrough from project setup through a field-aware merge of a real pm item. Check each resulting block and keep examples that require outside inputs as reference text."
+  "2026-12-31T20:22:45.217Z",codex-agent,"The registry walk reproduced 15 failures on pm and pm-vcs 2026.12.31. Bundle, bisect, signing and checkpoint examples lacked project inputs. The revised guide creates a real item and stages its TOON record, history and one demo file explicitly. The setup test now requires project-scoped installation and fails on the previous README."
+  "2026-12-31T20:27:23.657Z",codex-agent,"Inspected the registry walk output: the merge produced two parents and retained status in_progress and priority 1, and the branch diff included the added setup line. Focused Node assertions passed 5 of 5; both linked commands passed after acknowledging the prior branch source reference in this clone. Plain typecheck, lint, duplication (0%) and docstrings (1223 declarations) passed. The unused-name typecheck reports 23 diagnostics in source files identical to main. Native author precedence is tracked in pm-vcs-author-resolution. Host UX: pm create --id-only still returned both id and status in the demo; use its JSON id field."
+  "2026-12-31T20:28:50.358Z",codex-agent,"Interactive Zsh replay passed all five blocks after renaming its reserved history variable. It checked the merged file, the two-parent commit, the PM item fields, and successful native verification. A separate pm validate check reported one PM history hash mismatch and one chain mismatch after the clean merge, although the next pm update succeeded. The README notes the warning, and pm-vcs-merged-history-drift records the reproduction."
+  "2026-12-31T20:29:20.816Z",codex-agent,"Final README walk reached all five shell blocks with zero failures on published pm and pm-vcs 2026.12.31, down from 15 failures. The final focused README run passed 5 of 5. The guide is 20 lines shorter. Both follow-up issues and this task remain open for verification."
 files[2]{path,scope}:
   README.md,project
   test/readme-install.test.ts,project
-tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
-  node --test --test-concurrency=2 test/readme-install.test.ts,project,30,codex-agent,"2026-12-30T05:53:58.023Z",local_mutation,docs/working-first-commands
+tests[2]:
+  - command: node --test --test-concurrency=2 test/readme-install.test.ts
+    scope: project
+    timeout_seconds: 30
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-30T05:53:58.023Z"
+      source_kind: local_mutation
+      source_ref: docs/working-first-commands
+  - command: node --test --test-concurrency=2 --test-name-pattern='README|Distribution documents|publishing documentation|published host requirements' test/readme-install.test.ts test/release-approval.test.ts test/review-findings.test.ts test/manifest-vocabulary.test.ts test/verify-pack-privacy.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-12-31T20:22:53.022Z"
+      source_kind: local_mutation
+      source_ref: docs/readme-walk
 docs[1]{path,scope}:
   README.md,project
 body: ""

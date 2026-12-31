@@ -20,58 +20,58 @@ it before the command table if you want to know what this actually is.
 [LORE.md](LORE.md) is the first-party-source research mapping Epic Games' general, binary-first
 Lore VCS into pm-vcs. It is not about the kernel's email archive of the same name.
 
+## Quick start
+
+With `pm` installed, open a new terminal (Bash or Zsh, Git Bash or WSL on Windows) outside any pm project or Git repository and use it for every block.
+
 ```bash
-npm install --save-dev pm-vcs     # or: bun add -d pm-vcs
-pm init
-pm package install npm:pm-vcs
-pm vcs init
+unset PM_PATH PM_AUTHOR PM_VCS_TOKEN PM_VCS_TOKEN_ORIGIN
+mkdir pm-vcs-demo && cd pm-vcs-demo &&
+  pm init demo --author agent-a --defaults --agent-guidance skip &&
+  pm package install npm:pm-vcs --project
 ```
 
----
+To repeat, delete `pm-vcs-demo`, open a new terminal and rerun the setup.
 
-## Install and release approval
+This prepares a demo task and file. Node.js reads the ID from `pm create --json`.
 
-For automated releases, the maintainer configures npm trusted publishing for
-`release.yml` and sets the repository variable `PM_RELEASE_APPROVED` to `true`.
-The daily workflow and manual dispatch both require this variable and `main`.
-Publishing uses OIDC with provenance; no stored npm token is needed.
-
-### Retire an unpublished release candidate
-
-In GitHub Actions, open **Daily Release**, choose **Run workflow** on `main`,
-and set `retire-unpublished` to `true`. Check the reconciliation job for the
-retirement result. After successful retirement, the next daily run can prepare
-a fresh candidate. Leave the input at its default `false` for normal runs.
-
-The workflow verifies the candidate's ownership and exact head and requires
-the absence of the npm version, Git tag, GitHub Release, and publish or
-post-release attempt records. If a publish attempt was recorded before npm
-accepted the tarball, preserve the attempt record and escalate for maintainer
-reconciliation. The pinned workflow refuses retirement for that state.
-
-### Install the package
-
-In an initialized pm project, install the package and compatible pm host, then activate the extension:
-
-```sh
-npm install pm-vcs @unbrained/pm-cli
-npx --no-install pm package install ./node_modules/pm-vcs
-
-bun add pm-vcs @unbrained/pm-cli
-bunx --bun --no-install pm package install ./node_modules/pm-vcs
-
-pm package install npm:pm-vcs
-pm vcs --help
+```bash
+item=$(pm create Task "Write setup notes" --json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).id')
+record_path=".agents/pm/tasks/$item.toon"
+history_path=".agents/pm/history/$item.jsonl"
+printf '%s\n' 'Setup notes' > setup.txt
+pm vcs init --record-path '.agents/pm/**/*.toon' --set-field 'updated_at:timestamp'
+pm vcs add "$record_path" "$history_path" setup.txt
+pm vcs commit --message "Start setup notes" --item "$item"
 ```
 
-The package exports its SDK through `main` and `types` and registers commands
-with pm. It has no standalone `bin`: use `npx pm` or `bunx --bun pm` through
-the installed host. npm/Bun dependency installation alone does not activate it.
+The commit prints its hash. The timestamp rule keeps the latest `updated_at`.
 
-The examples below use the commands from this checkout. Run `npm ci` and
-`npm pack` in the checkout. Copy the tarball named by `npm pack` to your project,
-set `TARBALL` to its filename, then run
-`pm package install "./$TARBALL" --project` there.
+Agent B raises the priority and edits the file on `review`. Compare with `main`.
+
+```bash
+pm vcs branch review
+pm vcs switch review
+pm --author agent-b update "$item" --priority 1
+printf '%s\n' 'Check the prerequisites.' >> setup.txt
+pm vcs add "$record_path" "$history_path" setup.txt
+pm --author agent-b vcs commit --message "Review the setup notes" --item "$item"
+pm vcs diff main review
+```
+
+Agent A starts the task on `main`, then merges `review`.
+
+```bash
+pm vcs switch main
+pm update "$item" --status in_progress
+pm vcs add "$record_path" "$history_path"
+pm vcs commit --message "Start the task" --item "$item"
+pm vcs merge review
+pm show "$item"
+pm vcs log --limit 1
+```
+
+Expect `clean: true`, status `in_progress`, priority `1` and the added line. pm-vcs merges the fields independently where Git’s default text merge can conflict on adjacent lines. `pm validate` can report history drift after this merge.
 
 ## Capability-limited change bundles
 
@@ -82,7 +82,9 @@ before object import; signatures bind every manifest field. Unknown omissions
 prevent a completeness claim. Native identities and complete selected ancestry
 are preserved; mixed-scope commits refuse rather than widening authorization.
 
-```sh
+Prepare the request, receiver policy, expected branch leases and signing key.
+
+```text
 pm vcs bundle export selected.bundle --input request.json --key-file ../signing.pem --json
 pm vcs bundle inspect selected.bundle --authorization authority.json
 pm vcs bundle import selected.bundle --authorization authority.json --expected expected.json --json
@@ -177,12 +179,8 @@ recover obliterated bytes.
 
 ### The repository
 
-```console
+```text
 pm vcs init --record-path '.agents/pm/**/*.toon' --set-field 'tags:set,notes:sequence,updated_at:timestamp'
-pm vcs add
-pm vcs commit --message "Close the deployment item"
-pm vcs log --limit 10
-pm vcs diff main feature
 ```
 
 | command | what it does |
@@ -380,18 +378,18 @@ being git. These three are the only commands that touch git:
 
 ## Find the first bad change
 
-Bisect walks the native change graph, including merged branches. Link a reproducer
-to an item or record one directly when starting:
+Bisect walks the native change graph, including merges. Use an existing item, a known-good revision and a test available in each candidate.
 
-```sh
+```text
 pm test project-regression --add command="npm test"
 pm vcs bisect start good-release main --item project-regression --max-steps 8
-# Alternatively: add --command "npm test" to record and select that command.
 pm vcs bisect run
 pm vcs bisect status --json --full
 pm vcs bisect run --max-steps 32
 pm vcs bisect reset
 ```
+
+Add `--command "npm test"` to `bisect start` to link and select the test in one step.
 
 Each candidate runs in an isolated native checkout. The original files and HEAD
 stay in place. Runs pause at the saved step limit (default 128) and resume with
@@ -426,9 +424,10 @@ bytes and explicit skip reasons (at most 20, with exact omission counts). It wor
 ```sh
 pm vcs compact --json
 pm vcs verify
-pm vcs gc                 # preview reachability-based collection
-pm vcs gc --apply
+pm vcs gc
 ```
+
+`pm vcs gc` previews reachability-based collection. Run `pm vcs gc --apply` to apply it.
 
 The SDK exposes `ObjectStore.compact(): PackReport` and typed `PackRefusal`
 errors with `code` and `remedy`. Publication and retirement use the existing
@@ -459,42 +458,7 @@ commands need a git repository and refuse with an actionable diagnostic otherwis
 
 ## The part that matters: per-field merge
 
-Declare which paths hold records and how their fields reconcile:
-
-```console
-pm vcs init --record-path 'items/*.json' --set-field 'tags:set,history:sequence,updated_at:timestamp'
-```
-
-Two agents, on two branches, edit the same item:
-
-```jsonc
-// base
-{ "id": "pm-1", "title": "Ship the thing", "status": "open",
-  "priority": 3, "tags": ["area:vcs"], "history": ["created"] }
-
-// agent A closes it
-{ …, "status": "closed", "history": ["created", "closed by A"] }
-
-// agent B retitles and reprioritises it
-{ …, "title": "Ship the thing (revised)", "priority": 1,
-      "tags": ["area:vcs", "urgent"], "history": ["created", "retitled by B"] }
-```
-
-```console
-$ pm vcs merge agent-b
-merge:
-  kind: "merged"
-  clean: true
-  conflicts: []
-```
-
-```jsonc
-{ "history": ["created", "closed by A", "retitled by B"],
-  "id": "pm-1", "priority": 1, "status": "closed",
-  "tags": ["area:vcs", "urgent"], "title": "Ship the thing (revised)" }
-```
-
-Every change survived. No conflict markers exist anywhere, because no line merge ran.
+For JSON items, use `--record-path 'items/*.json'`. Configure field rules with `--set-field 'tags:set,history:sequence,updated_at:timestamp'`.
 
 ### Field strategies
 
@@ -698,7 +662,7 @@ credentials and redirects are refused.
 
 Serve an existing repository in the foreground:
 
-```console
+```text
 pm vcs serve --root project --listen 127.0.0.1:0 --auth tokens.json
 ```
 
@@ -755,9 +719,9 @@ any mutating request whose content type is not JSON (the one shape a cross-site 
 without a preflight this server never answers). A wildcard bind accepts address literals
 in `Host` at the bound port; reach such a server by its address, or bind to the name you use.
 
-For a reported port of 43210, another agent uses the usual commands:
+Use the reported port. Run subsequent commands inside the clone with credentials and publication leases.
 
-```console
+```text
 PM_VCS_TOKEN="$WRITE_TOKEN" pm vcs clone http://127.0.0.1:43210 agent-a
 pm vcs remote add upstream http://127.0.0.1:43210
 PM_VCS_TOKEN_UPSTREAM="$READ_TOKEN" pm vcs fetch upstream
@@ -807,14 +771,18 @@ its series object before importing the series bundle.
 
 ## Distribution
 
-```console
-pm vcs clone /srv/project work              # adopts the source's record configuration
+Run inside `work` after cloning, with an upstream checkout and leases for `feature`.
+
+```text
+pm vcs clone /srv/project work
 pm vcs remote upstream ../other-checkout
-pm vcs fetch upstream                       # lands on refs/remotes/upstream/*
-pm vcs branch --remotes                     # what it fetched, and how far HEAD has moved
-pm vcs merge upstream/main                  # the shorthand resolves
+pm vcs fetch upstream
+pm vcs branch --remotes
+pm vcs merge upstream/main
 pm vcs push --branch feature
 ```
+
+A clone adopts the source record configuration.
 
 A fetched branch is reachable two ways: by its full `refs/remotes/upstream/main`, and by the
 `upstream/main` shorthand any command taking a revision accepts. A local branch **or tag** of
@@ -856,11 +824,11 @@ The transport is an interface with two shipped implementations: a filesystem tra
 is the case that occurs today — several agents, several working trees, one host — and `HttpTransport`, an HTTP
 transport that speaks to `pm vcs serve` (see [Serving a repository](#serving-a-repository)).
 
-Bundles remain, for the times a file is the transport you have:
+Export an existing branch to a bundle and import it from the receiving repository:
 
-```console
-pm vcs export /tmp/work.bundle --ref refs/heads/feature
-pm vcs import /tmp/work.bundle            # in another repository
+```text
+pm vcs export work.bundle --ref refs/heads/feature
+pm vcs import /path/to/work.bundle
 ```
 
 Import reproduces **identical commit ids**, verifies every object against its own hash before
@@ -875,17 +843,17 @@ Depth-limited and blob-filtered clone/fetch, demand hydration, and conservative 
 ## Roadmap
 
 Everything below is tracked as an epic in this repository's own tracker, under
-[`pm-vcs-tr2a`](.agents/pm/epics/pm-vcs-tr2a.toon). The per-capability status table lives in
+[`pm-vcs-tr2a`](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/epics/pm-vcs-tr2a.toon). The per-capability status table lives in
 [ARCHITECTURE.md §11](ARCHITECTURE.md#11-status).
 
 | phase | what it adds | epic |
 | --- | --- | --- |
-| **2** | Change identities that survive rewriting, plus `describe`, `rebase`, `squash`, `split`, `cherry-pick`, `revert`, `reset`, `restore`, and automatic descendant rebase | [`pm-vcs-ijj7`](.agents/pm/epics/pm-vcs-ijj7.toon) |
-| **3** ✅ | Named remotes, remote-tracking refs, and `clone`/`fetch`/`push` over a transport with reachability-based negotiation | [`pm-vcs-wm40`](.agents/pm/epics/pm-vcs-wm40.toon) |
-| **4** | pm-vcs versioning its own source, with a CI gate proving the tracked history matches the source tree byte for byte | [`pm-vcs-390t`](.agents/pm/epics/pm-vcs-390t.toon) |
-| **5** | The forge: a patch series as an object kind, review state as records, and a served repository | [`pm-vcs-5h6j`](.agents/pm/epics/pm-vcs-5h6j.toon) |
-| **6** | Scale: packed storage, a reachability index, shallow and partial history, and garbage collection bounded by the operation log | [`pm-vcs-b7cb`](.agents/pm/epics/pm-vcs-b7cb.toon) |
-| **7** | Agents never stop on a conflict: opt-in field/hunk conflict objects, tip resolution, ancestor propagation and annotation and linked-test bisect shipped; signing planned | [`pm-vcs-phase7`](.agents/pm/epics/pm-vcs-phase7.toon) |
+| **2** | Change identities that survive rewriting, plus `describe`, `rebase`, `squash`, `split`, `cherry-pick`, `revert`, `reset`, `restore`, and automatic descendant rebase | [`pm-vcs-ijj7`](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/epics/pm-vcs-ijj7.toon) |
+| **3** ✅ | Named remotes, remote-tracking refs, and `clone`/`fetch`/`push` over a transport with reachability-based negotiation | [`pm-vcs-wm40`](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/epics/pm-vcs-wm40.toon) |
+| **4** | pm-vcs versioning its own source, with a CI gate proving the tracked history matches the source tree byte for byte | [`pm-vcs-390t`](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/epics/pm-vcs-390t.toon) |
+| **5** | The forge: a patch series as an object kind, review state as records, and a served repository | [`pm-vcs-5h6j`](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/epics/pm-vcs-5h6j.toon) |
+| **6** | Scale: packed storage, a reachability index, shallow and partial history, and garbage collection bounded by the operation log | [`pm-vcs-b7cb`](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/epics/pm-vcs-b7cb.toon) |
+| **7** | Agents never stop on a conflict: opt-in field/hunk conflict objects, tip resolution, ancestor propagation and annotation and linked-test bisect shipped; signing planned | [`pm-vcs-phase7`](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/epics/pm-vcs-phase7.toon) |
 
 ---
 
@@ -899,14 +867,7 @@ Everything below is tracked as an epic in this repository's own tracker, under
 
 ## Development
 
-```bash
-npm ci
-npm run check        # typecheck, strict lint, and zero-duplication gate
-npm run docstring    # every production API declaration is documented
-npm run coverage     # all production TypeScript at 100/100/100/100
-npm run pack:check   # inspect the real npm tarball for private data
-npm run release:check
-```
+In a source checkout, start with `npm ci`. Run `npm run check` for types, lint and duplication. `npm run release:check` includes `npm run docstring`, `npm run coverage` and `npm run pack:check`.
 
 The c8 coverage gate instruments every production TypeScript file at the root and under
 `src/`, `engine/` and `scripts/` with `--all`. It requires exactly 100% statements, branches,
@@ -986,7 +947,7 @@ the previous stopping behavior. Use `--at <revision>` to insert a resolution aft
 branch/tag descendant with stable change IDs and one undoable operation. Descendant
 edits to that unit remain readable and become new recorded conflicts. An unreachable
 stored ancestor refuses without recording an operation. See
-[Phase 7 child 2](.agents/pm/features/pm-vcs-p7resolve.toon); structural conflicts
+[Phase 7 child 2](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/features/pm-vcs-p7resolve.toon); structural conflicts
 still need explicit reconciliation. See the [storage contract](ARCHITECTURE.md#phase-7-conflict-storage-contract).
 
 
@@ -998,7 +959,7 @@ PM items and recorded agent harness/model provenance. Renames and copies retain
 attribution through stable file identities. Unresolved alternatives retain their
 multiple origins; shallow or missing ancestry is explicit. See the
 [annotation contract](ARCHITECTURE.md#phase-7-annotation-contract) and
-[tracker item](.agents/pm/features/pm-vcs-p7annotate.toon).
+[tracker item](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/features/pm-vcs-p7annotate.toon).
 
 ## Signing changes in agent teams
 
@@ -1007,7 +968,7 @@ external secret directory (`AGENT_KEYS` below), outside every working tree,
 and share only public keys with the orchestrator. Generate keys with Node's
 standard library, for example in that external directory:
 
-```sh
+```text
 node --input-type=module -e 'import {generateKeyPairSync} from "node:crypto"; import {writeFileSync} from "node:fs"; const k=generateKeyPairSync("ed25519"); writeFileSync("agent-a.pem",k.privateKey.export({type:"pkcs8",format:"pem"}),{mode:0o600}); writeFileSync("agent-a.pub.pem",k.publicKey.export({type:"spki",format:"pem"}));'
 ```
 
@@ -1015,14 +976,14 @@ The orchestrator verifies the public-key fingerprint through an independent
 channel and trusts it **on the receiving repository**, bound to the email in
 the agent's stored author identity:
 
-```sh
+```text
 pm vcs trust-key agent-a@example.invalid "$AGENT_KEYS/agent-a.pub.pem"
 ```
 
 That enables enforcement in repo config and writes the receiver-owned trusted-key
 file. Each agent commits under its own author identity, then explicitly signs:
 
-```sh
+```text
 pm --author 'Agent A <agent-a@example.invalid>' vcs commit --message 'Implement the change'
 pm vcs sign HEAD --key "$AGENT_KEYS/agent-a.pem"
 pm vcs verify --signatures
@@ -1036,10 +997,10 @@ attestations. An ancestry-only rewrite retains validity; changed signed content
 becomes unsigned and must be signed again. Use `pm vcs undo` to undo signing.
 
 To stop trusting an agent key, set `FINGERPRINT` to the `keyId` returned by
-`pm vcs trust-key` and run on the receiver:
+`pm vcs trust-key`. Set `EFFECTIVE_AT` to the desired UTC timestamp and run on the receiver:
 
-```sh
-pm vcs revoke-key "$FINGERPRINT" --effective-at 2026-11-01T00:00:00Z
+```text
+pm vcs revoke-key "$FINGERPRINT" --effective-at "$EFFECTIVE_AT"
 ```
 
 Omit `--effective-at` for immediate revocation. Revocation and publication share
@@ -1048,7 +1009,7 @@ replacement public key and explicitly re-sign the affected reachable versions.
 Both filesystem and served HTTP receivers refuse the whole ref batch for
 unsigned, untrusted, revoked, malformed or tampered changes. See the
 [payload, policy and threat model](docs/change-signatures.md) and
-[pm item](.agents/pm/features/pm-vcs-p7sign.toon).
+[pm item](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/features/pm-vcs-p7sign.toon).
 
 ## Tracker-semantic change lenses
 
@@ -1104,13 +1065,16 @@ Omitted inputs cannot invalidate evidence. Omit `fields` to bind the entire file
 field selection requires a configured native record. Paths are exact, relative
 and unique within each selection list; no globs or implicit dependency traversal.
 
-```bash
+Supply the checkpoint request and receipt.
+
+```text
 pm vcs checkpoint attach HEAD --input checkpoint.json --json
 pm vcs checkpoint inspect HEAD --limit 20
 pm vcs checkpoint inspect HEAD --json
-# On the receiving native repository, install an array of required scopes:
-pm vcs checkpoint policy --input required-checkpoints.json
 ```
+
+On the receiving native repository, install required scopes with
+`pm vcs checkpoint policy --input required-checkpoints.json`.
 
 `required-checkpoints.json` is an array of request objects with `receipt` removed.
 Receiver policy is private administrative state in `.pmvcs/checkpoint-policy.json`;
@@ -1262,3 +1226,19 @@ use this command when tracker admission is required.
 This feature works without Git, including resumable SDK captures, native bundle
 export/import and file-transport synchronization. Only the `vcs git` command
 group needs a Git repository.
+
+## Install and release approval
+
+Configure npm trusted publishing for `release.yml` using OIDC with provenance. Scheduled and manual runs require `main` and `PM_RELEASE_APPROVED=true`.
+
+### Retire an unpublished release candidate
+
+Dispatch **Daily Release** on `main` with `retire-unpublished=true` and check reconciliation. The next daily run can prepare a fresh candidate after retirement. The input defaults to `false`.
+
+Retirement checks ownership and exact head. It requires no npm version, Git tag, GitHub Release or publish or post-release attempt record. If an attempt was recorded and npm has no tarball, preserve the record for maintainer reconciliation.
+
+### Install from local dependencies or source
+
+Install `pm-vcs` alongside `@unbrained/pm-cli`. Activate it with `npx --no-install pm package install ./node_modules/pm-vcs --project` or `bunx --bun --no-install pm package install ./node_modules/pm-vcs --project`. The SDK uses `main` and `types`.
+
+For a source build, run `npm ci` and `npm pack`. Copy the tarball to your project and pass its filename to `pm package install` with `--project`.
