@@ -303,11 +303,14 @@ test("receiver administration fails closed on malformed and unreadable policy", 
 });
 
 test("CLI harness delegates verified receipt attachment, policy and compact inspection to the SDK", async () => {
-  const { repo, root, pmRoot, request } = await fixture();
+  const { repo, root, pmRoot, request, id } = await fixture();
   const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
   const input = join(root, "request.json"); writeFileSync(input, JSON.stringify(request));
   const context = { pmRoot, repoRoot: root };
-  assert.equal((await harness.runCommand({ ...context, command: "vcs checkpoint attach", args: ["HEAD"], options: { input } })).handled, true);
+  repo.commit({ message: "child", author, allowEmpty: true }, new Date(2));
+  const attached = await harness.runCommand({ ...context, command: "vcs checkpoint attach", args: [id], options: { input } });
+  assert.equal(attached.errorMessage, undefined);
+  assert.equal(readCommit(repo.objects, repo.resolve("HEAD")).committer.name, "fixture");
   assert.equal((await harness.runCommand({ ...context, command: "vcs checkpoint inspect", args: ["HEAD"] })).handled, true);
   writeFileSync(input, JSON.stringify([request]));
   assert.equal((await harness.runCommand({ ...context, command: "vcs checkpoint policy", options: { input } })).handled, true);

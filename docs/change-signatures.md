@@ -10,7 +10,8 @@ keeps secret access out of ordinary commits, automated rewrites and publication.
 It also lets each agent review precisely the version it is attesting. Revisions
 unreachable from every branch, tag and HEAD are refused before writing objects.
 The signed target keeps its committer; descendant replays record the caller as
-committer, preserving each descendant's author, message and item links.
+committer, preserving each descendant's author, message and item links. Native command
+attribution uses `--author`, then `PM_AUTHOR`, then the project default.
 
 The signed bytes are the concatenation of UTF-8
 `pm-vcs/change-signature`, NUL, `v1`, NUL, and `encodeRecord` canonical JSON

@@ -34,11 +34,12 @@ export function registerTrackerAdmissionCommands(api: ExtensionApi): void {
     arguments: [{ name: "message", required: true, description: "Native revision message" }],
     flags: [{ long: "--input", value_name: "file", value_type: "string", description: "Strict items/expectedTip JSON, at most 32 KiB" }],
     async run(context: CommandHandlerContext) {
+      const signature = await signatureFor(context);
       const raw = input(context);
       const message = requiredArgument(context, 0, "message", "Supply a native revision message.");
       const repository = openRepository(context);
       const now = new Date();
-      return new TrackerCapture(repository, context.pm_root, raw).commit({ message: `${message}\n`, author: signatureFor(context, now) }, now);
+      return new TrackerCapture(repository, context.pm_root, raw).commit({ message: `${message}\n`, author: signature(now) }, now);
     },
   });
 }

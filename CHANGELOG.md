@@ -4,7 +4,12 @@
 
 ### Fixed
 
+- Native commits ignore the project author and PM_AUTHOR ([pm-vcs-author-resolution](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-author-resolution.toon))
 - The daily issue sync fails with the pinned pm-github ([pm-vcs-sync-pin-2026-12-30](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-sync-pin-2026-12-30.toon))
+
+### Other
+
+- Keep README install commands working ([pm-vcs-tdo9](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-tdo9.toon))
 
 ## 2026.12.31 - 2026-12-31
 

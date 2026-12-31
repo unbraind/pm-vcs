@@ -719,9 +719,12 @@ test("sign attributes descendant rewrites to its caller and preserves signed aut
   const keyPath = join(dir.root, "sign.pem");
   writeFileSync(keyPath, keys.privateKey.export({ type: "pkcs8", format: "pem" }));
   const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
+  const pmRoot = join(repository.root, ".agents", "pm");
+  const client = new PmClient({ pmRoot, cwd: repository.root, noExtensions: true });
+  await client.init("signing", { defaults: true, author: "Signer <signer@example.invalid>" });
   const before = Date.now();
   const result = await harness.runCommand({ command: "vcs sign", args: [original], options: { key: keyPath },
-    global: { author: "Signer <signer@example.invalid>" }, pmRoot: repository.root });
+    pmRoot });
   assert.equal(result.handled, true);
   const rewritten = readCommit(repository.objects, repository.refs.resolveHead()!);
   assert.equal(rewritten.committer.name, "Signer");
