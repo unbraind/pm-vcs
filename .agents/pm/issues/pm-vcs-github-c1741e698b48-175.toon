@@ -6,17 +6,18 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#175","github_author:unbraind"
 created_at: "2026-11-04T07:06:08Z"
-updated_at: "2026-11-30T09:52:44.818Z"
+updated_at: "2026-12-31T11:58:01.965Z"
 closed_at: "2026-11-04T18:15:56Z"
 completed_at: "2026-11-04T18:15:56Z"
 author: pm-github
+release: v2026.11.18
 close_reason: "Closed on GitHub as completed on 2026-11-04T18:15:56Z; closing PR https://github.com/unbraind/pm-vcs/pull/178 (\"Stop concurrent test packs from rewriting the shared build (pm-vcs-v5bg)\")"
 github_close_reason: "Closed on GitHub as completed on 2026-11-04T18:15:56Z; closing PR https://github.com/unbraind/pm-vcs/pull/178 (\"Stop concurrent test packs from rewriting the shared build (pm-vcs-v5bg)\")"
 github_closed_at: "2026-11-04T18:15:56Z"
 github_created_at: "2026-11-04T07:06:08Z"
 github_link_only: false
 github_number: 175
-github_release: ""
+github_release: v2026.11.18
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-11-04T18:15:56Z"

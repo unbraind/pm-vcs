@@ -6,7 +6,7 @@ status: closed
 priority: 2
 tags[3]: follow-up,"gh:unbraind/pm-vcs#254",testing
 created_at: "2026-12-01T00:07:05.647Z"
-updated_at: "2026-12-07T09:51:03.044Z"
+updated_at: "2026-12-31T11:58:03.572Z"
 closed_at: "2026-12-07T01:52:56Z"
 completed_at: "2026-12-07T01:52:56Z"
 author: codex-agent
@@ -36,7 +36,7 @@ github_closed_at: "2026-12-07T01:52:56Z"
 github_created_at: "2026-12-01T00:06:11Z"
 github_link_only: false
 github_number: 254
-github_release: ""
+github_release: v2026.11.18
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-07T01:52:56Z"
