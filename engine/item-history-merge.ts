@@ -1,13 +1,11 @@
 import { mergeHistoryStreams } from "@unbrained/pm-cli/sdk/merge";
 import {
-  replayHistoryToTarget,
   verifyHistoryEntries,
   verifyHistoryRewriteEvidence,
   type HistoryEntry,
   type ItemDocument,
 } from "@unbrained/pm-cli/sdk";
 import { canonicalRecordValue, compareByteOrder, type RecordValue } from "./model.ts";
-import { isDeepStrictEqual } from "node:util";
 
 /** Original streams entering the append-only merge. */
 export interface ItemHistoryInputs {
@@ -77,12 +75,7 @@ export function mergeItemHistory(
     const history = entries(raw);
     if (!history.every((entry) => verifyHistoryRewriteEvidence(entry).ok)) return undefined;
     if (!preservesUnion(input.union, history)) return undefined;
-    if (!verifyHistoryEntries(history, resolved).ok) return undefined;
-    const replay = replayHistoryToTarget(history, history.length - 1);
-    for (const field of ["tags", "comments"] as const) {
-      if (Array.isArray(resolved.metadata[field]) && !isDeepStrictEqual(resolved.metadata[field], replay.metadata[field])) return undefined;
-    }
-    return raw;
+    return verifyHistoryEntries(history, resolved).ok ? raw : undefined;
   } catch {
     // SDK refusals leave both the selected record and legacy union intact.
     return undefined;

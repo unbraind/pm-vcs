@@ -79,7 +79,7 @@ function canonical(value: RecordValue | undefined): string {
  *   inference when the policy names neither the field nor a fallback.
  * @returns The strategy to apply.
  */
-export function strategyFor(field: string, policy: MergePolicy, sample: RecordValue | undefined): FieldStrategy {
+function strategyFor(field: string, policy: MergePolicy, sample: RecordValue | undefined): FieldStrategy {
   const fields = policy.fields;
   return (fields !== undefined && Object.hasOwn(fields, field) ? fields[field] : undefined)
     ?? policy.fallback ?? (Array.isArray(sample) ? "set" : "scalar");

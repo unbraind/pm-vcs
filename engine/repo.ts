@@ -810,7 +810,7 @@ export class Repository {
       const retainedId = regular && previous !== undefined && !isLink && !isRecordPath(path, this.config) && (this.objects.hasType(previous.id, "blob")
         ? chunked && blobFileContentId(absolute, planned) === previous.id
         : this.objects.hasType(previous.id, "manifest") && matchesFragmentedFile(this.objects, previous.id, absolute, planned)) ? previous.id : undefined;
-      const id = retainedId ?? (chunked ? cdcFragmentedFileContentId(absolute, STAGING_CDC_PARAMS, planned) : this.stagingContentId(path, content, isLink));
+      const id = retainedId ?? (chunked ? cdcFragmentedFileContentId(absolute, STAGING_CDC_PARAMS, planned) : this.stagingContentId(path, content, isLink, previous?.id));
       const mode = executable ? "100755" : "100644";
       const existing = index.get(path);
       const identitySource = explicit ?? existing;
@@ -856,7 +856,7 @@ export class Repository {
       if (buffered === undefined && !chunked && retainedId === undefined) {
         prepare.push(file => {
           const current = read(this.root, path, undefined, planned);
-          if (current.executable !== executable || this.stagingContentId(path, current.content, isLink) !== id) {
+          if (current.executable !== executable || this.stagingContentId(path, current.content, isLink, previous?.id) !== id) {
             throw new ObjectStoreError("source_changed", "Working file changed after staging identity planning; retry add.");
           }
           payloadOffset = snapshotBytes; payloadLength = current.content.length;
@@ -873,7 +873,7 @@ export class Repository {
         } else {
           const payload = buffered ?? this.readStagingSnapshot(snapshot!.fd, payloadOffset, payloadLength);
           if (isLink) this.objects.write("link", encodeLink(decodeLink(payload)), fileId);
-          else this.stageContent(path, payload, fileId);
+          else this.stageContent(path, payload, fileId, undefined, previous?.id);
         }
       }));
       publish.push(() => {
@@ -918,9 +918,9 @@ export class Repository {
   }
 
   /** Hash the exact canonical bytes used by both identity planning and deferred staging reads. */
-  private stagingContentId(path: string, content: Buffer, isLink: boolean): ObjectId {
+  private stagingContentId(path: string, content: Buffer, isLink: boolean, indexed?: ObjectId): ObjectId {
     if (isLink) return hashObject("link", encodeLink(decodeLink(content)));
-    if (isRecordPath(path, this.config)) return hashObject("record", encodeRecord(this.workingRecord(path, content)));
+    if (isRecordPath(path, this.config)) return hashObject("record", encodeRecord(this.workingRecord(path, content, indexed)));
     return hashObject("blob", content);
   }
 
@@ -939,9 +939,9 @@ export class Repository {
    *   object — storing it as a blob instead would silently drop it out of
    *   field-aware merging for the rest of its history.
    */
-  private stageContent(path: string, content: Buffer, fileId: string, canonical?: RecordDocument): ObjectId {
+  private stageContent(path: string, content: Buffer, fileId: string, canonical?: RecordDocument, indexed?: ObjectId): ObjectId {
     if (!isRecordPath(path, this.config)) return this.objects.write("blob", content, fileId);
-    return this.objects.write("record", encodeRecord(canonical ?? this.workingRecord(path, content)), fileId);
+    return this.objects.write("record", encodeRecord(canonical ?? this.workingRecord(path, content, indexed)), fileId);
   }
 
   /**
@@ -989,7 +989,7 @@ export class Repository {
       snapshot.entries,
       CONTROL_DIRECTORY,
       this.ignoreRules(),
-      (path, content) => this.workingIdentifier(path, content, indexedPaths.get(path)),
+      (path, content) => this.workingIdentifier(path, content, indexedPaths.get(path), true),
       read,
       (path, stat) => refreshed.set(path, stat),
       // Hinted paths are intersected with the index through a set: hints may
@@ -1029,16 +1029,26 @@ export class Repository {
     };
   }
 
-  /** Resolve native item status aliases through the same SDK registry for staging and status. */
-  private workingRecord(path: string, content: Buffer): RecordDocument {
-    return parseWorkingRecord(path, content, this.pmRoot ?? join(this.root, ".agents/pm"));
+  /** Preserve an indexed record when its exact PM checkout parses into a different order. */
+  private workingRecord(path: string, content: Buffer, indexed?: ObjectId): RecordDocument {
+    const parsed = parseWorkingRecord(path, content, this.pmRoot ?? join(this.root, ".agents/pm"));
+    if (indexed !== undefined && hashObject("record", encodeRecord(parsed)) !== indexed) {
+      const original = this.objects.readIfType(indexed, "record");
+      if (original !== undefined) {
+        const record = decodeRecord(original.payload);
+        try {
+          if (renderWorkingRecord(path, record).equals(content)) return record;
+        } catch { /* A legacy JSON record may have no native PM checkout. */ }
+      }
+    }
+    return parsed;
   }
 
-  /** Identify working bytes without reading stored payloads; exact descriptor hashes retain their typed identity. */
-  private workingIdentifier(path: string, content: Buffer, expected: ObjectId | undefined): ObjectId {
+  /** Compare working bytes with the indexed projection. Recognize links by their exact descriptor hash. */
+  private workingIdentifier(path: string, content: Buffer, expected: ObjectId | undefined, indexed = false): ObjectId {
     const link = hashObject("link", content);
     if (link === expected) return link;
-    return isRecordPath(path, this.config) ? hashObject("record", encodeRecord(this.workingRecord(path, content))) : hashObject("blob", content);
+    return this.stagingContentId(path, content, false, indexed ? expected : undefined);
   }
 
   /**
@@ -1766,7 +1776,7 @@ export class Repository {
       }
       const { content, executable } = read(this.root, entry.path);
       const mode = executable ? "100755" : "100644";
-      const id = this.workingIdentifier(entry.path, content, entry.id);
+      const id = this.workingIdentifier(entry.path, content, entry.id, true);
       if (mode !== entry.mode || id !== entry.id) dirty.add(entry.path);
     }
     const corrections: ScanCorrection[] = [];

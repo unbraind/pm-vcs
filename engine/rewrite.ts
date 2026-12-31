@@ -28,7 +28,7 @@ import { manifestFragments } from "./manifest-pages.ts";
 
 import { createHash } from "node:crypto";
 import { isAbsolute, sep } from "node:path";
-import { resolveItemTypeRegistry, resolveItemTypesFilePath, SETTINGS_DEFAULTS, type PmSettings } from "@unbrained/pm-cli/sdk";
+import { resolveItemTypesFilePath, SETTINGS_DEFAULTS, type PmSettings } from "@unbrained/pm-cli/sdk";
 import { isUtf8 } from "node:buffer";
 
 import {
@@ -54,7 +54,8 @@ import {
 } from "./merge.ts";
 import { mergeAppendOnlyLog, mergeRecords } from "./records.ts";
 import { mergeItemHistory, type HistoryMergeWarning, type ItemHistoryInputs } from "./item-history-merge.ts";
-import { itemFromRecord, orderItemSets } from "./record-format.ts";
+import { trackerItemTypes } from "./tracker-admission.ts";
+import { itemFromRecord } from "./record-format.ts";
 import { type RepositoryConfig, isRecordPath, matchesGlob } from "./config.ts";
 import { buildTree, flattenTree } from "./worktree.ts";
 import { readFragmentBlob, readFragmented } from "./fragments.ts";
@@ -246,7 +247,7 @@ export function mergePath(
         ctx.config.recordPolicy,
       );
       return {
-        id: ctx.store.write("record", encodeRecord(result.clean ? orderItemSets(path, result.document, ctx.config.recordPolicy) : result.document), fileId),
+        id: ctx.store.write("record", encodeRecord(result.document), fileId),
         ...(ctx.recordConflicts === true && !result.clean ? { conflicts: result.conflicts.map((unit) => ctx.store.write("conflict", encodeConflict({
           kind: "field", field: unit.field,
           base: fieldSide(ctx.store, unit.base, fileId), ours: fieldSide(ctx.store, unit.ours, fileId), theirs: fieldSide(ctx.store, unit.theirs, fileId),
@@ -298,12 +299,12 @@ export function mergePath(
 }
 
 /** Resolve PM's built-in and configured item folders from the merged tree, independent of checkout. */
-function itemFolders(store: ObjectStore, files: ReturnType<typeof flattenTree>, conflicted: ReadonlySet<string>): Set<string> {
+function itemFolders(store: ObjectStore, files: ReturnType<typeof flattenTree>, uncertain: ReadonlySet<string>): Set<string> {
   /** Read committed schema inputs, including fragmented files, without consulting the working tracker. */
   function readJson<T>(path: string): T | undefined {
     const entry = files.get(path);
+    if (uncertain.has(path) || entry?.conflicts) throw new Error("Unresolved tracker settings");
     if (!entry) return undefined;
-    if (conflicted.has(path) || entry.conflicts) throw new Error("Unresolved tracker settings");
     const object = store.read(entry.id);
     const bytes = object.type === "manifest" ? readFragmented(store, entry.id) : object.payload;
     return JSON.parse(bytes.toString("utf8"));
@@ -317,7 +318,7 @@ function itemFolders(store: ObjectStore, files: ReturnType<typeof flattenTree>, 
     const external = Array.isArray(schema) ? schema : schema?.definitions ?? schema?.item_types?.definitions ?? [];
     const definitions = new Map([...settings.item_types?.definitions ?? [], ...external]
       .map(type => [type.name.trim().toLowerCase(), type]));
-    return new Set(resolveItemTypeRegistry({ ...settings, item_types: { definitions: [...definitions.values()] } }).folders);
+    return new Set(trackerItemTypes({ ...settings, item_types: { definitions: [...definitions.values()] } }).folders);
   } catch { return new Set(); } // An unresolved registry cannot certify a unique item.
 }
 
@@ -342,9 +343,10 @@ function settleItemHistories(
   files: ReturnType<typeof flattenTree>,
   histories: ReadonlyMap<string, ItemHistoryInputs>,
   conflicts: readonly MergeConflict[],
+  unpairedPaths: readonly string[],
 ): HistoryMergeWarning[] {
   const conflicted = new Set(conflicts.map(({ path }) => path));
-  const folders = itemFolders(ctx.store, files, conflicted);
+  const folders = itemFolders(ctx.store, files, new Set([...conflicted, ...unpairedPaths]));
   const items = new Map<string, NonNullable<ReturnType<typeof historyItem>> | null>();
   for (const [path, entry] of files) {
     const candidate = historyItem(ctx.store, path, entry.id, folders, histories);
@@ -409,6 +411,8 @@ export function mergeTrees(
     const files = new Map<string, { id: ObjectId; mode: FileMode; fileId?: FileId; copiedFrom?: FileId; conflicts?: readonly ObjectId[] }>();
     const merged: string[] = [];
     const histories = new Map<string, ItemHistoryInputs>();
+    // Capture one-sided registry paths before rename alignment changes the input maps.
+    const unpairedPaths = [...ours.keys(), ...theirs.keys()].filter(path => ours.has(path) !== theirs.has(path));
     const conflicts: MergeConflict[] = alignFileMoves(base, ours, theirs).map(path => ({ path, reason: "identity" }));
 
     /** Preserve compatible file identity and surface deterministic conflicts when both sides disagree. */
@@ -548,7 +552,7 @@ export function mergeTrees(
       }
       identities.set(entry.fileId, path);
     }
-    const warnings = histories.size > 0 && ctx.virtualBase !== true ? settleItemHistories(ctx, files, histories, conflicts) : [];
+    const warnings = histories.size > 0 && ctx.virtualBase !== true ? settleItemHistories(ctx, files, histories, conflicts, unpairedPaths) : [];
     for (const warning of warnings) ctx.historyWarnings?.set(warning.item_id, warning);
     return { tree: buildTree(ctx.store, files), merged, conflicts, ...(warnings.length > 0 ? { history_warnings: warnings } : {}) };
   });

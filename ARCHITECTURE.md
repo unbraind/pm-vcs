@@ -308,17 +308,21 @@ the base bytes and the maximum occurrence count of each appended line, ordered
 by timestamp and then arrival on each side.
 
 pm-vcs pairs the stream with a unique stored item record whose metadata ID
-matches, using the SDK's built-in type folders and the merged tree's inline and
-file-backed type definitions. Backups outside those folders and plain files do
-not count. It sorts the two streams by bytes before calling the public SDK's
+matches. Tracker admission and merge resolve folders through the same SDK registry
+using active extensions and the tracker's inline and file-backed definitions.
+If either registry file is conflicted or present on only one side, all item
+history unions keep their original events and report the affected IDs. Backups
+outside those folders and plain files do not count. It sorts the two streams by bytes before calling the public SDK's
 `mergeHistoryStreams`, so timestamp ties give the same result in either merge
 direction. Each legacy union occurrence must match a separate SDK event by its
 immutable fields and patch, including earlier patches in verified evidence.
 Byte-identical appends shared by the branches count once per shared occurrence.
 
-The record merge writes the item once. It uses SDK replay order for set-valued
-tags and comments when all members and their counts agree. The SDK verifies the
-history against that record. Each output derives only from versions of its own
+The record merge writes the item once, in the order selected by its field policy.
+The SDK's `verifyHistoryEntries` checks the resulting history against that record
+using PM's own canonicalization of tags and comments. If PM renders a different
+order on checkout, status and staging recognize the exact rendered bytes as the
+indexed record. Each output derives only from versions of its own
 file, so erasing the history preserves the record and vice versa.
 
 The original patch is either in the event or in the SDK's sealed
