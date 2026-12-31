@@ -1,10 +1,15 @@
 # Changelog
 
-## 2026.12.31 - 2026-12-31
+## Unreleased
 
 ### Fixed
 
 - The daily issue sync fails with the pinned pm-github ([pm-vcs-sync-pin-2026-12-30](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-sync-pin-2026-12-30.toon))
+
+## 2026.12.31 - 2026-12-31
+
+### Fixed
+
 - Install the pinned release npm into a job-local prefix ([pm-vcs-tjnr](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-tjnr.toon)) (recorded late, declared release v2026.11.18)
 - Investigate Node 26 heap exhaustion in the renewal closure coverage test ([pm-vcs-renewal-heap-26](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-renewal-heap-26.toon)) (recorded late, declared release v2026.11.18)
 - Provision npm registry metadata for offline packed-consumer tests ([pm-vcs-offline-consumer-cache](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-offline-consumer-cache.toon)) (recorded late, declared release v2026.11.18)
