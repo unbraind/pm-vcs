@@ -67,7 +67,7 @@ function stubPm(name: string, status: number, body = ""): string {
   mkdirSync(bin);
   writeFileSync(join(bin, "pm"), `#!/bin/sh\n${body}\nexit ${status}\n`);
   chmodSync(join(bin, "pm"), 0o755);
-  return bin;
+  return `${bin}:${hostPath}`;
 }
 
 /** Run the launcher as npm's `prepare` hook would: as the entry point, from `cwd`, with `path` as PATH. */
