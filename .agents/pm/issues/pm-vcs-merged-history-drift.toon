@@ -2,16 +2,29 @@ id: pm-vcs-merged-history-drift
 title: A clean native item merge leaves PM history drift
 description: "In a fresh non-Git project using published pm-vcs 2026.12.31, follow README.md Quick start. Both branches start from one item and commit its TOON record and history. On review change priority to 1; on main change status to in_progress. Run pm vcs merge review, then pm validate --json. The merge reports clean and the item keeps both changes, but validation exits zero with validate_history_drift_chain_mismatches:1 and validate_history_drift_hash_mismatches:1. A subsequent pm update succeeds. Expected: merge the native item and its PM audit history coherently, with validation free of those drift warnings. engine/rewrite.ts currently unions byte-exact history events from both branches without reconciling their resulting chain and merged item state."
 type: Issue
-status: open
+status: blocked
 priority: 2
 tags[2]: follow-up,history
 created_at: "2026-12-31T20:28:22.923Z"
-updated_at: "2026-12-31T20:43:12.492Z"
+updated_at: "2026-12-31T22:06:00.429Z"
 author: codex-agent
-comments[1]{created_at,author,text}:
+comments[8]{created_at,author,text}:
   "2026-12-31T20:43:12.492Z",codex-agent,"On the packed walkthrough, pm merge reconcile --dry-run worked outside Git and reported one drifted stream, one entry to rehash, zero patch repairs, and reconciled_with_item=false. It returned nonzero with ok=false because reconciliation was only previewed. No repair was applied. A native fix could record both branch history heads and the merged item in a merge receipt, then use an SDK-supported reconciliation event while preserving the original branch audit events. Require drift-free validation for the native result before advertising the history as reconciled."
-files[1]{path,scope}:
+  "2026-12-31T21:58:32.197Z",codex-agent,"Checking the pinned host and the peer minimum for a deterministic, item-scoped history merge. I will trace native merge and replay before changing their behavior."
+  "2026-12-31T22:02:51.704Z",codex-agent,Reproduced the README on published pm-vcs 2026.12.31 with host 2026.12.30. The clean merge retained both fields. Validation counted one chain mismatch and one item hash mismatch. Both original parent checkouts verified and matched the saved streams byte for byte. All 34 reachable native objects verified.
+  "2026-12-31T22:02:52.661Z",codex-agent,"Both the pin and peer minimum (2026.10.30) export the four named APIs. mergeHistoryStreams fixes the README case but rewrites original JSON Patch operations on concurrent tags, comments and equal writes. Swapping equal-time suffixes changes its output. With both branches removing the same tag, reanchorHistoryEntries repairs one patch and skips one operation. An audit event appended afterward cannot restore an original patch in place. The missing public operation takes three streams and the resolved item together. Proceeding with the requested design only."
+  "2026-12-31T22:05:46.083Z",codex-agent,"Proposed public API in sdk/merge: mergeHistoryForItem(base: string, left: string, right: string, resolved: ItemDocument, audit: { author: string; timestamp: string }): string. Return JSONL verified against resolved. Keep each original patch, including independent equal writes and removals. Order original events independently of side labels, preserve branch dependencies and use only commit metadata for any audit event. The function must operate on values, before publication. In a verified SDK fixture with priority edits at seconds 5 then 1 and a status edit at second 3, mergeHistoryStreams produced a valid chain but current_item_hash_mismatch on the native resolved item on both host versions."
+  "2026-12-31T22:05:47.384Z",codex-agent,"Original streams remain in the two native merge parents. Read the parent IDs with pm vcs log --limit 1 --json, switch a disposable checkout to each, then run pm history <id> --verify --strict-exit. Conflict and --record-conflicts can carry the same union. --continue commits the staged result and can retain drift. --abort restores the parent. Rebase and cherry-pick can produce the same drift through mergeTrees and need a proof plan for rewritten ancestry. Squash copies the tree and can carry existing drift. Revert normally shortens the history and bypasses append union. Removing an earlier event can break subsequent replay separately."
+  "2026-12-31T22:05:48.331Z",codex-agent,"The existing duplicate-events guard passed all five tests through pm test --run --progress. The README demo also passed native object verification (34 of 34). Undo of the merge restored the exact main stream and strict PM verification passed. The six integration cases, fixed-seed property, reversed inputs and clone determinism remain implementation acceptance tests. The SDK needs to supply the patch-preserving contract first."
+  "2026-12-31T22:05:59.314Z",codex-agent,"Typecheck, lint, duplicates and docstring gates passed. The design changes documentation and the tracker only. There are no new executable lines to cover."
+files[4]{path,scope}:
+  engine/records.ts,project
+  engine/repo.ts,project
   engine/rewrite.ts,project
-docs[1]{path,scope}:
+  test/duplicate-events.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/duplicate-events.test.ts,project,codex-agent,"2026-12-31T22:02:58.231Z",local_mutation,fix/merged-history-drift
+docs[2]{path,scope}:
+  ARCHITECTURE.md,project
   README.md,project
 body: ""

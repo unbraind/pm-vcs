@@ -69,9 +69,10 @@ pm vcs commit --message "Start the task" --item "$item"
 pm vcs merge review
 pm show "$item"
 pm vcs log --limit 3 && pm vcs log review --limit 1
+pm validate
 ```
 
-Expect `clean: true`, status `in_progress`, priority `1` and the added line. pm-vcs merges the fields independently where Git’s default text merge can conflict on adjacent lines. `pm validate` can report history drift after this merge. The first log shows the two-parent merge and Agent A’s commits. The `review` log shows Agent B’s commit, the merge’s second parent. The published release still credits `pm-vcs` for Agent A until the author fix ships.
+Expect `clean: true`, status `in_progress`, priority `1` and the added line. With pm-vcs 2026.12.31 and pm 2026.12.30, `pm validate` reports one history chain mismatch and one item hash mismatch. Both updates still point to the common ancestor. The first log shows the two-parent merge and Agent A’s commits. The `review` log shows Agent B’s commit, the merge’s second parent. The published release still credits `pm-vcs` for Agent A until the author fix ships. See the [history merge design](ARCHITECTURE.md#verifying-a-clean-item-merge).
 
 ## Capability-limited change bundles
 

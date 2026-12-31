@@ -324,6 +324,112 @@ unreadable because one value disagreed, and no conflict markers are ever written
 record — markers would make the record unparseable, which is how a line-merge model turns one
 disagreement into a broken file.
 
+### Verifying a clean item merge
+
+The README quick start on pm-vcs 2026.12.31 and pm 2026.12.30 produces a clean
+record with both field changes. Both appended events still have the base item's
+hash as their `before_hash`. The second event also has its own branch's item
+hash as its `after_hash`. PM reports one chain mismatch and one mismatch against
+the merged item. Native `pm vcs verify` passes because the stored objects
+match their addresses.
+
+The pinned host (2026.12.30) and the minimum peer (2026.10.30) both export the
+following functions from `@unbrained/pm-cli/sdk/merge`. The host documents its
+Git workflow in `docs/MERGE_SAFETY.md` in the installed pm-cli package.
+
+| Public function | Role in the Git workflow | Use in a native repository |
+| --- | --- | --- |
+| `mergeHistoryStreams` | Merges three JSONL strings, preserves branch dependencies and reanchors divergent events. | Works in memory without Git. Its signature takes no resolved item. It can project new patches, and equal timestamps use the caller's side order. |
+| `runMergeReconcile` | Audits receipts, runs bulk history repair and validates the tracker. | The ordinary repair pass can run without Git. It takes a tracker root and scans other items. Staged settlement requires Git. |
+| `listMergeReceipts` | Lists valid receipts from the clone and durable tracker sidecars. | Can read durable sidecars without Git. A native merge produces no Git driver receipt. Listing a sidecar does not establish Git index proof. |
+| `markMergeReceiptReconciled` | Marks an existing receipt after its history event is represented. | Resolves the clone-local Git directory. Outside Git it returns without settling anything, or raises an error when an existing receipt is required. |
+
+On both SDK versions the string merge fixes the README example. Concurrent
+comments expose the limitation. Each branch's first comment can carry an
+`add /metadata/comments` patch. The driver turns the later one into an indexed
+append to the merged array. Concurrent tag additions can likewise change an
+`add` into a replacement plus an insertion. When both branches set the same
+priority, the second event can lose the priority operation from its patch.
+Both authors' events survive, but the patches in those records have changed.
+Reversing two equal-time suffixes also produces different bytes.
+
+There is a separate failure even with distinct timestamps. In an SDK fixture,
+one branch changed priority at seconds 5 and 1, in that order. The other
+changed status at second 3. Both input streams verified. The native timestamp
+rule selected second 3 for the item. On both SDK versions the merged stream
+verified on its own and failed `current_item_hash_mismatch` against that item.
+
+`reanchorHistoryEntries` accepts a single ordered list. When both branches
+remove the same tag, strict replay of the second removal fails. On both SDK
+versions the reanchor repaired one patch and skipped one operation. Creating a
+final audit entry cannot recover that operation in its original event.
+The pinned host also supports `historyRepair(id, { appendOnly: true })`; that
+workflow reads the working tracker, chooses its own audit time and requires
+the recorded patches to replay. The minimum peer predates this option.
+
+**Proposed SDK contract** for `pm-vcs-merged-history-drift`
+
+```ts
+function mergeHistoryForItem(
+  base: string,
+  left: string,
+  right: string,
+  resolved: ItemDocument,
+  audit: { author: string; timestamp: string },
+): string
+```
+
+The SDK would take verified input streams and the item selected by the native
+record merge. It would return JSONL only after
+`verifyHistoryEntries(entries, resolved)` passes. It must preserve each
+original event's author, timestamp, operation, message, context and complete
+patch, including an independently repeated mutation. Shared events retain
+their multiplicity relative to the base. The SDK owns the event ordering,
+hash epochs, record seals and any audit entry needed to reconcile replay with
+the resolved item. In particular it must handle two individually valid
+patches that cannot replay consecutively. Its output must retain the patch
+in each original event and verify on supported readers. The peer minimum
+needs a compatible public implementation before pm-vcs can depend on it.
+
+The call takes no tracker path. Swapping the two streams must preserve the
+original events' order and bytes, including timestamp ties. Only a separate
+merge event may depend on the supplied commit identity and time. pm-vcs would
+pair an affected history with its resolved item in the candidate tree, inside
+the existing writer lease and before publishing the ref. This also covers
+different storage representations of the same logical text. Other items,
+virtual bases, legacy non-item logs and old commits stay outside this write.
+
+**Proof of the original heads.** The two parents of the native merge commit
+already address both complete input trees. In a full disposable checkout,
+run `pm vcs verify` and read `commits[0].parents` from
+`pm vcs log --limit 1 --json` at the merge. For each parent ID run
+`pm vcs switch <parent-id>` and `pm history <item-id> --verify --strict-exit`.
+Its `.agents/pm/history/<item-id>.jsonl` contains that branch's original
+patches and terminal hashes. This evidence travels with the commit and
+requires no PM receipt.
+
+| Operation today | Where the same drift can occur |
+| --- | --- |
+| Merge with a conflict | A cleanly combined history can accompany a conflicted file or a projected record. The selected item may change during resolution. |
+| `merge --continue` | Commits the staged resolution, including any drift that survived staging. It performs no second history union. |
+| `merge --abort` | Restores the original tree and index. It introduces no drift. |
+| `merge --record-conflicts` | Uses the same union. A recorded disagreement can coexist with a drifted history. |
+| Rebase | Replays through the same tree merge. Two appended suffixes can leave a drifted replacement commit. |
+| Cherry-pick | The same union can leave drift on the receiving branch. The new commit has only its receiving parent. |
+| Squash | Copies the selected tree into the surviving commit. It carries existing drift without creating a new union. |
+| Revert | For an ordinary append the inverse shortens the history. The append-only union does not apply. Removing an earlier event while keeping a later dependent event can still break replay. |
+
+Acceptance requires real PM items for status/priority, tags, comments, equal
+field writes, closure alongside an edit, and three successive branch heads.
+Check the entire resolved item, all original events and
+`verifyHistoryEntries(entries, resolved)` on each merge. Reverse the parents,
+repeat in a second clone and include timestamp ties. A fixed-seed test should
+edit one to three items per branch within 30 seconds at quick depth. The
+README CLI run, strict PM history verification, native object verification
+and undo back to the original parent are separate checks. The existing
+`test/duplicate-events.test.ts` guards the multiset and compares a subset
+of driver payloads. Its passing result does not verify the native merged item.
+
 ---
 
 ### Stable file identity and PM attribution
