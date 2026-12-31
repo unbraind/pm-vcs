@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.31 - 2026-12-31
 
 ### Fixed
 
@@ -22,7 +22,7 @@
 
 ### Dependencies
 
-- Bump the pm-toolchain group with 3 updates
+- Bump the pm-toolchain group with 3 updates ([#328](https://github.com/unbraind/pm-vcs/pull/328))
 
 ## 2026.11.18 - 2026-12-30
 
