@@ -1150,7 +1150,7 @@ export function registerVcsCommands(api: ExtensionApi): void {
     description: "Replay source's side of the divergence onto another revision, merging per field for records and preserving change ids across the replay.",
     arguments: [{ name: "source", description: "The tip whose commits are replayed", required: true }],
     flags: [{ long: "--onto", value_name: "revision", description: "The tip the range is replayed onto", value_type: "string" }],
-    async run(context: CommandHandlerContext): Promise<VcsEnvelope & { head: ObjectId | null }> {
+    async run(context: CommandHandlerContext): Promise<VcsEnvelope & ReturnType<Repository["rebaseReport"]>> {
       const signature = await signatureFor(context);
       const repository = openRepository(context);
       const source = requiredArgument(context, 0, "source", "Pass the branch or commit whose commits should be replayed.");
@@ -1159,7 +1159,7 @@ export function registerVcsCommands(api: ExtensionApi): void {
         throw new VcsError("missing_argument", "pm vcs rebase requires --onto.", "Pass --onto <revision> naming where the range should land.");
       }
       const now = new Date();
-      return { ok: true, head: repository.rebase(source, onto, signature(now), now) };
+      return { ok: true, ...repository.rebaseReport(source, onto, signature(now), now) };
     },
   });
 
@@ -1200,12 +1200,12 @@ export function registerVcsCommands(api: ExtensionApi): void {
     name: "vcs cherry-pick",
     description: "Apply one commit's change onto HEAD as a new commit with a new change id and the original's message preserved.",
     arguments: [{ name: "revision", description: "The commit whose change to apply", required: true }],
-    async run(context: CommandHandlerContext): Promise<VcsEnvelope & { commit: ObjectId }> {
+    async run(context: CommandHandlerContext): Promise<VcsEnvelope & ReturnType<Repository["cherryPickReport"]>> {
       const signature = await signatureFor(context);
       const repository = openRepository(context);
       const revision = requiredArgument(context, 0, "revision", "Pass the commit whose change should be applied.");
       const now = new Date();
-      return { ok: true, commit: repository.cherryPick(revision, signature(now), now) };
+      return { ok: true, ...repository.cherryPickReport(revision, signature(now), now) };
     },
   });
 
@@ -1214,7 +1214,7 @@ export function registerVcsCommands(api: ExtensionApi): void {
     description: "Apply the inverse of one commit's change onto HEAD as a new commit, refusing cleanly when the inverse does not apply.",
     arguments: [{ name: "revision", description: "The commit to revert", required: true }],
     flags: [{ long: "--message", value_name: "text", description: "Message for the revert commit (default a generated one)", value_type: "string" }],
-    async run(context: CommandHandlerContext): Promise<VcsEnvelope & { commit: ObjectId }> {
+    async run(context: CommandHandlerContext): Promise<VcsEnvelope & ReturnType<Repository["revertReport"]>> {
       const revertSignature = await signatureFor(context);
       const repository = openRepository(context);
       const revision = requiredArgument(context, 0, "revision", "Pass the commit to revert.");
@@ -1222,7 +1222,7 @@ export function registerVcsCommands(api: ExtensionApi): void {
       const id = repository.resolve(revision);
       const firstLine = readCommit(repository.objects, id).message.trimEnd().split("\n")[0];
       const message = optionalString(context.options, "message") ?? `Revert ${id.slice(0, 12)}: ${firstLine}`;
-      return { ok: true, commit: repository.revert(revision, `${message}\n`, revertSignature(now), now) };
+      return { ok: true, ...repository.revertReport(revision, `${message}\n`, revertSignature(now), now) };
     },
   });
 

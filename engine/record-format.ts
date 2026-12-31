@@ -4,6 +4,7 @@ import { realpathSync, statSync, type BigIntStats } from "node:fs";
 import { resolve } from "node:path";
 import {
   parseItemDocument,
+  toReplayDocument,
   resolveRuntimeStatusRegistry,
   type PmSettings,
   serializeItemDocument,
@@ -13,7 +14,8 @@ import {
 } from "@unbrained/pm-cli/sdk";
 import { decodeToon } from "@unbrained/pm-cli/sdk/testing";
 
-import { decodeRecord, encodeRecord, type RecordDocument } from "./model.ts";
+import { strategyFor, type MergePolicy } from "./records.ts";
+import { canonicalRecordValue, decodeRecord, encodeRecord, type RecordDocument, type RecordValue } from "./model.ts";
 import { ObjectStoreError } from "./objects.ts";
 import { readRegularFile } from "./regular-file.ts";
 import { RACY_WINDOW_NS } from "./stat-cache.ts";
@@ -164,4 +166,23 @@ export function itemFromRecord(path: string, document: RecordDocument): ItemDocu
   if (!(path.endsWith(".toon") || path.endsWith(".md")) || !PM_ITEM_FIELDS.every((field) => document[field] !== undefined)) return undefined;
   const { body, ...metadata } = document;
   return { metadata: metadata as ItemMetadata, body: typeof body === "string" ? body : "" };
+}
+
+/** Order native item sets for checkout using only the record that supplied their members. */
+export function orderItemSets(path: string, record: RecordDocument, policy: MergePolicy): RecordDocument {
+  const item = itemFromRecord(path, record);
+  if (!item) return record;
+  try {
+    const replay = toReplayDocument(item);
+    const ordered = { ...record };
+    for (const field of ["tags", "comments"] as const) {
+      const current = record[field];
+      const candidate = replay.metadata[field];
+      if (Array.isArray(current) && Array.isArray(candidate) && strategyFor(field, policy, current) === "set") {
+        const members = (values: RecordValue[]) => JSON.stringify(values.map(canonicalRecordValue).sort());
+        if (members(current) === members(candidate)) ordered[field] = candidate;
+      }
+    }
+    return ordered;
+  } catch { return record; } // A generic record may have item-shaped fields that the SDK cannot project.
 }

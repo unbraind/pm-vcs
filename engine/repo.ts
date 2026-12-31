@@ -307,6 +307,11 @@ export interface ViewChange {
   readonly narrowed: readonly string[];
 }
 
+/** Attach a rewrite's deduplicated item warnings only when a replay kept the legacy union. */
+function rewriteWarnings(warnings: ReadonlyMap<string, HistoryMergeWarning>): { history_warnings?: HistoryMergeWarning[] } {
+  return warnings.size ? { history_warnings: [...warnings.values()] } : {};
+}
+
 /**
  * One repository: object store, refs, index, working tree and operation log.
  *
@@ -2827,18 +2832,24 @@ export class Repository {
    * @returns The commit HEAD ends up at.
    */
   rebase(source: string, onto: string, committer: Signature, now: Date): ObjectId | null {
+    return this.rebaseReport(source, onto, committer, now).head;
+  }
+
+  /** Replay the range and return its final HEAD and any item history fallbacks. */
+  rebaseReport(source: string, onto: string, committer: Signature, now: Date) {
+    const historyWarnings = new Map<string, HistoryMergeWarning>();
     return this.objects.withWriteLock(/** Keep the complete supported mutation inside the shared store transaction. */ () => {
       this.assertCleanWorktree();
       const plan = this.planned(() => (
           planRebase(
-            { ...this.rewriteContext(committer), operation: "rebase" },
+            { ...this.rewriteContext(committer), operation: "rebase", historyWarnings },
             this.resolve(source),
             this.resolve(onto),
             this.refSnapshots(),
             this.headSnapshot(),
           )
       ));
-      return this.applyRewrite(plan, now);
+      return { head: this.applyRewrite(plan, now), ...rewriteWarnings(historyWarnings) };
     });
   }
 
@@ -2888,6 +2899,11 @@ export class Repository {
    * @returns The new commit's id.
    */
   cherryPick(revision: string, committer: Signature, now: Date): ObjectId {
+    return this.cherryPickReport(revision, committer, now).commit;
+  }
+
+  /** Apply a commit and report any fallback for its item histories. */
+  cherryPickReport(revision: string, committer: Signature, now: Date) {
     return this.replayRevision(revision, committer, now, "cherry-pick");
   }
 
@@ -2901,25 +2917,31 @@ export class Repository {
    * @returns The new commit's id.
    */
   revert(revision: string, message: string, committer: Signature, now: Date): ObjectId {
+    return this.revertReport(revision, message, committer, now).commit;
+  }
+
+  /** Apply an inverse change and report any fallback for its item histories. */
+  revertReport(revision: string, message: string, committer: Signature, now: Date) {
     return this.replayRevision(revision, committer, now, "revert", message);
   }
 
   /** Plan an attributed single-commit replay, check collisions, and publish its ref, audit and worktree inside one erasure lease. */
-  private replayRevision(revision: string, committer: Signature, now: Date, command: "cherry-pick" | "revert", message = ""): ObjectId {
+  private replayRevision(revision: string, committer: Signature, now: Date, command: "cherry-pick" | "revert", message = "") {
+    const historyWarnings = new Map<string, HistoryMergeWarning>();
     return this.objects.withWriteLock(/** Replay planning and materialization cannot retain a payload across an intervening erasure. */ () => {
       this.assertCleanWorktree();
       const head = this.refs.readHead();
       const expected = head.target;
       if (expected === null) throw new ObjectStoreError("unborn_head", `HEAD has no commit yet to ${command} onto.`);
       const commit = this.planned(/** Both replay kinds preserve the tree merge's FileId provenance. */ () => command === "cherry-pick"
-        ? planCherryPick({ ...this.rewriteContext(committer), operation: command }, this.resolve(revision), expected)
-        : planRevert({ ...this.rewriteContext(committer), operation: command }, this.resolve(revision), expected, message));
+        ? planCherryPick({ ...this.rewriteContext(committer), operation: command, historyWarnings }, this.resolve(revision), expected)
+        : planRevert({ ...this.rewriteContext(committer), operation: command, historyWarnings }, this.resolve(revision), expected, message));
       const tree = readCommit(this.objects, commit).tree;
       const verb = command === "cherry-pick" ? "Cherry-picked" : "Reverted";
       this.assertNoUntrackedCollisions(tree, `${verb} changes would overwrite it.`);
       this.advanceHead(head, expected, commit, command, `${verb} ${revision} as ${commit.slice(0, 12)}.`, now);
       this.materialize(tree);
-      return commit;
+      return { commit, ...rewriteWarnings(historyWarnings) };
     });
   }
 

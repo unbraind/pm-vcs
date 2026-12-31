@@ -308,17 +308,18 @@ the base bytes and the maximum occurrence count of each appended line, ordered
 by timestamp and then arrival on each side.
 
 pm-vcs pairs the stream with a unique stored item record whose metadata ID
-matches, in any tracker type folder (including nested folders). Plain files do
+matches, using the SDK's built-in type folders and the merged tree's inline and
+file-backed type definitions. Backups outside those folders and plain files do
 not count. It sorts the two streams by bytes before calling the public SDK's
 `mergeHistoryStreams`, so timestamp ties give the same result in either merge
 direction. Each legacy union occurrence must match a separate SDK event by its
 immutable fields and patch, including earlier patches in verified evidence.
 Byte-identical appends shared by the branches count once per shared occurrence.
 
-The SDK verifies the result against the selected record. Set-valued tags and
-comments may take replay order when all members and their counts agree.
-The verified history and any reordered record inherit the native derivation
-links of both intermediate objects, so erasure reaches the replacements.
+The record merge writes the item once. It uses SDK replay order for set-valued
+tags and comments when all members and their counts agree. The SDK verifies the
+history against that record. Each output derives only from versions of its own
+file, so erasing the history preserves the record and vice versa.
 
 The original patch is either in the event or in the SDK's sealed
 `reanchor_evidence`, which `verifyHistoryRewriteEvidence` checks. A native merge
@@ -334,16 +335,18 @@ leave replay with a different final timestamp. The merge's optional
 `history_warnings` lists each affected item ID and the `pm merge reconcile`
 remedy. Conflict status and exit codes keep their usual meaning. Logs outside
 the tracker history folder, rewritten prefixes and virtual bases keep their
-existing merge behavior. Fast-forwards take the incoming tree.
+existing merge behavior. Fast-forwards take the incoming tree. The repository SDK
+exposes the rewrite receipts through `rebaseReport`, `cherryPickReport` and
+`revertReport`. The revision-only methods still return the commit ID or HEAD.
 
 | Operation | History handling |
 | --- | --- |
 | Merge with a conflict or `--record-conflicts` | Unconflicted items still use verified replay. A conflicted item can retain drift. |
 | `merge --continue` | Commits the staged resolution and carries the initial history warnings forward. |
 | `merge --abort` | Restores the original tree and index. It introduces no drift. |
-| Rebase and cherry-pick | Use the same append union and SDK check during replay. A fallback can retain drift. |
+| Rebase and cherry-pick | Use the same append union and SDK check. The receipt lists each affected item once across replayed commits. |
 | Squash | Copies the selected tree and can carry existing drift. |
-| Revert | An inverse that shortens a stream bypasses the append union. Removing an earlier event can break subsequent replay. |
+| Revert | Reverting a truncation can append events and report a fallback. An inverse that shortens a stream bypasses the append union and can break subsequent replay. |
 
 ---
 

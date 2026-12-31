@@ -1,13 +1,13 @@
 import { mergeHistoryStreams } from "@unbrained/pm-cli/sdk/merge";
 import {
-  toReplayDocument,
+  replayHistoryToTarget,
   verifyHistoryEntries,
   verifyHistoryRewriteEvidence,
   type HistoryEntry,
   type ItemDocument,
 } from "@unbrained/pm-cli/sdk";
 import { canonicalRecordValue, compareByteOrder, type RecordValue } from "./model.ts";
-import { strategyFor, type MergePolicy } from "./records.ts";
+import { isDeepStrictEqual } from "node:util";
 
 /** Original streams entering the append-only merge. */
 export interface ItemHistoryInputs {
@@ -66,40 +66,23 @@ export function preservesUnion(union: string, history: HistoryEntry[]): boolean 
   return true;
 }
 
-/** Compare unordered metadata without dropping duplicate occurrences or rewriting members. */
-function members(values: readonly unknown[]): string {
-  return JSON.stringify(values.map((value) => canonicalRecordValue(value as RecordValue)).sort(compareByteOrder));
-}
-
 /** Try the SDK's reanchored union before publishing the legacy merge result. */
 export function mergeItemHistory(
   input: ItemHistoryInputs,
   resolved: ItemDocument,
-  policy: MergePolicy,
-): { raw: string; document: ItemDocument } | undefined {
+): string | undefined {
   try {
     const sides = [input.ours, input.theirs].sort(compareByteOrder);
     const raw = mergeHistoryStreams(input.base, sides[0], sides[1]).merged;
     const history = entries(raw);
     if (!history.every((entry) => verifyHistoryRewriteEvidence(entry).ok)) return undefined;
     if (!preservesUnion(input.union, history)) return undefined;
-    // The SDK hashing and replay codecs canonicalize these set-valued fields.
-    // Use that same representation in the tree so checkout and re-staging agree.
-    const replay = toReplayDocument(resolved);
-    const metadata = { ...resolved.metadata };
-    let document = resolved;
+    if (!verifyHistoryEntries(history, resolved).ok) return undefined;
+    const replay = replayHistoryToTarget(history, history.length - 1);
     for (const field of ["tags", "comments"] as const) {
-      const current = resolved.metadata[field];
-      const candidate = replay.metadata[field];
-      if (Array.isArray(current) && Array.isArray(candidate)
-        && strategyFor(field, policy, current as RecordValue) === "set"
-        && canonicalRecordValue(current as RecordValue) !== canonicalRecordValue(candidate as RecordValue)
-        && members(current) === members(candidate)) {
-        Object.assign(metadata, { [field]: candidate });
-        document = { ...resolved, metadata };
-      }
+      if (Array.isArray(resolved.metadata[field]) && !isDeepStrictEqual(resolved.metadata[field], replay.metadata[field])) return undefined;
     }
-    return verifyHistoryEntries(history, document).ok ? { raw, document } : undefined;
+    return raw;
   } catch {
     // SDK refusals leave both the selected record and legacy union intact.
     return undefined;

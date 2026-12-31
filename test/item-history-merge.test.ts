@@ -8,9 +8,13 @@ import {
   PmClient, createHistoryEntry, parseItemDocument, resealHistoryRewrite, sealHistoryRecord, serializeItemDocument, verifyHistoryEntries,
   verifyHistoryRewriteEvidence, type HistoryEntry, type ItemDocument,
 } from "@unbrained/pm-cli/sdk";
+import extension from "../index.ts";
+import { createWorkspaceHarness } from "./helpers/workspace-harness.ts";
+import { packageRoot } from "./helpers/sandbox.ts";
 import { Repository } from "../engine/repo.ts";
 import { decodeRecord, encodeRecord, readCommit, type RecordDocument } from "../engine/model.ts";
-import { itemFromRecord } from "../engine/record-format.ts";
+import { writeFragmented } from "../engine/fragments.ts";
+import { itemFromRecord, orderItemSets } from "../engine/record-format.ts";
 import { mergeTrees } from "../engine/rewrite.ts";
 import { cloneFrom } from "../engine/sync.ts";
 import { buildTree, flattenTree } from "../engine/worktree.ts";
@@ -241,21 +245,34 @@ test("seeded clean merges verify one to three SDK-written items", async (t) => {
   t.diagnostic(`seeded fixture finished in ${Math.round(performance.now() - started)} ms`);
 });
 
-test("out of order updates retain the native result and report the item to reconcile", async (t) => {
+for (const op of ["merge", "rebase", "cherry-pick", "revert"]) test(`clock reversal reports the item during ${op}`, async (t) => {
   const { repo, ids: [id] } = await fixture(t);
+  const original = [recordPath(id), historyPath(id)].map(path => readFileSync(join(repo.root, path)));
   writeEdit(repo, id, { priority: 1 }, 5, "left");
   writeEdit(repo, id, { priority: 3 }, 1, "left");
   const first = rawHistory(repo, id);
   assertHistory(repo, id, first);
   commit(repo, [id]);
+  // Reverting a truncation reintroduces its parent's appended events.
+  if (op === "revert") {
+    for (const [index, path] of [recordPath(id), historyPath(id)].entries()) writeFileSync(join(repo.root, path), original[index]);
+    commit(repo, [id]);
+  }
   repo.switchTo("right", now);
   writeEdit(repo, id, { status: "in_progress" }, 3, "right");
   const second = rawHistory(repo, id);
   assertHistory(repo, id, second);
   commit(repo, [id]);
-  const result = repo.merge("main", options, now);
-  assert.equal(result.clean, true);
-  assert.deepEqual(result.history_warnings, [{ item_id: id, remedy: "pm merge reconcile" }]);
+  const manifest = JSON.parse(readFileSync(join(packageRoot, "manifest.json"), "utf8"));
+  const harness = await createWorkspaceHarness(extension, { capabilities: manifest.capabilities });
+  const run = await harness.runCommand({ command: `vcs ${op}`, args: [op === "rebase" ? "right" : "main"],
+    options: op === "rebase" ? { onto: "main" } : {}, pmRoot: join(repo.root, ".agents/pm") });
+  assert.equal(run.errorMessage, undefined);
+  const result = run.result as { ok: boolean; head?: string; commit?: string; merge?: { clean: boolean; history_warnings?: unknown }; history_warnings?: unknown };
+  assert.equal(result.ok, true);
+  if (op === "merge") assert.equal(result.merge?.clean, true);
+  else assert.equal(result.head ?? result.commit, repo.resolve("HEAD"));
+  assert.deepEqual((result.merge ?? result).history_warnings, [{ item_id: id, remedy: "pm merge reconcile" }]);
   const item = document(repo, id);
   assert.equal(item.metadata.priority, 3);
   assert.equal(item.metadata.status, "in_progress");
@@ -263,6 +280,27 @@ test("out of order updates retain the native result and report the item to recon
   const history = entries(rawHistory(repo, id));
   assertOriginals(history, first, second);
   assert.equal(verifyHistoryEntries(history, item).ok, false);
+});
+
+test("rebase collects item warnings once across successive replayed commits", async t => {
+  const { repo, ids: [first, second] } = await fixture(t, 2);
+  for (const id of [first, second]) {
+    writeEdit(repo, id, { priority: 1 }, 5, "onto");
+    writeEdit(repo, id, { priority: 3 }, 2, "onto");
+  }
+  // The incomplete legacy entry forces a fallback for the first item on both replays.
+  writeFileSync(join(repo.root, historyPath(first)), rawHistory(repo, first) + '{"ts":"2026-04-04T00:00:06Z"}\n');
+  commit(repo, [first, second]);
+  repo.switchTo("right", now);
+  writeEdit(repo, first, { status: "in_progress" }, 1, "source");
+  writeEdit(repo, second, { status: "in_progress" }, 3, "source");
+  commit(repo, [first, second]);
+  writeEdit(repo, first, { tags: ["base", "extra"] }, 3, "source");
+  commit(repo, [first]);
+  const report = repo.rebaseReport("right", "main", author, now);
+  assert.deepEqual(report.history_warnings?.map(w => w.item_id).sort(), [first, second].sort());
+  assert.equal(document(repo, first).metadata.priority, 3);
+  assert.equal(document(repo, second).metadata.status, "in_progress");
 });
 
 test("SDK refusal keeps the fallback report through a stopped merge and continue", async (t) => {
@@ -302,7 +340,7 @@ test("different contexts on otherwise identical events cannot be deduplicated", 
   const theirs = base + JSON.stringify(sealHistoryRecord({ ...last, context: { fixture: "other" } })) + "\n";
   assertHistory(repo, id, ours);
   assert.equal(verifyHistoryEntries(entries(theirs), document(repo, id)).ok, true);
-  assert.equal(mergeItemHistory({ base, ours, theirs, union: ours + theirs.slice(base.length) }, document(repo, id), {}), undefined);
+  assert.equal(mergeItemHistory({ base, ours, theirs, union: ours + theirs.slice(base.length) }, document(repo, id)), undefined);
 });
 
 test("the legacy union keeps byte-distinct events when the SDK folds them together", async (t) => {
@@ -358,7 +396,7 @@ test("matching sealed evidence consumes each occurrence and compares every attri
 });
 
 test("nested tracker records verify beside same-name documents in either sort order", async (t) => {
-  const { repo, ids: [id, otherId] } = await fixture(t, 2);
+  const { repo, ids: [id, otherId], client } = await fixture(t, 2);
   const { objects: store } = repo;
   const tree = () => readCommit(store, repo.resolve("HEAD")).tree;
   const base = tree();
@@ -371,66 +409,120 @@ test("nested tracker records verify beside same-name documents in either sort or
   const right = rawHistory(repo, id);
   commit(repo, [id]);
   const theirs = tree();
+  const backupPath = `.agents/pm/archive/2026/${id}.toon`;
+  const backup = flattenTree(store, base).get(recordPath(id))!.id;
   const doc = store.write("blob", Buffer.from("Plain Markdown with an item name."));
   const ctx = { store, config: repo.config, committer: author };
-  for (const folder of ["research/cards", "cards", "tasks", "duplicate"]) {
-    const path = `.agents/pm/${folder}/${id}.toon`;
+  await client("registry").schemaAddType("Experiment", { folder: "research/cards" });
+  const types = ".agents/pm/schema/types.json";
+  const definitions = JSON.parse(readFileSync(join(repo.root, types), "utf8")).definitions;
+  const settingsPath = ".agents/pm/settings.json";
+  const customFile = "schema/selected.json";
+  const fileSettings = { schema: { files: { types: customFile } } };
+  const registryCases = [
+    { folder: "research/cards", schema: { definitions } },
+    { folder: "research/cards", schema: { item_types: { definitions } }, settings: fileSettings },
+    { folder: "research/cards", schema: definitions, settings: { ...fileSettings, item_types: { definitions: [{ name: "Experiment", folder: "old" }] } } },
+    { folder: "research/cards", settings: { item_types: { definitions } } },
+    { folder: "decisions" }, { folder: "tasks" },
+    { folder: "research/cards", schema: { definitions }, duplicate: true, fallback: true },
+    { folder: "tasks", settings: { schema: { files: { types: "/external-schema" } } }, fallback: true },
+    { folder: "tasks", conflict: true, fallback: true },
+  ];
+  for (const variant of registryCases) {
+    const path = `.agents/pm/${variant.folder}/${id}.toon`;
     const place = (revision: string) => {
       const files = flattenTree(store, revision);
       const record = files.get(recordPath(id))!;
       files.delete(recordPath(id));
       files.set(path, record);
+      if (variant.conflict) {
+        const payload = JSON.stringify({ side: revision });
+        files.set(settingsPath, { id: store.write("blob", Buffer.from(payload)), mode: "100644" });
+      }
+      if (revision === ours && variant.settings) files.set(settingsPath, {
+        id: store.write("blob", Buffer.from(JSON.stringify(variant.settings))), mode: "100644",
+      });
+      if (revision === ours && variant.schema) {
+        const schemaPath = variant.settings ? `.agents/pm/${customFile}` : types;
+        const schema = writeFragmented(store, Buffer.from(JSON.stringify(variant.schema)));
+        files.set(schemaPath, { id: schema.manifestId, mode: "100644" });
+      }
+      files.set(backupPath, { id: backup, mode: "100644" });
       files.set(`.agents/pm/references/${id}.toon`, { id: files.get(recordPath(otherId))!.id, mode: "100644" });
       files.set(`.agents/pm/docs/${id}.md`, { id: doc, mode: "100644" });
-      if (folder === "duplicate") files.set(recordPath(id), { id: record.id, mode: "100644", fileId: "e".repeat(32) });
+      if (variant.duplicate) files.set(recordPath(id), { id: record.id, mode: "100644", fileId: "e".repeat(32) });
       return buildTree(store, files);
     };
     const merged = mergeTrees(ctx, place(base), place(ours), place(theirs));
     const files = flattenTree(store, merged.tree);
+    assert.equal(files.get(backupPath)!.id, backup);
     const item = itemFromRecord(path, decodeRecord(store.read(files.get(path)!.id).payload))!;
     const history = entries(store.read(files.get(historyPath(id))!.id).payload.toString());
     assert.equal(item.metadata.priority, 1);
     assert.equal(item.metadata.status, "in_progress");
     assertOriginals(history, left, right);
-    assert.equal(verifyHistoryEntries(history, item).ok, folder !== "duplicate");
-    assert.deepEqual(merged.history_warnings, folder === "duplicate" ? [{ item_id: id, remedy: "pm merge reconcile" }] : undefined);
+    assert.equal(verifyHistoryEntries(history, item).ok, !variant.fallback);
+    assert.deepEqual(merged.history_warnings, variant.fallback ? [{ item_id: id, remedy: "pm merge reconcile" }] : undefined);
   }
 });
 
-test("erasing a contributing identity removes both verified merge products", async (t) => {
+test("a registered custom item verifies after checkout in its nested folder", async t => {
+  const { repo, client } = await fixture(t);
+  const pm = client("researcher");
+  await pm.schemaAddType("Experiment", { folder: "research/cards" });
+  const { item: { id } } = await pm.create({ title: "Test a treatment", type: "Experiment" });
+  const path = `.agents/pm/research/cards/${id}.toon`;
+  const paths = [path, historyPath(id)];
+  repo.stage([...paths, ".agents/pm/settings.json", ".agents/pm/schema/types.json"]);
+  repo.commit({ author, message: "Register experiment" }, now);
+  repo.createBranch("custom", "HEAD", now);
+  t.mock.timers.tick(1000);
+  await pm.update(id, { priority: "1" });
+  const first = rawHistory(repo, id);
+  repo.stage(paths);
+  repo.commit({ author, message: "Prioritize experiment" }, now);
+  repo.switchTo("custom", now);
+  t.mock.timers.tick(1000);
+  await pm.update(id, { status: "in_progress" });
+  const second = rawHistory(repo, id);
+  repo.stage(paths);
+  repo.commit({ author, message: "Start experiment" }, now);
+  assert.equal(repo.merge("main", options, now).history_warnings, undefined);
+  const item = parseItemDocument(readFileSync(join(repo.root, path), "utf8"), { format: "toon" });
+  assert.deepEqual([item.metadata.type, item.metadata.priority, item.metadata.status], ["Experiment", 1, "in_progress"]);
+  const history = entries(rawHistory(repo, id));
+  assert.deepEqual(verifyHistoryEntries(history, item).errors, []);
+  assertOriginals(history, first, second);
+});
+
+for (const erased of ["history", "record"] as const) test(`erasing only the ${erased} preserves the other merge product`, async t => {
   const { repo, ids: [id], client } = await fixture(t);
   repo.setAuthority("fixture", "read-fixture", "erase-fixture");
-  writeFileSync(join(repo.root, "source"), "Input to the left branch edit.");
-  repo.stage(["source"]);
-  const source = repo.readIndex().find(entry => entry.path === "source")!;
-  repo.commit({ author, message: "Add source" }, now);
   t.mock.timers.tick(1000);
+  await tag("zulu")(client("zulu"), id);
   await comment("first")(client("zulu"), id);
   const left = rawHistory(repo, id);
-  repo.objects.withDerivation([source.id], () => repo.stage([recordPath(id), historyPath(id)]));
-  repo.commit({ author, message: "Apply source" }, now);
+  commit(repo, [id]);
   repo.switchTo("right", now);
   t.mock.timers.tick(1000);
+  await tag("alpha")(client("alpha"), id);
   await comment("second")(client("alpha"), id);
   const right = rawHistory(repo, id);
   commit(repo, [id]);
-  const tree = (ref: string) => readCommit(repo.objects, repo.resolve(ref)).tree;
-  const base = readCommit(repo.objects, repo.resolve("right")).parents[0];
-  const ordinary = mergeTrees({ store: repo.objects, config: repo.config, committer: author, virtualBase: true },
-    tree(base), tree("right"), tree("main"));
   assert.equal(repo.merge("main", options, now).history_warnings, undefined);
-  assertHistory(repo, id, left, right);
-  const merged = flattenTree(repo.objects, tree("HEAD"));
-  const legacy = flattenTree(repo.objects, ordinary.tree);
-  const paths = [recordPath(id), historyPath(id)];
-  for (const path of paths) assert.notEqual(merged.get(path)!.id, legacy.get(path)!.id);
-  const receipt = repo.obliterate(source.fileId!, "erase-fixture", "provenance", now);
-  for (const path of paths) {
-    const objectId = merged.get(path)!.id;
-    assert.ok(receipt.removed.includes(objectId));
-    assert.throws(() => repo.objects.read(objectId), { code: "object_obliterated" });
-    assert.equal(existsSync(join(repo.root, path)), false);
-  }
+  const item = assertHistory(repo, id, left, right);
+  assert.deepEqual(item.tags, ["alpha", "base", "zulu"]);
+  assert.deepEqual(item.comments?.map(row => row.text), ["first", "second"]);
+  const paths = erased === "history" ? [historyPath(id), recordPath(id)] : [recordPath(id), historyPath(id)];
+  const [removed, kept] = paths.map(path => repo.readIndex().find(row => row.path === path)!);
+  const content = readFileSync(join(repo.root, kept.path));
+  const object = repo.objects.read(kept.id);
+  const receipt = repo.obliterate(removed.fileId!, "erase-fixture", "provenance", now);
+  assert.ok(receipt.removed.includes(removed.id));
+  assert.equal(existsSync(join(repo.root, removed.path)), false);
+  assert.deepEqual(repo.objects.read(kept.id), object);
+  assert.deepEqual(readFileSync(join(repo.root, kept.path)), content);
   assert.equal(repo.verify().verification.status, "verified");
 });
 
@@ -444,7 +536,26 @@ test("a sealed history with invalid rewrite evidence cannot pass as a verified c
   });
   const ours = base + JSON.stringify(bad) + "\n";
   assert.equal(verifyHistoryRewriteEvidence(bad).ok, false);
-  assert.equal(mergeItemHistory({ base, ours, theirs: ours, union: ours }, document(repo, id), {}), undefined);
+  assert.equal(mergeItemHistory({ base, ours, theirs: ours, union: ours }, document(repo, id)), undefined);
+});
+
+test("the record merge preserves explicit order, duplicate members and unreadable item-shaped records", async t => {
+  const { repo, ids: [id] } = await fixture(t);
+  const path = recordPath(id);
+  const record = decodeRecord(repo.objects.read(repo.readIndex().find(row => row.path === path)!.id).payload);
+  assert.deepEqual(orderItemSets(path, { name: "ordinary" }, {}), { name: "ordinary" });
+  const invalid = { ...record, docs: [null] };
+  assert.deepEqual(orderItemSets(path, invalid, {}), invalid);
+  const duplicate = { ...record, tags: ["z", "z", "a"] };
+  assert.deepEqual(orderItemSets(path, duplicate, {}), duplicate);
+  const ordered = { ...record, tags: ["z", "a"] };
+  assert.deepEqual(orderItemSets(path, ordered, { fields: { tags: "sequence" } }), ordered);
+  const base = rawHistory(repo, id);
+  writeEdit(repo, id, { tags: ["z", "a"] }, 1, "editor");
+  const stream = rawHistory(repo, id);
+  const item = itemFromRecord(path, { ...ordered, updated_at: entries(stream).at(-1)!.ts })!;
+  assert.equal(verifyHistoryEntries(entries(stream), item).ok, true);
+  assert.equal(mergeItemHistory({ base, ours: stream, theirs: stream, union: stream }, item), undefined);
 });
 
 test("non-item paths, virtual bases and recorded item conflicts retain the legacy union", async (t) => {

@@ -27,13 +27,14 @@ import { manifestFragments } from "./manifest-pages.ts";
 // operation routes through.
 
 import { createHash } from "node:crypto";
+import { isAbsolute, sep } from "node:path";
+import { resolveItemTypeRegistry, resolveItemTypesFilePath, SETTINGS_DEFAULTS, type PmSettings } from "@unbrained/pm-cli/sdk";
 import { isUtf8 } from "node:buffer";
 
 import {
   type Commit,
   type FileId,
   type FileMode,
-  type RecordDocument,
   type Signature,
   compareByteOrder,
   decodeRecord,
@@ -53,7 +54,7 @@ import {
 } from "./merge.ts";
 import { mergeAppendOnlyLog, mergeRecords } from "./records.ts";
 import { mergeItemHistory, type HistoryMergeWarning, type ItemHistoryInputs } from "./item-history-merge.ts";
-import { itemFromRecord } from "./record-format.ts";
+import { itemFromRecord, orderItemSets } from "./record-format.ts";
 import { type RepositoryConfig, isRecordPath, matchesGlob } from "./config.ts";
 import { buildTree, flattenTree } from "./worktree.ts";
 import { readFragmentBlob, readFragmented } from "./fragments.ts";
@@ -71,6 +72,8 @@ export interface MergeConflict {
 
 /** Store access plus the per-repository record policy every merge needs. */
 export interface RewriteContext {
+  /** Item warnings accumulated across the commits in a single rewrite. */
+  readonly historyWarnings?: Map<string, HistoryMergeWarning>;
   /** Build a heuristic virtual base without refusing competing explicit resolutions. */
   readonly virtualBase?: boolean;
   /** CLI operation whose supported recovery command a competing-resolution refusal should name. */
@@ -243,7 +246,7 @@ export function mergePath(
         ctx.config.recordPolicy,
       );
       return {
-        id: ctx.store.write("record", encodeRecord(result.document), fileId),
+        id: ctx.store.write("record", encodeRecord(result.clean ? orderItemSets(path, result.document, ctx.config.recordPolicy) : result.document), fileId),
         ...(ctx.recordConflicts === true && !result.clean ? { conflicts: result.conflicts.map((unit) => ctx.store.write("conflict", encodeConflict({
           kind: "field", field: unit.field,
           base: fieldSide(ctx.store, unit.base, fileId), ours: fieldSide(ctx.store, unit.ours, fileId), theirs: fieldSide(ctx.store, unit.theirs, fileId),
@@ -294,18 +297,42 @@ export function mergePath(
   });
 }
 
+/** Resolve PM's built-in and configured item folders from the merged tree, independent of checkout. */
+function itemFolders(store: ObjectStore, files: ReturnType<typeof flattenTree>, conflicted: ReadonlySet<string>): Set<string> {
+  /** Read committed schema inputs, including fragmented files, without consulting the working tracker. */
+  function readJson<T>(path: string): T | undefined {
+    const entry = files.get(path);
+    if (!entry) return undefined;
+    if (conflicted.has(path) || entry.conflicts) throw new Error("Unresolved tracker settings");
+    const object = store.read(entry.id);
+    const bytes = object.type === "manifest" ? readFragmented(store, entry.id) : object.payload;
+    return JSON.parse(bytes.toString("utf8"));
+  }
+  try {
+    const settings = readJson<PmSettings>(".agents/pm/settings.json") ?? SETTINGS_DEFAULTS;
+    const typesPath = resolveItemTypesFilePath(".agents/pm", { ...SETTINGS_DEFAULTS.schema, files: settings.schema?.files ?? SETTINGS_DEFAULTS.schema.files });
+    if (isAbsolute(typesPath)) return new Set();
+    type Types = PmSettings["item_types"];
+    const schema = readJson<Types["definitions"] | (Partial<Types> & { item_types?: Types })>(typesPath.split(sep).join("/"));
+    const external = Array.isArray(schema) ? schema : schema?.definitions ?? schema?.item_types?.definitions ?? [];
+    const definitions = new Map([...settings.item_types?.definitions ?? [], ...external]
+      .map(type => [type.name.trim().toLowerCase(), type]));
+    return new Set(resolveItemTypeRegistry({ ...settings, item_types: { definitions: [...definitions.values()] } }).folders);
+  } catch { return new Set(); } // An unresolved registry cannot certify a unique item.
+}
+
 /** Read a tracker record from the merged tree using the checkout codec, including custom type folders. */
-function historyItem(store: ObjectStore, path: string, id: ObjectId, histories: ReadonlyMap<string, ItemHistoryInputs>) {
+function historyItem(store: ObjectStore, path: string, id: ObjectId, folders: ReadonlySet<string>, histories: ReadonlyMap<string, ItemHistoryInputs>) {
   // Admission locates <type folder>/<id>.{toon,md}. A committed custom folder can span several segments.
-  const name = /^\.agents\/pm\/.+\/([^/]+)\.(?:toon|md)$/.exec(path)?.[1];
-  if (name === undefined || !histories.has(`.agents/pm/history/${name}.jsonl`)) return undefined;
+  const match = /^\.agents\/pm\/(.+)\/([^/]+)\.(?:toon|md)$/.exec(path);
+  if (!match || !folders.has(match[1]) || !histories.has(`.agents/pm/history/${match[2]}.jsonl`)) return undefined;
   const source = store.state(id);
   if (source.kind !== "present" || source.object.type !== "record") return undefined;
   // A malformed record cannot identify a history, and must not prevent other pairs from merging.
   try {
     const record = decodeRecord(source.object.payload);
     const item = itemFromRecord(path, record);
-    if (item?.metadata.id === name) return { path, record, item };
+    if (item?.metadata.id === match[2]) return { path, item };
   } catch { /* Leave this record in the selected tree. */ }
 }
 
@@ -316,14 +343,15 @@ function settleItemHistories(
   histories: ReadonlyMap<string, ItemHistoryInputs>,
   conflicts: readonly MergeConflict[],
 ): HistoryMergeWarning[] {
+  const conflicted = new Set(conflicts.map(({ path }) => path));
+  const folders = itemFolders(ctx.store, files, conflicted);
   const items = new Map<string, NonNullable<ReturnType<typeof historyItem>> | null>();
   for (const [path, entry] of files) {
-    const candidate = historyItem(ctx.store, path, entry.id, histories);
+    const candidate = historyItem(ctx.store, path, entry.id, folders, histories);
     if (candidate === undefined) continue;
     const id = candidate.item.metadata.id;
     items.set(id, items.has(id) ? null : candidate);
   }
-  const conflicted = new Set(conflicts.map(({ path }) => path));
   const warnings: HistoryMergeWarning[] = [];
   for (const [historyPath, input] of histories) {
     const itemId = historyPath.slice(".agents/pm/history/".length, -".jsonl".length);
@@ -332,16 +360,10 @@ function settleItemHistories(
     if (candidate && !conflicted.has(candidate.path) && !conflicted.has(historyPath)) {
       const itemEntry = files.get(candidate.path)!;
       const result = itemEntry.conflicts === undefined && historyEntry.conflicts === undefined
-        ? mergeItemHistory(input, candidate.item, ctx.config.recordPolicy) : undefined;
+        ? mergeItemHistory(input, candidate.item) : undefined;
       if (result !== undefined) {
-        // Both intermediate objects already carry the contributions of their merge parents.
-        ctx.store.withDerivation([historyEntry.id, itemEntry.id], () => {
-          files.set(historyPath, { ...historyEntry, id: ctx.store.write("blob", Buffer.from(result.raw), historyEntry.fileId) });
-          if (result.document !== candidate.item) {
-            const document = { ...candidate.record, ...result.document.metadata } as RecordDocument;
-            files.set(candidate.path, { ...itemEntry, id: ctx.store.write("record", encodeRecord(document), itemEntry.fileId) });
-          }
-        });
+        const id = ctx.store.withDerivation([historyEntry.id], () => ctx.store.write("blob", Buffer.from(result), historyEntry.fileId));
+        files.set(historyPath, { ...historyEntry, id });
         continue;
       }
     }
@@ -527,6 +549,7 @@ export function mergeTrees(
       identities.set(entry.fileId, path);
     }
     const warnings = histories.size > 0 && ctx.virtualBase !== true ? settleItemHistories(ctx, files, histories, conflicts) : [];
+    for (const warning of warnings) ctx.historyWarnings?.set(warning.item_id, warning);
     return { tree: buildTree(ctx.store, files), merged, conflicts, ...(warnings.length > 0 ? { history_warnings: warnings } : {}) };
   });
 }
