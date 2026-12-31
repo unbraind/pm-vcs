@@ -2,12 +2,17 @@ id: pm-vcs-tdo9
 title: Keep README install commands working
 description: Use unpinned registry install examples and verify the README in a clean pm project.
 type: Task
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-12-30T05:27:10.480Z"
-updated_at: "2026-12-31T20:29:24.372Z"
+updated_at: "2026-12-31T20:57:11.868Z"
+closed_at: "2026-12-31T20:57:11.833Z"
+completed_at: "2026-12-31T20:57:11.833Z"
 author: codex-agent
+resolution: Quick start without Git after the opening; ids and paths come from the output of pm; no comments in shell blocks; examples with values of the reader are text.
+expected_result: A new user sees both changes of one item after a merge.
+actual_result: "15 failing commands in the published README, none in the new one: clean merge, status in_progress, priority 1 and the added line."
 comments[9]{created_at,author,text}:
   "2026-12-30T05:27:17.789Z",codex-agent,Check the published install and replay user shell examples in a clean project. Add a network-free regression for the README install syntax.
   "2026-12-30T05:30:49.834Z",codex-agent,"On pm 2026.12.29 the bare name installs the bundled VCS exemplar. The unpinned registry install loaded pm-vcs 2026.7.30 and initialized native VCS. The disposable README revert failed 1 of 1, and the fixed README passed 1 of 1 directly and through pm test. Replayed all user shell and console examples in a clean project. Commands needing branches, bundle inputs, credentials, or example files retained their documented prerequisites. The registry release lacks vcs compact, while the packed checkout ran compact, verify and both gc modes in the same project. Track publication separately in pm-vcs-gky9."
@@ -39,4 +44,5 @@ tests[2]:
       source_ref: docs/readme-walk
 docs[1]{path,scope}:
   README.md,project
+close_reason: The README starts with one project that two agents change on two branches and merge.
 body: ""

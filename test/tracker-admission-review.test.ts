@@ -199,6 +199,56 @@ test("commit-tracker stores exactly the same terminated message as the vcs commi
   }
 });
 
+for (const command of ["vcs revert", "vcs commit-tracker"] as const) test(`${command} selects the branch after the author settings read`, async () => {
+  const { root, pmRoot, item } = await fixture();
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
+  const repo = Repository.init(root);
+  const author = { name: "Fixture", email: "fixture@example.invalid", timestamp: 1, timezoneOffsetMinutes: 0 };
+  const file = join(root, "branch.txt");
+  const now = new Date();
+  /** Give each branch its own real parent and distinguishable file contents. */
+  const commit = (name: string) => {
+    writeFileSync(file, `${name}\n`);
+    repo.stage(["branch.txt"]);
+    return repo.commit({ message: `${name}\n`, author }, now);
+  };
+  repo.createBranch("review", commit("base"), now);
+  const main = commit("main change");
+  repo.switchTo("review", now);
+  const review = commit("review change");
+  repo.switchTo("main", now);
+  const input = join(root, "selection.json");
+  writeFileSync(input, JSON.stringify({ items: [item.id], expectedTip: review }));
+
+  const stat = fs.promises.stat;
+  const settings = join(pmRoot, "settings.json");
+  let switched = false;
+  mock.method(fs.promises, "stat", async (...args: Parameters<typeof stat>) => {
+    if (args[0] === settings && !switched && new Error().stack?.includes("signatureFor")) {
+      switched = true;
+      // The command is waiting on the SDK while another writer switches branches.
+      await Promise.resolve();
+      repo.switchTo("review", now);
+    }
+    return stat(...args);
+  });
+  syncBuiltinESMExports();
+  const capture = command === "vcs commit-tracker";
+  const result = await harness.runCommand({ command, pmRoot, args: [capture ? "Capture on review" : "HEAD"],
+    options: capture ? { input } : {} });
+  assert.ok(switched, "switch must occur during the real author settings read");
+  assert.equal(result.errorMessage, undefined);
+  const head = repo.refs.readHead();
+  assert.equal(head.kind === "branch" && head.ref, "refs/heads/review");
+  assert.equal(head.target, capture ? (result.result as { revision: string }).revision : (result.result as { commit: string }).commit);
+  assert.equal(repo.resolve("main"), main);
+  const stored = readCommit(repo.objects, head.target!);
+  assert.deepEqual(stored.parents, [review]);
+  assert.equal(stored.message, capture ? "Capture on review\n" : `Revert ${review.slice(0, 12)}: review change\n`);
+  assert.equal(stored.author.name, "fixture");
+  assert.equal(readFileSync(file, "utf8"), capture ? "review change\n" : "base\n");
+});
+
 
 test("capture classifies moved items by exact SDK type folders in root and nested trackers", async () => {
   for (const rootTracker of [true, false]) for (const extension of ["toon", "md"]) {

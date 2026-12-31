@@ -222,6 +222,7 @@ export function commaSeparated(options: Record<string, unknown> | undefined, nam
  * Use SDK author precedence for a tracker. Preserve explicit authors and the
  * legacy fallback for standalone callers. The SDK treats a supplied blank
  * option as unknown, so pass it through unchanged.
+ * Await this before opening a native repository or reading its mutable state.
  *
  * @param context - The host-supplied command context.
  * @param now - Timestamp to record.
@@ -496,7 +497,6 @@ export function registerVcsCommands(api: ExtensionApi): void {
       { long: "--item", value_name: "ids", description: "Comma-separated PM item ids to associate with this immutable change", value_type: "string" },
     ],
     async run(context: CommandHandlerContext): Promise<VcsEnvelope & { commit: ObjectId; items: readonly string[] }> {
-      const repository = openRepository(context);
       const message = optionalString(context.options, "message");
       if (message === undefined) {
         throw new VcsError(
@@ -506,13 +506,15 @@ export function registerVcsCommands(api: ExtensionApi): void {
         );
       }
       const items = commaSeparated(context.options, "item");
-      for (const item of items) await pmClient(context).get(item, { fields: "id" });
       const now = new Date();
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
+      for (const item of items) await pmClient(context).get(item, { fields: "id" });
       const commit = repository.commit({
         // `optionalString` trims, so the message never arrives newline-terminated
         // and the terminator is always ours to add.
         message: `${message}\n`,
-        author: await signatureFor(context, now),
+        author,
         allowEmpty: context.options?.allowEmpty === true,
         items,
       }, now);
@@ -800,7 +802,6 @@ export function registerVcsCommands(api: ExtensionApi): void {
       { long: "--value", value_name: "value", description: "Replacement JSON value, or plain string", value_type: "string" },
     ],
     async run(context: CommandHandlerContext): Promise<VcsEnvelope & { commit: ObjectId; resolved: ConflictSummary[] }> {
-      const repository = openRepository(context);
       const take = optionalString(context.options, "take");
       const rawValue = context.options?.value;
       const supplied = typeof rawValue === "string" ? rawValue : undefined;
@@ -817,6 +818,7 @@ export function registerVcsCommands(api: ExtensionApi): void {
       const at = optionalString(context.options, "at");
       const now = new Date();
       const author = await signatureFor(context, now);
+      const repository = openRepository(context);
       const resolved = summarizeConflicts(repository.objects, readCommit(repository.objects, repository.resolve(at ?? "HEAD")).tree)
         .filter((row) => row.path === normalizeRepoPath(repository.root, path) && (selection.field === undefined || row.unit === selection.field));
       const commit = repository.resolveConflicts(path, selection,
@@ -838,7 +840,6 @@ export function registerVcsCommands(api: ExtensionApi): void {
       { long: "--abort", description: "Abandon an in-progress merge and restore the working tree to where HEAD was before it", value_type: "boolean" },
     ],
     async run(context: CommandHandlerContext): Promise<VcsEnvelope & ({ merge: MergeReport } | { aborted: { ours: string; theirs?: string; revision?: string } })> {
-      const repository = openRepository(context);
       const now = new Date();
       // `--abort` is checked before `--continue` below, so passing both would
       // silently abort and discard the resolutions the caller staged for the
@@ -852,20 +853,22 @@ export function registerVcsCommands(api: ExtensionApi): void {
         );
       }
       if (context.options?.abort === true) {
-        return { ok: true, aborted: repository.mergeAbort(now) };
+        return { ok: true, aborted: openRepository(context).mergeAbort(now) };
       }
       if (context.options?.continue === true) {
-        return { ok: true, merge: repository.mergeContinue(now) };
+        return { ok: true, merge: openRepository(context).mergeContinue(now) };
       }
       const revision = requiredArgument(context, 0, "revision", "Pass the branch or commit you intend to merge, or use --continue / --abort to finish or abandon an in-progress merge.");
       if (context.options?.recordConflicts === true && context.options?.failOnConflict === true) throw new VcsError("invalid_merge_mode", "Conflicting merge modes.", "Choose --record-conflicts or --fail-on-conflict.");
       const message = optionalString(context.options, "message") ?? `Merge ${revision}`;
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
       const merge = repository.merge(revision, {
         recordConflicts: context.options?.recordConflicts === true,
         // `optionalString` trims and the default is a literal, so the message
         // never arrives newline-terminated.
         message: `${message}\n`,
-        author: await signatureFor(context, now),
+        author,
       }, now);
       // A conflicted merge no longer commits: it leaves the merged tree in the
       // working tree and persists merge state for `--continue` / `--abort`. The
@@ -1129,14 +1132,15 @@ export function registerVcsCommands(api: ExtensionApi): void {
     arguments: [{ name: "revision", description: "The commit to reword", required: true }],
     flags: [{ long: "--message", value_name: "text", description: "The new commit message", value_type: "string" }],
     async run(context: CommandHandlerContext): Promise<VcsEnvelope & { head: ObjectId | null }> {
-      const repository = openRepository(context);
       const revision = requiredArgument(context, 0, "revision", "Pass the commit to describe, for example HEAD or a commit id.");
       const message = optionalString(context.options, "message");
       if (message === undefined) {
         throw new VcsError("missing_message", "pm vcs describe requires a message.", 'Pass --message "the new message".');
       }
       const now = new Date();
-      return { ok: true, head: repository.describe(revision, `${message}\n`, await signatureFor(context, now), now) };
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
+      return { ok: true, head: repository.describe(revision, `${message}\n`, author, now) };
     },
   });
 
@@ -1146,14 +1150,15 @@ export function registerVcsCommands(api: ExtensionApi): void {
     arguments: [{ name: "source", description: "The tip whose commits are replayed", required: true }],
     flags: [{ long: "--onto", value_name: "revision", description: "The tip the range is replayed onto", value_type: "string" }],
     async run(context: CommandHandlerContext): Promise<VcsEnvelope & { head: ObjectId | null }> {
-      const repository = openRepository(context);
       const source = requiredArgument(context, 0, "source", "Pass the branch or commit whose commits should be replayed.");
       const onto = optionalString(context.options, "onto");
       if (onto === undefined) {
         throw new VcsError("missing_argument", "pm vcs rebase requires --onto.", "Pass --onto <revision> naming where the range should land.");
       }
       const now = new Date();
-      return { ok: true, head: repository.rebase(source, onto, await signatureFor(context, now), now) };
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
+      return { ok: true, head: repository.rebase(source, onto, author, now) };
     },
   });
 
@@ -1162,10 +1167,11 @@ export function registerVcsCommands(api: ExtensionApi): void {
     description: "Fold a commit into its first parent. The survivor carries the combined tree and both messages joined by a blank line, and keeps the parent's change id.",
     arguments: [{ name: "revision", description: "The commit to fold into its first parent", required: true }],
     async run(context: CommandHandlerContext): Promise<VcsEnvelope & { head: ObjectId | null }> {
-      const repository = openRepository(context);
       const revision = requiredArgument(context, 0, "revision", "Pass the commit to squash into its first parent.");
       const now = new Date();
-      return { ok: true, head: repository.squash(revision, await signatureFor(context, now), now) };
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
+      return { ok: true, head: repository.squash(revision, author, now) };
     },
   });
 
@@ -1177,14 +1183,15 @@ export function registerVcsCommands(api: ExtensionApi): void {
       { name: "paths", description: "Glob patterns for the paths the first half should carry", required: false, variadic: true },
     ],
     async run(context: CommandHandlerContext): Promise<VcsEnvelope & { head: ObjectId | null }> {
-      const repository = openRepository(context);
       const revision = requiredArgument(context, 0, "revision", "Pass the commit to split.");
       const patterns = context.args.slice(1).map((arg) => arg.trim()).filter((arg) => arg.length > 0);
       if (patterns.length === 0) {
         throw new VcsError("missing_argument", "pm vcs split needs at least one path.", "Pass the paths the first half should carry, e.g. `pm vcs split HEAD src/**`.");
       }
       const now = new Date();
-      return { ok: true, head: repository.split(revision, patterns, await signatureFor(context, now), now) };
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
+      return { ok: true, head: repository.split(revision, patterns, author, now) };
     },
   });
 
@@ -1193,10 +1200,11 @@ export function registerVcsCommands(api: ExtensionApi): void {
     description: "Apply one commit's change onto HEAD as a new commit with a new change id and the original's message preserved.",
     arguments: [{ name: "revision", description: "The commit whose change to apply", required: true }],
     async run(context: CommandHandlerContext): Promise<VcsEnvelope & { commit: ObjectId }> {
-      const repository = openRepository(context);
       const revision = requiredArgument(context, 0, "revision", "Pass the commit whose change should be applied.");
       const now = new Date();
-      return { ok: true, commit: repository.cherryPick(revision, await signatureFor(context, now), now) };
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
+      return { ok: true, commit: repository.cherryPick(revision, author, now) };
     },
   });
 
@@ -1206,13 +1214,14 @@ export function registerVcsCommands(api: ExtensionApi): void {
     arguments: [{ name: "revision", description: "The commit to revert", required: true }],
     flags: [{ long: "--message", value_name: "text", description: "Message for the revert commit (default a generated one)", value_type: "string" }],
     async run(context: CommandHandlerContext): Promise<VcsEnvelope & { commit: ObjectId }> {
-      const repository = openRepository(context);
       const revision = requiredArgument(context, 0, "revision", "Pass the commit to revert.");
       const now = new Date();
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
       const id = repository.resolve(revision);
       const firstLine = readCommit(repository.objects, id).message.trimEnd().split("\n")[0];
       const message = optionalString(context.options, "message") ?? `Revert ${id.slice(0, 12)}: ${firstLine}`;
-      return { ok: true, commit: repository.revert(revision, `${message}\n`, await signatureFor(context, now), now) };
+      return { ok: true, commit: repository.revert(id, `${message}\n`, author, now) };
     },
   });
 

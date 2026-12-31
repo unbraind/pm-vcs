@@ -2,15 +2,21 @@ id: pm-vcs-author-resolution
 title: Native commits ignore the project author and PM_AUTHOR
 description: "Reproduced with pm CLI and pm-vcs 2026.12.31 in a new non-Git project. Run pm init demo --author agent-a --defaults --agent-guidance skip, pm package install npm:pm-vcs --project, and pm vcs init. Run pm vcs commit --message default --allow-empty, PM_AUTHOR=agent-b pm vcs commit --message environment --allow-empty, and PM_AUTHOR=agent-b pm --author agent-c vcs commit --message explicit --allow-empty. Run pm vcs log --limit 3. Expected authors, newest first: agent-c, agent-b, agent-a. Actual: agent-c, pm-vcs, pm-vcs. signatureFor in vcs-commands.ts reads only context.global.author; follow pm author precedence for native attribution."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: cli,follow-up
 created_at: "2026-12-31T20:25:50.906Z"
-updated_at: "2026-12-31T20:50:38.416Z"
+updated_at: "2026-12-31T21:03:32.165Z"
+closed_at: "2026-12-31T20:57:10.315Z"
+completed_at: "2026-12-31T20:57:10.315Z"
 author: codex-agent
-comments[2]{created_at,author,text}:
+resolution: signatureFor asks resolveAuthorIdentity of the SDK with the default author of the project; pm-vcs stays only when the SDK finds nobody.
+expected_result: A commit belongs to the person or agent who made it.
+actual_result: "With the packed build: project default 'Ada Lovelace <ada@example.org>', PM_AUTHOR harness:codex and option agent-c appear in pm vcs log; reverting the resolver fails five tests."
+comments[3]{created_at,author,text}:
   "2026-12-31T20:34:46.481Z",codex-agent,Use the SDK author resolver in native signatures and verify stored author or committer attribution through each affected command family. Rerun the same README with the published and packed packages.
   "2026-12-31T20:50:35.234Z",codex-agent,"The real SDK tests cover explicit, environment and configured authors, blank and unset identities, and serialized harness and host names. Source tests also verify caller attribution in describe, checkpoint, series creation and replay, sign, and tracker capture. The linked test passed all six assertions; reverting only signatureFor failed all five attribution regressions. All 11 measured V8 ranges in signatureFor ran. Published and packed README walks both reached all five blocks with zero failures. Only the packed build credits agent-a on setup, main and merge; both builds credit agent-b on review. The extra probes confirmed clone project setup and the bisect cleanliness requirement. The six other affected files passed 108 assertions; the signing file is being rerun at quick depth after interrupting its full-depth benchmark. Build, test typecheck, lint, duplication and docstrings passed; the unused-name check still reports 23 pre-existing diagnostics."
+  "2026-12-31T21:03:32.165Z",codex-agent,"The follow-up resolves author settings before opening or inspecting the native repository. In test/tracker-admission-review.test.ts a real settings stat pauses while a peer switches from main to review; revert and tracker capture both publish to review with the matching parent and message. Both tests fail on e4d6636 and pass with the ordering fix. The packed README walk showed the merge and both authors, with the review commit exactly the second parent. The affected-file run passed 55 assertions and the cross-family focused run passed 8."
 files[10]{path,scope}:
   checkpoint-commands.ts,project
   forge-commands.ts,project
@@ -27,4 +33,5 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
 docs[2]{path,scope}:
   docs/change-signatures.md,project
   README.md,project
+close_reason: Commits and all other signed objects name the author that pm resolves.
 body: ""

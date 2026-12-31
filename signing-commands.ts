@@ -19,12 +19,13 @@ export function registerSigningCommands(api: ExtensionApi): void {
     arguments: [{ name: "revision", description: "Revision to attest (default HEAD)", required: false }],
     flags: [{ long: "--key", value_name: "file", value_type: "string", description: "Private key file outside the repository" }],
     async run(context: CommandHandlerContext) {
-      const repository = openRepository(context);
       if (typeof context.options?.key !== "string") throw new ObjectStoreError("invalid_signing_key", "Pass --key with an external Ed25519 private key file.");
+      const now = new Date();
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
       const key = readSigningKey(context.options.key, repository.root);
       if (repository.instanceLink !== null) readSigningKey(context.options.key, repository.instanceLink.hubRoot);
-      const now = new Date();
-      return { ok: true, head: repository.sign(context.args[0] ?? "HEAD", key, await signatureFor(context, now), now) };
+      return { ok: true, head: repository.sign(context.args[0] ?? "HEAD", key, author, now) };
     },
   });
   api.registerCommand({

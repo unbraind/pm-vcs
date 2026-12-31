@@ -22,12 +22,13 @@ export function registerCheckpointCommands(api: ExtensionApi): void {
     name: "vcs checkpoint attach", description: "Bind an exact durable core assurance receipt to a native change and semantic scope",
     arguments: [{ name: "revision", required: true, description: "Reachable native revision" }], flags,
     async run(context: CommandHandlerContext) {
-      const repository = openRepository(context);
       const revision = requiredArgument(context, 0, "revision", "Pass a reachable native revision, for example HEAD.");
+      const now = new Date();
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
       const request = parseCheckpointRequest(input(context, repository.root));
       const verdict = await loadCheckpointReceipt(context.pm_root, request);
-      const now = new Date();
-      const head = repository.checkpoint(revision, request, verdict, await signatureFor(context, now), now);
+      const head = repository.checkpoint(revision, request, verdict, author, now);
       return { ok: true, checkpoint: request.id, head };
     },
   });

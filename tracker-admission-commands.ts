@@ -36,9 +36,10 @@ export function registerTrackerAdmissionCommands(api: ExtensionApi): void {
     async run(context: CommandHandlerContext) {
       const raw = input(context);
       const message = requiredArgument(context, 0, "message", "Supply a native revision message.");
-      const repository = openRepository(context);
       const now = new Date();
-      return new TrackerCapture(repository, context.pm_root, raw).commit({ message: `${message}\n`, author: await signatureFor(context, now) }, now);
+      const author = await signatureFor(context, now);
+      const repository = openRepository(context);
+      return new TrackerCapture(repository, context.pm_root, raw).commit({ message: `${message}\n`, author }, now);
     },
   });
 }
