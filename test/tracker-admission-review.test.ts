@@ -249,6 +249,42 @@ for (const command of ["vcs revert", "vcs commit-tracker"] as const) test(`${com
   assert.equal(readFileSync(file, "utf8"), capture ? "review change\n" : "base\n");
 });
 
+test("vcs commit timestamps the child after an intervening commit during item lookup", async t => {
+  const { root, pmRoot, item } = await fixture();
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
+  const repo = Repository.init(root);
+  const now = new Date();
+  const peer = { name: "Peer", email: "peer@example.invalid", timestamp: now.getTime(), timezoneOffsetMinutes: 0 };
+  const initial = repo.commit({ message: "Initial\n", author: peer, allowEmpty: true }, now);
+  t.mock.timers.enable({ apis: ["Date"], now });
+
+  const get = PmClient.prototype.get;
+  let parent: string | undefined;
+  mock.method(PmClient.prototype, "get", function (this: PmClient, ...args: Parameters<typeof get>) {
+    const lookup = get.call(this, ...args);
+    if (args[0] === item.id && args[1]?.fields === "id" && parent === undefined) {
+      t.mock.timers.tick(1000);
+      const peerTime = new Date();
+      assert.equal(peerTime.getTime(), now.getTime() + 1000);
+      parent = repo.commit({ message: "Peer commit\n", author: { ...peer, timestamp: peerTime.getTime() }, allowEmpty: true }, peerTime);
+    }
+    return lookup;
+  });
+
+  const result = await harness.runCommand({ command: "vcs commit", pmRoot,
+    options: { message: "Child commit", allowEmpty: true, item: item.id } });
+  assert.equal(result.errorMessage, undefined);
+  assert.ok(parent, "peer must commit during the real item lookup");
+  const id = (result.result as { commit: string }).commit;
+  const child = readCommit(repo.objects, id);
+  const intervening = readCommit(repo.objects, parent);
+  assert.equal(repo.resolve("main"), id);
+  assert.deepEqual(intervening.parents, [initial]);
+  assert.deepEqual(child.parents, [parent]);
+  assert.ok(child.author.timestamp >= intervening.author.timestamp, "child author timestamp precedes parent");
+  assert.ok(child.committer.timestamp >= intervening.committer.timestamp, "child committer timestamp precedes parent");
+});
+
 
 test("capture classifies moved items by exact SDK type folders in root and nested trackers", async () => {
   for (const rootTracker of [true, false]) for (const extension of ["toon", "md"]) {

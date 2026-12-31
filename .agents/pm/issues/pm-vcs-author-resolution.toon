@@ -6,17 +6,18 @@ status: closed
 priority: 2
 tags[2]: cli,follow-up
 created_at: "2026-12-31T20:25:50.906Z"
-updated_at: "2026-12-31T21:03:32.165Z"
+updated_at: "2026-12-31T21:23:35.704Z"
 closed_at: "2026-12-31T20:57:10.315Z"
 completed_at: "2026-12-31T20:57:10.315Z"
 author: codex-agent
 resolution: signatureFor asks resolveAuthorIdentity of the SDK with the default author of the project; pm-vcs stays only when the SDK finds nobody.
 expected_result: A commit belongs to the person or agent who made it.
 actual_result: "With the packed build: project default 'Ada Lovelace <ada@example.org>', PM_AUTHOR harness:codex and option agent-c appear in pm vcs log; reverting the resolver fails five tests."
-comments[3]{created_at,author,text}:
+comments[4]{created_at,author,text}:
   "2026-12-31T20:34:46.481Z",codex-agent,Use the SDK author resolver in native signatures and verify stored author or committer attribution through each affected command family. Rerun the same README with the published and packed packages.
   "2026-12-31T20:50:35.234Z",codex-agent,"The real SDK tests cover explicit, environment and configured authors, blank and unset identities, and serialized harness and host names. Source tests also verify caller attribution in describe, checkpoint, series creation and replay, sign, and tracker capture. The linked test passed all six assertions; reverting only signatureFor failed all five attribution regressions. All 11 measured V8 ranges in signatureFor ran. Published and packed README walks both reached all five blocks with zero failures. Only the packed build credits agent-a on setup, main and merge; both builds credit agent-b on review. The extra probes confirmed clone project setup and the bisect cleanliness requirement. The six other affected files passed 108 assertions; the signing file is being rerun at quick depth after interrupting its full-depth benchmark. Build, test typecheck, lint, duplication and docstrings passed; the unused-name check still reports 23 pre-existing diagnostics."
   "2026-12-31T21:03:32.165Z",codex-agent,"The follow-up resolves author settings before opening or inspecting the native repository. In test/tracker-admission-review.test.ts a real settings stat pauses while a peer switches from main to review; revert and tracker capture both publish to review with the matching parent and message. Both tests fail on e4d6636 and pass with the ordering fix. The packed README walk showed the merge and both authors, with the review commit exactly the second parent. The affected-file run passed 55 assertions and the cross-family focused run passed 8."
+  "2026-12-31T21:23:35.703Z",codex-agent,"The timestamp follow-up separates async author resolution from synchronous signature creation. All 14 affected handler bodies match origin/main after removing the initial author lookup and reverting signature call syntax. The real SDK regression commits a peer during the --item lookup and checks the resulting branch, parent, author time and committer time. It failed on 1de77e4 and passes with the fix. The affected-file run passed 55 assertions, the cross-family run passed six, and the final focused rerun passed five. The packed README reached all five blocks with the merge and both authors verified."
 files[10]{path,scope}:
   checkpoint-commands.ts,project
   forge-commands.ts,project

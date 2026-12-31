@@ -37,12 +37,11 @@ export function registerForgeCommands(api: ExtensionApi): void {
     flags: [{ long: "--description", value_name: "text", value_type: "string", description: "Proposal description" }],
     /** Use the command author once; rederive later reuses this stored signature. */
     async run(context: CommandHandlerContext) {
-      const base = requiredArgument(context, 0, "base", "Pass base and tip revisions.");
-      const tip = requiredArgument(context, 1, "tip", "Pass base and tip revisions.");
-      const description = flag(context, "description");
-      const author = await signatureFor(context, new Date());
+      const signature = await signatureFor(context);
       const repository = openRepository(context);
-      return { ok: true, id: createSeries(repository.objects, repository.resolve(base), repository.resolve(tip), { description, author }) };
+      const base = repository.resolve(requiredArgument(context, 0, "base", "Pass base and tip revisions."));
+      const tip = repository.resolve(requiredArgument(context, 1, "tip", "Pass base and tip revisions."));
+      return { ok: true, id: createSeries(repository.objects, base, tip, { description: flag(context, "description"), author: signature(new Date()) }) };
     },
   });
   for (const action of ["rederive", "apply"] as const) api.registerCommand({
@@ -50,13 +49,14 @@ export function registerForgeCommands(api: ExtensionApi): void {
     arguments: [{ name: "id", required: true, description: "Native series object id" }],
     /** Reuse the stored series metadata to make identity independent of the fetching agent's clock. */
     async run(context: CommandHandlerContext) {
-      const id = requiredArgument(context, 0, "series id", "Pass a fetched series object id.");
-      const now = new Date();
-      const author = action === "apply" ? await signatureFor(context, now) : undefined;
+      const signature = action === "apply" ? await signatureFor(context) : undefined;
       const repository = openRepository(context);
+      const id = requiredArgument(context, 0, "series id", "Pass a fetched series object id.");
       const series = readSeries(repository.objects, id);
       if (series.patches.length === 0) throw new ObjectStoreError("empty_series", "The series contains no patches.");
-      if (author !== undefined) {
+      if (action === "apply") {
+        const now = new Date();
+        const author = signature!(now);
         const tip = series.patches.at(-1)!.commit;
         // Landing on the original base preserves the exact commits and permits rederivation from the applied HEAD,
         // but only when base..tip holds exactly the declared patches: a merge patch's other parent must never

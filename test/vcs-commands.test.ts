@@ -271,15 +271,15 @@ test("option helpers treat blank and non-string values as absent", () => {
 
 test("signatureFor parses a Name <email> author and synthesises one when absent", async () => {
   const now = new Date("2024-06-01T12:00:00Z");
-  const withEmail = await signatureFor({ command: "vcs commit", args: [], options: {}, global: { author: "Ada Lovelace <ada@analytical.invalid>" }, pm_root: "" }, now);
+  const withEmail = (await signatureFor({ command: "vcs commit", args: [], options: {}, global: { author: "Ada Lovelace <ada@analytical.invalid>" }, pm_root: "" }))(now);
   assert.equal(withEmail.name, "Ada Lovelace");
   assert.equal(withEmail.email, "ada@analytical.invalid");
 
-  const bare = await signatureFor({ command: "vcs commit", args: [], options: {}, global: { author: "just-a-name" }, pm_root: "" }, now);
+  const bare = (await signatureFor({ command: "vcs commit", args: [], options: {}, global: { author: "just-a-name" }, pm_root: "" }))(now);
   assert.equal(bare.name, "just-a-name");
   assert.match(bare.email, /@pm-vcs\.local$/);
 
-  const none = await signatureFor({ command: "vcs commit", args: [], options: {}, global: {}, pm_root: "" }, now);
+  const none = (await signatureFor({ command: "vcs commit", args: [], options: {}, global: {}, pm_root: "" }))(now);
   assert.equal(none.name, "pm-vcs");
 });
 
@@ -331,7 +331,7 @@ test("native commits store SDK author precedence and round-trip both address for
   await writeSettings(pmRoot, settings);
   await checkCommit(undefined, "pm-vcs", "pm-vcs@pm-vcs.local");
   process.env.PM_AUTHOR = "Standalone override";
-  const fallback = await signatureFor({ command: "vcs commit", args: [], options: {}, global: {}, pm_root: root }, new Date());
+  const fallback = (await signatureFor({ command: "vcs commit", args: [], options: {}, global: {}, pm_root: root }))(new Date());
   assert.equal(fallback.name, "pm-vcs");
 });
 
