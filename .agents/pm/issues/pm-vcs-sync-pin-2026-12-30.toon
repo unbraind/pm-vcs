@@ -1,0 +1,23 @@
+id: pm-vcs-sync-pin-2026-12-30
+title: The daily issue sync fails with the pinned pm-github
+description: "The sync workflow is pinned to pm-github 2026.12.19, which does not work with the pm on the runner any more. The run fails before it plans anything."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2026-12-31T08:22:59.542Z"
+updated_at: "2026-12-31T08:23:04.779Z"
+closed_at: "2026-12-31T08:23:03.874Z"
+completed_at: "2026-12-31T08:23:03.874Z"
+author: claude-orchestrator
+estimated_minutes: 10
+acceptance_criteria: The sync is green again
+repro_steps: Run the workflow Sync GitHub issues into pm after an issue changed
+resolution: Both pm-github workflows move from 2026.12.19 to 2026.12.30.
+expected_result: The sync works with the pm on the runner
+actual_result: The pins name one release. The first run after the merge proves it.
+files[2]{path,scope}:
+  .github/workflows/pm-github-closeout.yml,project
+  .github/workflows/pm-github-sync.yml,project
+close_reason: The pm-github workflows are lifted to 2026.12.30
+body: ""

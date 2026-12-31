@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The daily issue sync fails with the pinned pm-github ([pm-vcs-sync-pin-2026-12-30](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-sync-pin-2026-12-30.toon))
+
 ## 2026.12.31 - 2026-12-31
 
 ### Fixed
