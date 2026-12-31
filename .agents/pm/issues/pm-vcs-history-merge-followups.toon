@@ -1,0 +1,21 @@
+id: pm-vcs-history-merge-followups
+title: Follow up on the history merge coverage inventory
+description: "PR 333 added engine/item-history-merge.ts. The production inventory guard now counts 105 files and expects 104. Reproduced on c021cd2. Update the explicit inventory in test/raw-coverage.test.ts, retain the no-ignore check and verify the affected coverage and quick shards."
+type: Issue
+status: closed
+priority: 2
+tags: []
+created_at: "2026-12-31T23:34:16.127Z"
+updated_at: "2026-12-31T23:37:33.363Z"
+closed_at: "2026-12-31T23:37:33.348Z"
+completed_at: "2026-12-31T23:37:33.348Z"
+author: codex-agent
+resolution: The expected number in test/raw-coverage.test.ts.
+expected_result: The test counts every production file.
+actual_result: test/raw-coverage.test.ts passes.
+files[1]{path,scope}:
+  test/raw-coverage.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  "node --test --test-name-pattern=\"production coverage contains no ignore directives\" test/raw-coverage.test.ts",project,codex-agent,"2026-12-31T23:34:19.584Z",local_mutation,fix/merged-history-drift
+close_reason: "The coverage test counts 105 production files, engine/item-history-merge.ts is the new one."
+body: ""

@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Follow up on the history merge coverage inventory ([pm-vcs-history-merge-followups](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-history-merge-followups.toon))
 - A clean native item merge leaves PM history drift ([pm-vcs-merged-history-drift](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-merged-history-drift.toon))
 - Native commits ignore the project author and PM_AUTHOR ([pm-vcs-author-resolution](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-author-resolution.toon))
 - The daily issue sync fails with the pinned pm-github ([pm-vcs-sync-pin-2026-12-30](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-sync-pin-2026-12-30.toon))
