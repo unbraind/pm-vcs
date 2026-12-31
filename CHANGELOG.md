@@ -20,6 +20,10 @@
 - Use the unbrained commit identity ([pm-vcs-identity-unbrained](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-identity-unbrained.toon)) (recorded late, declared release v2026.11.18)
 - Describe the declarations that the docstring check did not see ([pm-vcs-docstrings-after-interfaces](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-docstrings-after-interfaces.toon))
 
+### Dependencies
+
+- Bump the pm-toolchain group with 3 updates
+
 ## 2026.11.18 - 2026-12-30
 
 ### Added
