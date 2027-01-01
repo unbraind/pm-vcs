@@ -43,6 +43,13 @@ test("runGit reports a non-zero status without throwing", () => {
   assert.equal(typeof result.stdout, "string");
 });
 
+test("Git command refusals carry a numeric CLI exit code", () => {
+  const sandbox = track(createSandbox());
+  assert.throws(() => requireGit(["rev-parse", "--verify", "no-such-ref"], sandbox.root, "Try a real ref."), {
+    code: "git_command_failed", exitCode: 1,
+  });
+});
+
 test("runGit surfaces an unusable working directory as a remediable failure", () => {
   // The one case where the process cannot start at all. Node reports it as a
   // spawn error with no exit status, which would otherwise read as success.

@@ -188,7 +188,8 @@ pm vcs init --record-path '.agents/pm/**/*.toon' --set-field 'tags:set,notes:seq
 | --- | --- |
 | `pm vcs init` | Create a repository. `--record-path` declares which paths hold structured records; `--set-field` declares how their fields merge. |
 | `pm vcs status` | The three-way difference between HEAD, the index and the working tree. Stable indexed paths are checked from stat metadata without re-reading content; racy timestamp-window entries are always hashed. |
-| `pm vcs add [paths…]` | Stage files and folders, or everything when paths are omitted. Folders include indexed deletions below them. An unmatched path is refused. Use `pm vcs add DEST --file-id ID` to record an edited move explicitly. |
+| `pm vcs add [paths…]` | Stage files and folders, or everything when paths are omitted. Folders include indexed deletions below them. An unmatched path is refused. If protected index entries elsewhere prevent a commit, the result lists them in `blocked` with `pm vcs add` as the remedy. Use `pm vcs add DEST --file-id ID` to record an edited move explicitly. |
+| `pm vcs restore <folder>` or `pm vcs restore <rev> [paths…]` | Restore selected files in the index and working tree. A lone folder selects its tracked descendants from HEAD. A matching revision takes precedence and selects the files it carries. Use `pm vcs restore HEAD <folder>` to select a folder with the same name as a revision. An unmatched path fails before any changes are made. |
 | `pm vcs commit --message` | Record the index. `--item id[,id...]` stores validated PM work associations. Refuses an empty commit unless `--allow-empty`. |
 | `pm vcs log [rev]` | First-parent history, newest first. |
 | `pm vcs diff [from] [to]` | Unified diff between two revisions' trees. |

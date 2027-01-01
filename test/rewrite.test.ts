@@ -10,7 +10,7 @@ import "./helpers/isolate-session.ts";
 // halfway through changes no ref and no file.
 
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
@@ -579,7 +579,7 @@ test("restore removes a path that the revision does not carry", () => {
   assert.equal(repo.readIndex().find((entry) => entry.path === "b.txt"), undefined, "and dropped from the index");
 });
 
-test("restore refuses a directory path instead of recursively deleting its contents", () => {
+test("restore refuses a folder with only untracked files without deleting them", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
   commitFile(repo, "tracked.txt", "tracked", "base", new Date(0));
@@ -589,10 +589,83 @@ test("restore refuses a directory path instead of recursively deleting its conte
   assert.throws(
     () => repo.restore(["untracked-dir"], "HEAD"),
     (error: unknown) => error instanceof ObjectStoreError
-      && error.code === "restore_directory_unsupported",
+      && error.code === "path_not_found",
   );
   assert.equal(readFileSync(join(root, "untracked-dir", "keep.txt"), "utf8"), "keep");
-  assert.deepEqual(repo.restore(["absent.txt"], "HEAD"), ["absent.txt"]);
+  assert.throws(() => repo.restore(["absent.txt"], "HEAD"), { code: "path_not_found" });
+});
+
+test("restore expands a revision-only folder and removes indexed descendants absent from the source", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "docs/deep"), { recursive: true });
+  const first = commitFile(repo, "docs/deep/old.txt", "old", "first", new Date(0));
+  rmSync(join(root, "docs"), { recursive: true });
+  repo.stage(["docs"]);
+  repo.commit({ message: "remove folder", author: committer }, new Date(1));
+  assert.deepEqual(repo.restore([join(root, "docs")], first), ["docs/deep/old.txt"]);
+  assert.equal(readFileSync(join(root, "docs/deep/old.txt"), "utf8"), "old");
+  writeFileSync(join(root, "docs/keep.txt"), "untracked");
+  assert.deepEqual(repo.restore(["docs/"], "HEAD"), ["docs/deep/old.txt"]);
+  assert.equal(existsSync(join(root, "docs/deep/old.txt")), false);
+  assert.deepEqual(repo.readIndex(), []);
+  assert.equal(readFileSync(join(root, "docs/keep.txt"), "utf8"), "untracked");
+});
+
+test("restore preflights every selector and leaves a file blocking a source folder untouched", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  commitFile(repo, "a.txt", "original", "first", new Date(0));
+  mkdirSync(join(root, "docs"));
+  commitFile(repo, "docs/file.txt", "original", "second", new Date(1));
+  rmSync(join(root, "docs"), { recursive: true });
+  writeFileSync(join(root, "docs"), "untracked file");
+  writeFileSync(join(root, "a.txt"), "working edit");
+  repo.stage(["a.txt"]);
+  const before = repo.readIndex();
+  for (const [path, code] of [["missing", "path_not_found"], ["docs", "worktree_path_changed"]]) {
+    assert.throws(() => repo.restore(["a.txt", path], "HEAD"), { code, exitCode: 1 });
+    assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "working edit");
+    assert.deepEqual(repo.readIndex(), before);
+  }
+  assert.equal(readFileSync(join(root, "docs"), "utf8"), "untracked file");
+});
+
+test("restore root respects the sparse view, ignore rules and protected aliases", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "docs"));
+  for (const path of ["docs/file", "docs/ignored", "docs/hidden", "docs/alias"]) writeFileSync(join(root, path), "base");
+  repo.stage(["docs"]);
+  repo.commit({ message: "base", author: committer }, new Date(0));
+  repo.setView(["docs/file", "docs/ignored", "docs/alias"]);
+  writeFileSync(join(root, ".pmvcsignore"), "docs/ignored\n");
+  rmSync(join(root, "docs/alias"));
+  symlinkSync("file", join(root, "docs/alias"));
+  for (const path of ["docs/file", "docs/ignored", "docs/hidden"]) writeFileSync(join(root, path), "edit");
+  assert.deepEqual(repo.restore(["."], "HEAD"), ["docs/file"]);
+  assert.equal(readFileSync(join(root, "docs/file"), "utf8"), "base");
+  assert.equal(readFileSync(join(root, "docs/ignored"), "utf8"), "edit");
+  assert.equal(readFileSync(join(root, "docs/hidden"), "utf8"), "edit");
+  assert.equal(readlinkSync(join(root, "docs/alias")), "file");
+});
+
+test("restore refuses a revision leaf when an unselected indexed descendant would overlap it", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const first = commitFile(repo, "docs", "file", "first", new Date(0));
+  rmSync(join(root, "docs"));
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs/nested"), "child");
+  repo.stage(["docs"]);
+  repo.commit({ message: "directory", author: committer }, new Date(1));
+  repo.setView(["unrelated"]);
+  assert.throws(() => repo.restore(["docs"], first), { code: "replacement_blocked" });
+  repo.setView(["docs/**", "docs"]);
+  rmSync(join(root, "docs"), { recursive: true });
+  assert.deepEqual(repo.restore(["docs"], first), ["docs", "docs/nested"]);
+  assert.equal(readFileSync(join(root, "docs"), "utf8"), "file");
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["docs"]);
 });
 
 test("a rewrite applies every affected ref atomically when a later ref is locked", () => {

@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { after, mock, test } from "node:test";
 
 import { PmClient, readSettings, writeSettings } from "@unbrained/pm-cli/sdk";
-import { createExtensionTestHarness } from "@unbrained/pm-cli/sdk/testing";
-import { createWorkspaceHarness } from "./helpers/workspace-harness.ts";
+import { createRefusalAwareHarness, createWorkspaceHarness } from "./helpers/workspace-harness.ts";
 
 import { VcsError } from "../git.ts";
 import extension from "../index.ts";
@@ -97,7 +96,7 @@ test("the host keeps source selection independent from tracker storage", async (
   mkdirSync(nestedTracker, { recursive: true });
   Repository.init(flat, "flat");
   Repository.init(conventional, "conventional");
-  const host = await createExtensionTestHarness(extension, { capabilities: manifest.capabilities });
+  const host = await createRefusalAwareHarness(extension, { capabilities: manifest.capabilities });
   const fixture = await activate();
   const previous = process.env.PM_SOURCE_WORKSPACE_ROOT;
   process.env.PM_SOURCE_WORKSPACE_ROOT = ambient;

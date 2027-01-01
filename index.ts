@@ -42,7 +42,7 @@ import type {
 import { relative, resolve } from "node:path";
 
 import { VcsError, resolveRepoRoot } from "./git.ts";
-import { registerVcsCommands } from "./vcs-commands.ts";
+import { registerVcsCommands, withVcsCommandErrors } from "./vcs-commands.ts";
 import { itemsInRange, type RangeReport } from "./ledger.ts";
 import { type PreviewReport, previewMerge } from "./preview.ts";
 import { type PreflightReport, runPreflight } from "./preflight.ts";
@@ -326,11 +326,12 @@ export default defineExtension({
 
   activate(api: ExtensionApi) {
     guardCredentialOutput();
+    const commands = withVcsCommandErrors(api);
     // The repository commands register first: if a later registration is ever
     // rejected the host drops it and every sibling after it, so the surface the
     // package is named for should not be the part that goes missing.
-    registerVcsCommands(api);
-    setupCommands(api);
+    registerVcsCommands(commands);
+    setupCommands(commands);
   },
 });
 

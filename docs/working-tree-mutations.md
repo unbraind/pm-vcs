@@ -1,6 +1,6 @@
 # Working-tree mutation protection
 
-`WorktreeMutation` is shared by tree materialization, file restore, sparse-view widening
+`WorktreeMutation` is shared by tree materialization, restore, sparse-view widening
 and narrowing, private layers, repository links, physical erasure and empty-directory
 pruning. Before mutation it records the device/inode identities of the root and every
 ordinary directory in the initial worktree topology, excluding control and always-pruned

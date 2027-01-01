@@ -703,7 +703,24 @@ export class Repository {
    * @returns The paths whose staged state changed.
    */
   stage(paths: readonly string[], read: typeof readWorkingFile = readWorkingFile, moves: readonly MoveIntent[] = []): string[] {
+    return this.stageReport(paths, read, moves).staged;
+  }
+
+  /** Stage and report any protected entries still preventing the next commit. */
+  stageReport(paths: readonly string[], read: typeof readWorkingFile = readWorkingFile, moves: readonly MoveIntent[] = []): {
+    staged: string[]; blocked?: string[]; remedy?: string;
+  } {
     return this.objects.withWriteLock(/** Hold layer masking and payload publication in one transaction. */ () => this.stageLocked(paths, read, moves));
+  }
+
+  /** Classify selectors against working topology and known paths without following aliases. */
+  private *pathSelectors(paths: readonly string[], knownPaths: readonly string[]) {
+    for (const candidate of paths) {
+      const path = normalizeRepoPath(this.root, candidate, true);
+      const stat = path === "" ? undefined : lstatWorkingPath(this.root, path);
+      const children = path === "" ? knownPaths.length > 0 : knownPaths.some(entry => entry.startsWith(`${path}/`));
+      yield { candidate, path, stat, children, folder: path === "" || stat?.isDirectory() === true || (stat === undefined && children) };
+    }
   }
 
   /** Give explicit selectors the same staging refusal and remedy. */
@@ -718,19 +735,15 @@ export class Repository {
   }
 
   /** Expand folders into bulk targets while retaining the refusal rules for named files. */
-  private stageTargets(paths: readonly string[], index: ReadonlyMap<string, IndexEntry>, rules: IgnoreRules, moves: readonly MoveIntent[], layers: ReadonlySet<string>, canStage: (path: string) => boolean): { targets: Map<string, boolean>; sanitizeIndex: boolean } {
+  private stageTargets(paths: readonly string[], index: ReadonlyMap<string, IndexEntry>, rules: IgnoreRules, moves: readonly MoveIntent[], layers: ReadonlySet<string>, canStage: (path: string) => boolean): { targets: Map<string, boolean>; sanitizeIndex: boolean; scoped: boolean } {
     const targets = new Map<string, boolean>();
     let hasReplacement = false;
     const folders = new Set<string>(paths.length === 0 ? [""] : []);
     const ignoredFolders = new Set<string>();
     const indexedPaths = [...index.keys()];
-    for (const candidate of paths) {
-      const path = normalizeRepoPath(this.root, candidate, true);
-      const stat = path === "" ? undefined : lstatWorkingPath(this.root, path);
-      const indexedFolder = indexedPaths.some(entry => entry.startsWith(`${path}/`));
-      // A declared move names one file; its own check refuses a folder.
-      const folder = moves.length === 0 && (path === "" || stat?.isDirectory() === true || (stat === undefined && indexedFolder));
+    for (const { candidate, path, stat, children, folder } of this.pathSelectors(paths, indexedPaths)) {
       if (folder) {
+        if (moves.length > 0) throw new ObjectStoreError("invalid_move_intent", "A declared move requires file paths. Stage folders separately without --file-id.");
         if (path !== "") {
           if (path.split("/").some(isPrunableDirectory) || isProtectedWorktreePath(this.root, path, true)) throw this.ignoredStagePath(path, rules, true);
           if (isIgnored(path, rules, true)) ignoredFolders.add(path);
@@ -738,7 +751,7 @@ export class Repository {
         folders.add(path);
         continue;
       }
-      if (indexedFolder) hasReplacement = true;
+      if (children) hasReplacement = true;
       if (moves.length === 0 && stat === undefined && !index.has(path) && !layers.has(path) && !isIgnored(path, rules) && !isProtectedWorktreePath(this.root, path, true)) {
         throw new ObjectStoreError("path_not_found", `"${candidate}" matches no working file, folder or indexed path. Check the path, or run pm vcs status to list available paths.`);
       }
@@ -759,11 +772,11 @@ export class Repository {
         if (!hasStageableChild) throw this.ignoredStagePath(folder, rules, true);
       }
     }
-    return { targets, sanitizeIndex: wholeTree || (folders.size === 0 && !hasReplacement) };
+    return { targets, sanitizeIndex: wholeTree || (folders.size === 0 && !hasReplacement), scoped: !wholeTree && folders.size > 0 };
   }
 
   /** Stage selected working paths with private layers excluded before any byte is read. */
-  private stageLocked(paths: readonly string[], read: typeof readWorkingFile, moves: readonly MoveIntent[]): string[] {
+  private stageLocked(paths: readonly string[], read: typeof readWorkingFile, moves: readonly MoveIntent[]): ReturnType<Repository["stageReport"]> {
     const originalEntries = this.readIndex();
     const index = new Map(originalEntries.map((entry) => [entry.path, entry]));
     const rules = this.ignoreRules();
@@ -776,13 +789,16 @@ export class Repository {
     /** Visibility, overlay ownership, and terminal identities apply to every staging deletion. */
     const canStage = (path: string, entry = index.get(path)): boolean => entry?.sparse !== true
       && (view === null || viewIncludes(view, path)) && !layers.has(path) && !deniedIdentity(entry);
-    const { targets, sanitizeIndex } = this.stageTargets(paths, index, rules, moves, layers, canStage);
+    const { targets, sanitizeIndex, scoped } = this.stageTargets(paths, index, rules, moves, layers, canStage);
     const changed: string[] = [];
+    const blocked: string[] = [];
     // Control and alias entries block commits even outside the sparse view.
     // Legacy runtime entries still follow the ordinary visibility and ownership rules.
     for (const [path, entry] of index) {
-      if (isProtectedWorktreePath(this.root, path, true)
-        || (sanitizeIndex && canStage(path, entry) && isRuntimeIgnored(path, rules))) {
+      const protectedPath = isProtectedWorktreePath(this.root, path, true);
+      if (protectedPath && scoped && !targets.has(path)) {
+        blocked.push(path);
+      } else if (protectedPath || (sanitizeIndex && canStage(path, entry) && isRuntimeIgnored(path, rules))) {
         index.delete(path);
         changed.push(path);
       }
@@ -908,7 +924,7 @@ export class Repository {
           && entry.stat?.dev === identityStat.dev && entry.stat.ino === identityStat.ino);
         const contentMatches = inferenceEntries.filter(entry => entry.path !== path && entry.id === id && entry.mode === mode);
         const matches = (identityMatches.length > 0 ? identityMatches : contentMatches).filter(entry =>
-          named || targets.has(entry.path) || prefixesOf(entry.path).some(prefix => replacements.has(prefix))
+          (named && !scoped) || targets.has(entry.path) || prefixesOf(entry.path).some(prefix => replacements.has(prefix))
           || lstatIfPresent(join(this.root, entry.path)) !== undefined);
         const source = inferMoveSource(this.root, path, matches, inferred);
         if (source !== undefined) {
@@ -995,7 +1011,10 @@ export class Repository {
         finally { snapshot.close(); }
       }
     }
-    return changed.sort(compareByteOrder);
+    return {
+      staged: changed.sort(compareByteOrder),
+      ...(blocked.length === 0 ? {} : { blocked: blocked.sort(compareByteOrder), remedy: "pm vcs add" }),
+    };
   }
 
   /** Read one complete private snapshot at its explicit offset without moving the shared descriptor cursor. */
@@ -3090,33 +3109,74 @@ export class Repository {
   }
 
   /**
-   * Restores named paths in the index and working tree from a revision.
+   * Restores files and folders in the index and working tree from a revision.
    *
    * Unlike a rewrite, restore moves no ref: it copies the named paths' content
    * from the revision's tree into the index and the working tree, the way
    * `stage` copies working-tree content into the index. A path absent from the
    * revision is removed.
    *
-   * @param paths - Canonical or working-tree paths to restore.
-   * @param revision - The revision to restore from.
+   * @param paths - Canonical or working-tree paths to restore. Folders select
+   *   descendants carried by the revision or current index.
+   * @param revision - The source revision. When omitted, select tracked paths from HEAD.
    * @returns The paths that were restored.
    */
-  restore(paths: readonly string[], revision: string): string[] {
+  restore(paths: readonly string[], revision?: string): string[] {
     return this.objects.withWriteLock(/** Keep the complete supported mutation inside the shared store transaction. */ () => {
       if (this.layers().length > 0) throw new ObjectStoreError("layer_restore_conflict", "Remove private layers before restoring individual paths.");
-      const normalized = paths.map((candidate) => normalizeRepoPath(this.root, candidate));
       const rules = this.ignoreRules();
-      for (const path of normalized) {
-        if (isIgnored(path, rules) || isProtectedWorktreePath(this.root, path)) {
+      const source = flattenTree(this.objects, readCommit(this.objects, this.resolve(revision ?? "HEAD")).tree);
+      const index = new Map(this.readIndex().map((entry) => [entry.path, entry]));
+      const known = new Set([...source.keys(), ...index.keys()]);
+      const view = this.view();
+      const targets = new Set<string>();
+      const folders = new Set<string>();
+      const protectedPath = (path: string, directory = false): boolean =>
+        isIgnored(path, rules, directory) || isProtectedWorktreePath(this.root, path);
+      for (const selector of this.pathSelectors(paths, [...known])) {
+        const { candidate, path, stat, children } = selector;
+        const folder = selector.folder || children;
+        if (path !== "" && protectedPath(path, folder)) {
           throw new ObjectStoreError("path_ignored", `"${path}" is protected or ignored, so it cannot be restored.`);
         }
+        const named = !folder || source.has(path);
+        if (named ? !known.has(path) && (stat === undefined || revision === undefined) : !children) {
+          throw new ObjectStoreError("path_not_found", `"${candidate}" matches no restorable file or folder. Check the path, or run pm vcs status to list available paths.`);
+        }
+        if (named) targets.add(path);
+        if (folder) folders.add(path);
       }
-      const source = flattenTree(this.objects, readCommit(this.objects, this.resolve(revision)).tree);
-      const index = new Map(this.readIndex().map((entry) => [entry.path, entry]));
-      const restored: string[] = [];
+      if (folders.size > 0) {
+        const prefixes = [...folders].map(folder => `${folder}/`);
+        for (const path of known) {
+          if ((folders.has("") || prefixes.some(prefix => path.startsWith(prefix))) && index.get(path)?.sparse !== true
+            && (view === null || viewIncludes(view, path)) && !protectedPath(path)) targets.add(path);
+        }
+      }
+      // Check the whole selection before any write. The mutation layer repeats
+      // filesystem identity checks at the point of use.
+      const retained = new Set([...index.keys()].filter(path => !targets.has(path)));
+      const writes = new Set([...targets].filter(path => source.has(path)));
+      for (const path of [...retained, ...writes]) {
+        const conflict = prefixesOf(path).find(prefix => writes.has(prefix) || (writes.has(path) && retained.has(prefix)));
+        if (conflict !== undefined) {
+          throw new ObjectStoreError("replacement_blocked", `Cannot restore both "${conflict}" and "${path}" in the index. Select the conflicting paths together in a view that includes them.`);
+        }
+      }
+      for (const path of targets) {
+        const stat = lstatWorkingPath(this.root, path);
+        if ((stat !== undefined && !stat.isFile()) || prefixesOf(path).some(prefix => {
+          const ancestor = lstatWorkingPath(this.root, prefix);
+          return ancestor !== undefined && !ancestor.isDirectory();
+        })) {
+          throw new ObjectStoreError("worktree_path_changed", "Working-tree filesystem identity changed during mutation.");
+        }
+      }
+      // Remove old descendants before restoring a file at their absent parent.
+      const restored = [...targets].sort((left, right) => Number(writes.has(left)) - Number(writes.has(right)));
       const mutation = new WorktreeMutation(this.root, CONTROL_DIRECTORY, this.objects);
       try {
-        for (const path of normalized) {
+        for (const path of restored) {
           const entry = source.get(path);
           if (entry === undefined) {
             mutation.remove(path);
@@ -3130,7 +3190,6 @@ export class Repository {
               ...(entry.conflicts === undefined ? {} : { conflicts: entry.conflicts }),
             });
           }
-          restored.push(path);
         }
         this.writeIndex([...index.values()]);
         return restored.sort();

@@ -1,7 +1,7 @@
 import "./helpers/isolate-session.ts";
 import assert from "node:assert/strict";
 import { fork, execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync, mkdirSync, linkSync, symlinkSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync, mkdirSync, linkSync, symlinkSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { PmClient } from "@unbrained/pm-cli/sdk";
@@ -57,6 +57,26 @@ test("explicit mapping wins over a misleading inode and content match, retains p
   unlinkSync(join(repo.root, "copy")); put(repo, "copy-moved", "edited copy\n");
   repo.stage(["copy-moved"], undefined, [{ fileId: copy.fileId!, path: "copy-moved" }]);
   assert.equal(repo.readIndex().find(entry => entry.path === "copy-moved")?.copiedFrom, a.fileId);
+});
+
+test("explicit move rejects unrelated working, indexed-only and root folder selectors before staging", () => {
+  const repo = fresh();
+  mkdirSync(join(repo.root, "working"));
+  mkdirSync(join(repo.root, "indexed"));
+  put(repo, "indexed/leaf", "indexed");
+  put(repo, "source", "moved");
+  repo.stage([]);
+  const original = repo.readIndex().find(entry => entry.path === "source")!;
+  const before = readFileSync(join(repo.controlDirectory, "index"));
+  renameSync(join(repo.root, "source"), join(repo.root, "dest"));
+  unlinkSync(join(repo.root, "indexed/leaf"));
+  rmSync(join(repo.root, "indexed"), { recursive: true });
+  const move = [{ path: "dest", fileId: original.fileId! }];
+  for (const folder of ["working", "indexed", "."]) {
+    assert.throws(() => repo.stage(["dest", folder], undefined, move), { code: "invalid_move_intent" });
+    assert.deepEqual(readFileSync(join(repo.controlDirectory, "index")), before);
+  }
+  assert.deepEqual(repo.stage(["dest"], undefined, move), ["dest", "source"]);
 });
 
 test("ambiguous sources and competing destinations are typed refusals before object or index publication", () => {

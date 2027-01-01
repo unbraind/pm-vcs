@@ -3,6 +3,8 @@
  * repository problem from a programming error without matching on messages.
  */
 export class ObjectStoreError extends Error {
+  /** Exit once on a repository fault, including on hosts affected by pm-cli#1957. */
+  readonly exitCode = 1;
   /** Repository faults are negative verification outcomes, including legacy decoder refusals. */
   readonly status = "unverified";
   /** Legacy discriminators remain an explicit failure boundary when no narrower budget is involved. */

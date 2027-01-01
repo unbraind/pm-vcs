@@ -55,6 +55,8 @@ export interface GitResult {
  * error. See unbraind/pm-cli#826.
  */
 export class VcsError extends Error {
+  /** Exit once on a command refusal, including on hosts affected by pm-cli#1957. */
+  readonly exitCode = 1;
   /** Stable machine-readable reason code, safe to branch on. */
   readonly code: string;
   /** What the caller should do to make the command succeed. */
