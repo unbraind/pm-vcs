@@ -3192,6 +3192,16 @@ export class Repository {
           }
           const entry = source.get(path)!;
           const content = this.workingContent(path, this.objects.read(entry.id));
+          // A tracked file that a folder brought in and that already has the wanted state is not written again:
+          // each write syncs several times, so a large folder with one edit took minutes.
+          if (!selection.get(path) && index.has(path) && stat?.isFile()) {
+            const working = readWorkingFile(this.root, path);
+            if (sameUntracked(working.content, working.executable, content, entry.mode === "100755")) {
+              writes.delete(path);
+              index.set(path, { ...entry, path, mode: entry.mode === "100755" ? "100755" : "100644" });
+              continue;
+            }
+          }
           recordNativeOutput(this.controlDirectory, this.objects, path, content, { objects: [entry.id], fileId: entry.fileId });
           if (stat?.isDirectory()) removeDirectories.push(mutation.planDirectoryReplacement(path, removals,
             directory => ignoredFolder(this.root, directory, rules, () => removalParents.has(directory))));

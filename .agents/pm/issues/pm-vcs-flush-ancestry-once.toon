@@ -1,0 +1,15 @@
+id: pm-vcs-flush-ancestry-once
+title: Each written file syncs the path up to the root about 530 times
+description: "Measured on Linux with strace: a restore of 10 changed files makes 5,580 fsync calls, 1,026 of them on / and 1,026 on /tmp, and 200 files make 99,616. A switch between two revisions that differ in 200 small files takes 15 seconds. Every step of the output registry and of the namespace destruction plan flushes the complete ancestry again, and the registry is written as a whole several times per file, so the time grows faster than the number of files."
+type: Issue
+status: open
+priority: 1
+tags: []
+created_at: "2027-01-01T15:13:44.918Z"
+updated_at: "2027-01-01T15:13:44.918Z"
+author: claude-orchestrator
+acceptance_criteria: "A switch and a restore of 200 changed small files need at most 10 sync calls per file, and the time per file does not grow with the number of files. The crash tests for publication, destruction and erasure provenance pass unchanged, and a directory entry is durable before a record refers to it."
+repro_steps: "Commit 200 files in two versions, run strace -f -c -e trace=fsync pm vcs switch REV."
+expected_result: Syncs in proportion to the changed files.
+actual_result: About 500 syncs per file.
+body: ""

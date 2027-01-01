@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { sameUntracked } from "../engine/worktree-mutation.ts";
 import { execFileSync } from "node:child_process";
 import { testEnvironment } from "./helpers/test-environment.ts";
-import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { expandPathSelectors } from "../engine/worktree.ts";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -1167,6 +1167,37 @@ test("a folder restore keeps a file that was created again after its deletion wa
   assert.deepEqual(["again", "edited"].map(name => readFileSync(join(root, "src", name), "utf8")), ["new work", "edit"]);
   assert.deepEqual(repo.restore(["src/again", "src"]), ["src/again", "src/edited"]);
   assert.deepEqual(["again", "edited"].map(name => readFileSync(join(root, "src", name), "utf8")), ["original", "original"]);
+});
+
+test("a folder restore writes only the files that differ", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const names = ["edited", "mode", "named", "same", "staged"];
+  mkdirSync(join(root, "src"));
+  for (const name of names) writeFileSync(join(root, "src", name), `original ${name}`);
+  repo.stage(["src"]);
+  repo.commit({ message: "base", author }, new Date(0));
+  const committed = repo.readIndex();
+  // "staged" has another version in the index and the committed one in the working tree.
+  writeFileSync(join(root, "src/staged"), "other");
+  repo.stage(["src/staged"]);
+  writeFileSync(join(root, "src/staged"), "original staged");
+  writeFileSync(join(root, "src/edited"), "edit");
+  chmodSync(join(root, "src/mode"), 0o755);
+  const inodes = () => Object.fromEntries(names.map(name => [name, statSync(join(root, "src", name)).ino]));
+  const before = inodes();
+  // An open handle keeps the old inode of a replaced file in use, so its number cannot be given to the new file.
+  const handles = names.map(name => openSync(join(root, "src", name), "r"));
+  try {
+    assert.deepEqual(repo.restore(["src", "src/named"]), names.map(name => `src/${name}`));
+    const after = inodes();
+    const rewritten = names.filter(name => after[name] !== before[name]);
+    assert.deepEqual(rewritten, process.platform === "win32" ? ["edited", "named"] : ["edited", "mode", "named"]);
+  } finally { handles.forEach(closeSync); }
+  for (const name of names) assert.equal(readFileSync(join(root, "src", name), "utf8"), `original ${name}`);
+  if (process.platform !== "win32") assert.equal(statSync(join(root, "src/mode")).mode & 0o111, 0);
+  assert.deepEqual(repo.readIndex().map(({ path, id, mode, fileId }) => ({ path, id, mode, fileId })), committed.map(({ path, id, mode, fileId }) => ({ path, id, mode, fileId })));
+  assert.deepEqual(repo.status().unstaged, []);
 });
 
 test("restore removes an exact HEAD-only or index-only file absent from the source", () => {
