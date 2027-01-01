@@ -6,6 +6,11 @@
 
 - Follow up on native folder staging ([pm-vcs-folder-staging-followups](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-folder-staging-followups.toon))
 - Expand folder selectors in native restore ([pm-vcs-restore-folder](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-restore-folder.toon))
+
+## 2027.1.1 - 2027-01-01
+
+### Fixed
+
 - Fix four native item history merge edge cases ([pm-vcs-history-merge-edge-cases](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-history-merge-edge-cases.toon))
 - Stage directory-to-file replacements without losing descendant index entries ([pm-vcs-stage-directory-file](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-stage-directory-file.toon))
 - pm vcs add with a folder stages nothing and reports success ([pm-vcs-add-folder](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-add-folder.toon))

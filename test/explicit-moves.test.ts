@@ -203,8 +203,8 @@ test("OS processes preserve disjoint declared moves and refuse a competing claim
   const competitors = [1, 2].map(n => worker(repo, [{ path: `choice-${n}`, fileId: originals[0].fileId! }]));
   await Promise.all(competitors.map(child => child.ready)); competitors.forEach(child => child.child.send("go"));
   const results = await Promise.all(competitors.map(child => child.done));
-  assert.equal(results.filter(result => result.reply?.ok).length, 1);
-  assert.equal(results.filter(result => result.reply?.code === "invalid_move_intent").length, 1);
+  // One message with both replies says more than a count when a busy host changes the outcome.
+  assert.deepEqual(results.map(result => result.reply?.ok ? "ok" : result.reply?.code ?? result.signal ?? result.code).sort(), ["invalid_move_intent", "ok"]);
   assert.equal(repo.readIndex().filter(entry => entry.fileId === originals[0].fileId).length, 1);
 });
 
