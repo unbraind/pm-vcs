@@ -27,6 +27,7 @@ import type { HistoryMergeWarning } from "./item-history-merge.ts";
 import { closeSync, fstatSync, existsSync, mkdirSync, readSync, openSync, readdirSync, realpathSync, lstatSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes, type KeyObject } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   type Commit,
@@ -3130,6 +3131,17 @@ export class Repository {
     return targets;
   }
 
+  /** Whether a working file already has these bytes and this execute bit. The size decides first. A file that cannot be read counts as different, because the write replaces it without reading it and repeats the identity checks. */
+  private holds(path: string, size: number, content: Buffer, executable: boolean): boolean {
+    if (size !== content.length) return false;
+    try {
+      const working = readWorkingFile(this.root, path);
+      return sameUntracked(working.content, working.executable, content, executable);
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Restores files and folders in the index and working tree from a revision.
    *
@@ -3192,6 +3204,12 @@ export class Repository {
           }
           const entry = source.get(path)!;
           const content = this.workingContent(path, this.objects.read(entry.id));
+          // Each write syncs several times, so a large folder with one edit took minutes. A tracked file that a folder
+          // brought in stays when nothing would change, neither in the index nor in the working tree.
+          if (!selection.get(path) && stat?.isFile() && sameIndexEntry(index.get(path), restoredEntry(path, entry)) && this.holds(path, Number(stat.size), content, entry.mode === "100755")) {
+            writes.delete(path);
+            continue;
+          }
           recordNativeOutput(this.controlDirectory, this.objects, path, content, { objects: [entry.id], fileId: entry.fileId });
           if (stat?.isDirectory()) removeDirectories.push(mutation.planDirectoryReplacement(path, removals,
             directory => ignoredFolder(this.root, directory, rules, () => removalParents.has(directory))));
@@ -3212,7 +3230,7 @@ export class Repository {
           const entry = source.get(path)!;
           const content = this.workingContent(path, this.objects.read(entry.id));
           mutation.write(path, content, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId }, createOnly.has(path));
-          index.set(path, { ...entry, path, mode: entry.mode === "100755" ? "100755" : "100644" });
+          index.set(path, restoredEntry(path, entry));
         }
         this.writeIndex([...index.values()]);
         return targets.sort();
@@ -3222,6 +3240,16 @@ export class Repository {
     });
   }
 
+}
+
+/** The index entry that a restore gives a path, without the stat that writing the index adds. */
+function restoredEntry(path: string, source: Omit<IndexEntry, "path" | "mode"> & { readonly mode: string }): IndexEntry {
+  return { ...source, path, mode: source.mode === "100755" ? "100755" : "100644" };
+}
+
+/** Whether the index already holds an entry, compared as a whole, so provenance, conflicts and the sparse mark count too. */
+function sameIndexEntry(current: IndexEntry | undefined, wanted: IndexEntry): boolean {
+  return current !== undefined && isDeepStrictEqual({ ...current, stat: undefined }, { ...wanted, stat: undefined });
 }
 
 /** How far a reset reaches: the ref, the index, or the working tree. */

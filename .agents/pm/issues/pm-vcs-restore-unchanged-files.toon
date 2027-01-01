@@ -1,0 +1,26 @@
+id: pm-vcs-restore-unchanged-files
+title: "A folder restore writes every file again, also the unchanged ones"
+description: "pm vcs restore FOLDER writes each tracked file of the folder again, and each write syncs several times. With 800 files and one edit it ran longer than 110 seconds. Folder restore is on main since pull request 337 and not in a release yet."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2027-01-01T15:13:44.041Z"
+updated_at: "2027-01-01T16:00:45.486Z"
+closed_at: "2027-01-01T15:14:02.929Z"
+completed_at: "2027-01-01T15:14:02.929Z"
+author: claude-orchestrator
+acceptance_criteria: "A folder restore writes only files whose content or execute bit differs. A file that is named itself is still written and recorded, and untracked files stay protected."
+repro_steps: "Commit 800 small files in src, edit one, run pm vcs restore src."
+resolution: "A tracked file that a folder or a whole revision brings in is skipped only when the index already has the whole entry of the revision, with FileId, copy source and conflicts, and the file has its bytes and execute bit. Every other file takes the full write path with its erasure and identity checks."
+expected_result: A restore takes about the time of the changed files.
+actual_result: "800 files with one edit: about 2 seconds instead of more than 110."
+files[3]{path,scope}:
+  docs/working-tree-mutations.md,project
+  engine/repo.ts,project
+  test/rewrite.test.ts,project
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-name-pattern='writes only the files that differ' test/rewrite.test.ts,project,claude-orchestrator,"2027-01-01T15:14:01.470Z",local_mutation,fix/restore-unchanged-files
+  node --test --test-name-pattern='a folder restore (records the identity|brings back the copy source|refuses an unreadable file)' test/rewrite.test.ts,project,claude-orchestrator,"2027-01-01T16:00:44.020Z",local_mutation,fix/restore-unchanged-files
+close_reason: "Four new tests cover it: unchanged files keep their inode, a file with equal bytes and another FileId is recorded, a lost copy source comes back, and an unreadable file is refused like before. The first fails on main, the second and third fail with earlier versions of this change. 176 tests of restore, commands, control folders, erasure provenance and attribution pass."
+body: ""

@@ -17,10 +17,14 @@ individually can also be removed when only HEAD tracks them. A revision without
 selectors restores exactly its own files. Before the first write, restore checks
 for overlapping paths, retained children and untracked files with different bytes.
 A file that was created again after its deletion was staged counts as untracked.
+A tracked file found through a folder or a whole revision is skipped only when nothing
+would change: the index already has the whole entry of the revision, with its FileId, copy
+source and conflicts, and the file has its bytes and its execute bit. Windows has no execute
+bit to compare. Every other file takes the full write path.
 Restore validates replacement content before removing working files. An untracked
 file found through a folder is left alone when its bytes and its execute bit match;
-with another execute bit it is refused like one with other bytes. A file named
-individually is always replaced.
+with another execute bit it is refused like one with other bytes. On Windows the
+bytes alone decide. A file named individually is always replaced.
 A retained child or an ignored empty directory blocks a directory-to-file change.
 A file-to-directory change requires at least one selected replacement file.
 
