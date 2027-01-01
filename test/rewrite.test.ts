@@ -10,6 +10,7 @@ import "./helpers/isolate-session.ts";
 // halfway through changes no ref and no file.
 
 import assert from "node:assert/strict";
+import { sameUntracked } from "../engine/worktree-mutation.ts";
 import { execFileSync } from "node:child_process";
 import { testEnvironment } from "./helpers/test-environment.ts";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -1303,7 +1304,7 @@ test("restore guards the existing missing-object refusal and reads the replaceme
   assert.deepEqual(repo.readIndex(), before);
 });
 
-test("restore applies the historical execute bit to equal untracked bytes without changing a hardlink peer", { skip: process.platform === "win32" }, () => {
+test("a folder restore refuses an untracked file with equal bytes and another execute bit", { skip: process.platform === "win32" }, () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
   mkdirSync(join(root, "src"));
@@ -1314,13 +1315,23 @@ test("restore applies the historical execute bit to equal untracked bytes withou
   rmSync(path);
   repo.stage(["src"]);
   repo.commit({ message: "removed", author }, new Date(1));
-  writeFileSync(join(root, "local"), "program", { mode: 0o644 });
+  writeFileSync(join(root, "local"), "program", { mode: 0o600 });
   linkSync(join(root, "local"), path);
-  assert.deepEqual(repo.restore(["src"], old), ["src/run"]);
-  assert.equal(readFileSync(path, "utf8"), "program");
+  const { ino, mode } = statSync(path);
+  assert.throws(() => repo.restore(["src"], old), { code: "restore_would_overwrite_untracked", message: /src\/run/ });
+  assert.deepEqual([statSync(path).ino, statSync(path).mode], [ino, mode]);
+
+  assert.deepEqual(repo.restore(["src/run"], old), ["src/run"]);
   assert.equal(statSync(path).mode & 0o100, 0o100);
-  assert.equal(statSync(join(root, "local")).mode & 0o100, 0);
+  assert.equal(statSync(join(root, "local")).mode, mode);
   assert.equal(repo.readIndex()[0].mode, "100755");
+});
+
+test("equal bytes are enough on Windows, which has no execute bit", () => {
+  const bytes = Buffer.from("program");
+  assert.equal(sameUntracked(bytes, false, bytes, true, "win32"), true);
+  assert.equal(sameUntracked(bytes, false, bytes, true, "linux"), false);
+  assert.equal(sameUntracked(bytes, true, Buffer.from("other"), true, "linux"), false);
 });
 
 test("restore refuses a file replacement over an ignored empty child directory", () => {

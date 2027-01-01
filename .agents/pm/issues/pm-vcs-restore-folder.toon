@@ -6,14 +6,14 @@ status: closed
 priority: 2
 tags: []
 created_at: "2027-01-01T00:28:52.950Z"
-updated_at: "2027-01-01T04:40:35.723Z"
+updated_at: "2027-01-01T05:05:39.683Z"
 closed_at: "2027-01-01T04:40:35.705Z"
 completed_at: "2027-01-01T04:40:35.705Z"
 author: codex-agent
 resolution: "One selection for files and folders, checked completely before the first write."
 expected_result: pm vcs restore src restores the tracked files below src and keeps other files.
 actual_result: "Checked with the packed build: changed and deleted files come back, untracked files stay, collisions are refused."
-comments[8]{created_at,author,text}:
+comments[9]{created_at,author,text}:
   "2027-01-01T03:00:15.441Z",codex-agent,"Implement folder restore with the shared add selector, then verify worktree and index behavior through the engine, SDK harness, and packed CLI."
   "2027-01-01T03:31:57.824Z",codex-agent,"The engine and SDK checks cover revision-only and indexed-only folders, root selection, sparse/ignored/protected entries, and unmatched selectors before worktree or index writes. The linked run passed six tests. The packed CLI restored src/deep/nested and src/file, preserved an untracked descendant, and returned path_not_found for a mixed valid and missing selection. A lone matching revision retains precedence."
   "2027-01-01T03:48:09.589Z",codex-agent,"PR 337 review identified explicit untracked-file deletion, staged file-to-folder restoration, and the missing single-file shorthand documentation. The correction refuses untracked selectors for every source and includes the eligible indexed ancestor in a folder restore. Crash-atomic worktree/index publication is tracked in pm-vcs-restore-recovery."
@@ -22,6 +22,7 @@ comments[8]{created_at,author,text}:
   "2027-01-01T04:11:20.302Z",codex-agent,"Final focused run: 90 tests passed, zero skipped or failed. The 100,000-leaf selector regression completed in 1.76 seconds against a 30-second ceiling. c8 exercised all 168 changed statements, 11 functions and 150 branches. All three linked commands passed. The previous packed build overwrote both sentinel files. The corrected tarball named the untracked collision before the first write and preserved both byte sequences. The explicit file remedy succeeded. Typecheck, lint, duplicate detection, docstrings and test compilation passed."
   "2027-01-01T04:19:28.191Z",codex-agent,"The single five-minute check found four additional silent failures: an excluded replacement subtree can leave only a deletion selected; a missing replacement payload can be discovered after deleting edits; matching historical bytes can retain the wrong executable mode; and empty ignored directories can be removed. Cover each before pushing the safety corrections."
   "2027-01-01T04:23:53.065Z",codex-agent,"The four additional disk tests all failed on the previous reviewed tip and passed after the correction. Three also failed on main; the missing-object case guards existing behavior. Final focused run: 110 passed, zero failed or skipped; cumulative review diff c8 measured 182/182 statements, 11/11 functions and 163/163 branches. All four tracker commands passed. In the packed CLI, an equal-byte executable restored to 755 while its hardlink peer stayed 644. An excluded replacement returned replacement_blocked and preserved the edited file. The four transport probes again sent each request once. Typecheck, lint, duplicate detection, docstrings and test compilation passed."
+  "2027-01-01T05:05:39.679Z",claude-orchestrator,"An untracked file with equal bytes and another execute bit is refused like one with other bytes. It is never replaced, so its permissions, links and Windows streams stay."
 files[7]{path,scope}:
   engine/repo.ts,project
   engine/worktree-mutation.ts,project

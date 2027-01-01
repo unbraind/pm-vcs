@@ -113,7 +113,7 @@ import {
   sameFileIdentity,
 } from "./worktree.ts";
 
-import { WorktreeMutation, untrackedRestoreError } from "./worktree-mutation.ts";
+import { WorktreeMutation, sameUntracked, untrackedRestoreError } from "./worktree-mutation.ts";
 
 /** A selected directory is not an indexable leaf. A directory replacing a selected leaf is a race. */
 const STAGING_DESCRIPTOR_OUTCOME = {
@@ -3198,7 +3198,10 @@ export class Repository {
           // A file that came back after its deletion was staged is untracked, although HEAD has its path.
           if (!selection.get(path) && !index.has(path)) {
             createOnly.add(path);
-            if (stat?.isFile() && !readWorkingFile(this.root, path).content.equals(content)) collisions.push(path);
+            if (stat?.isFile()) {
+              const working = readWorkingFile(this.root, path);
+              if (!sameUntracked(working.content, working.executable, content, entry.mode === "100755")) collisions.push(path);
+            }
           }
         }
         if (collisions.length > 0) throw untrackedRestoreError(collisions.sort(compareByteOrder));

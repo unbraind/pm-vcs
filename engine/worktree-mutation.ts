@@ -16,6 +16,11 @@ export function untrackedRestoreError(paths: readonly string[]): ObjectStoreErro
     `Restore would overwrite ${count} untracked ${count === 1 ? "file" : "files"}: ${paths.slice(0, 10).join(", ")}. Name each file itself to restore it, or move it away.`);
 }
 
+/** Whether an untracked file is already what a restore would write. Windows has no execute bit to compare. */
+export function sameUntracked(current: Buffer, executable: boolean, wanted: Buffer, wantedExecutable: boolean, platform: NodeJS.Platform = process.platform): boolean {
+  return current.equals(wanted) && (platform === "win32" || executable === wantedExecutable);
+}
+
 /** Captured directory identity and address, with a retained descriptor on the pinned backend. */
 interface Directory {
   readonly fd: number | undefined;
@@ -167,7 +172,7 @@ export class WorktreeMutation {
   private unlink(parent: { path: string; address: string }, stat: BigIntStats, erasure = false): void {
     this.verifyLeaf(parent, stat, erasure);
     try {
-      durability.unlink(parent.address, stat);
+      durability.unlink(parent.address);
     } catch (error) {
       this.destructiveFailure(error);
     }
@@ -191,12 +196,10 @@ export class WorktreeMutation {
     if (before !== undefined) {
       if (!before.isFile()) this.changed();
       if (createOnly) {
-        if (!readRegularFile(parent.address, before, before).content.equals(content)) {
-          throw untrackedRestoreError([path]);
-        }
+        const current = readRegularFile(parent.address, before, before).content;
+        if (!sameUntracked(current, (before.mode & 0o100n) !== 0n, content, (mode & 0o100) !== 0)) throw untrackedRestoreError([path]);
         this.verifyLeaf(parent, before);
-        // Preserve matching inodes unless applying the tracked execute bit needs a private replacement.
-        if (Number(before.mode & 0o100n) === (mode & 0o100)) return;
+        return;
       }
       this.unlink(parent, before);
     }
