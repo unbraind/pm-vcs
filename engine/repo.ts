@@ -738,10 +738,10 @@ export class Repository {
   private stageTargets(paths: readonly string[], index: ReadonlyMap<string, IndexEntry>, rules: IgnoreRules, moves: readonly MoveIntent[], layers: ReadonlySet<string>, canStage: (path: string) => boolean): { targets: Map<string, boolean>; sanitizeIndex: boolean; scoped: boolean } {
     const targets = new Map<string, boolean>();
     let hasReplacement = false;
-    const folders = new Set<string>(paths.length === 0 ? [""] : []);
+    const folders = new Set<string>();
     const ignoredFolders = new Set<string>();
     const indexedPaths = [...index.keys()];
-    for (const { candidate, path, stat, children, folder } of this.pathSelectors(paths, indexedPaths)) {
+    for (const { candidate, path, stat, children, folder } of this.pathSelectors(paths.length === 0 ? ["."] : paths, indexedPaths)) {
       if (folder) {
         if (moves.length > 0) throw new ObjectStoreError("invalid_move_intent", "A declared move requires file paths. Stage folders separately without --file-id.");
         if (path !== "") {
@@ -3134,22 +3134,21 @@ export class Repository {
       const protectedPath = (path: string, directory = false): boolean =>
         isIgnored(path, rules, directory) || isProtectedWorktreePath(this.root, path);
       for (const selector of this.pathSelectors(paths, [...known])) {
-        const { candidate, path, stat, children } = selector;
+        const { candidate, path, children } = selector;
         const folder = selector.folder || children;
         if (path !== "" && protectedPath(path, folder)) {
           throw new ObjectStoreError("path_ignored", `"${path}" is protected or ignored, so it cannot be restored.`);
         }
-        const named = !folder || source.has(path);
-        if (named ? !known.has(path) && (stat === undefined || revision === undefined) : !children) {
+        if (!known.has(path) && !children) {
           throw new ObjectStoreError("path_not_found", `"${candidate}" matches no restorable file or folder. Check the path, or run pm vcs status to list available paths.`);
         }
-        if (named) targets.add(path);
+        if (!folder || source.has(path)) targets.add(path);
         if (folder) folders.add(path);
       }
       if (folders.size > 0) {
         const prefixes = [...folders].map(folder => `${folder}/`);
         for (const path of known) {
-          if ((folders.has("") || prefixes.some(prefix => path.startsWith(prefix))) && index.get(path)?.sparse !== true
+          if ((folders.has("") || folders.has(path) || prefixes.some(prefix => path.startsWith(prefix))) && index.get(path)?.sparse !== true
             && (view === null || viewIncludes(view, path)) && !protectedPath(path)) targets.add(path);
         }
       }
@@ -3157,29 +3156,32 @@ export class Repository {
       // filesystem identity checks at the point of use.
       const retained = new Set([...index.keys()].filter(path => !targets.has(path)));
       const writes = new Set([...targets].filter(path => source.has(path)));
+      const removals = new Set([...targets].filter(path => !writes.has(path)));
       for (const path of [...retained, ...writes]) {
         const conflict = prefixesOf(path).find(prefix => writes.has(prefix) || (writes.has(path) && retained.has(prefix)));
         if (conflict !== undefined) {
           throw new ObjectStoreError("replacement_blocked", `Cannot restore both "${conflict}" and "${path}" in the index. Select the conflicting paths together in a view that includes them.`);
         }
       }
+      const directories = new Set<string>();
       for (const path of targets) {
         const stat = lstatWorkingPath(this.root, path);
-        if ((stat !== undefined && !stat.isFile()) || prefixesOf(path).some(prefix => {
+        if (stat?.isDirectory() && removals.has(path)) directories.add(path);
+        if ((stat !== undefined && !stat.isFile() && !directories.has(path)) || prefixesOf(path).some(prefix => {
           const ancestor = lstatWorkingPath(this.root, prefix);
-          return ancestor !== undefined && !ancestor.isDirectory();
+          return ancestor !== undefined && !ancestor.isDirectory() && !(removals.has(prefix) && ancestor.isFile());
         })) {
           throw new ObjectStoreError("worktree_path_changed", "Working-tree filesystem identity changed during mutation.");
         }
       }
       // Remove old descendants before restoring a file at their absent parent.
-      const restored = [...targets].sort((left, right) => Number(writes.has(left)) - Number(writes.has(right)));
+      const restored = [...removals].sort(compareByteOrder).concat([...writes]);
       const mutation = new WorktreeMutation(this.root, CONTROL_DIRECTORY, this.objects);
       try {
         for (const path of restored) {
           const entry = source.get(path);
           if (entry === undefined) {
-            mutation.remove(path);
+            if (!directories.has(path)) mutation.remove(path);
             index.delete(path);
           } else {
             const content = this.workingContent(path, this.objects.read(entry.id));

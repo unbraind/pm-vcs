@@ -620,15 +620,37 @@ test("restore preflights every selector and leaves a file blocking a source fold
   commitFile(repo, "docs/file.txt", "original", "second", new Date(1));
   rmSync(join(root, "docs"), { recursive: true });
   writeFileSync(join(root, "docs"), "untracked file");
+  writeFileSync(join(root, "untracked.txt"), "keep me");
   writeFileSync(join(root, "a.txt"), "working edit");
   repo.stage(["a.txt"]);
   const before = repo.readIndex();
-  for (const [path, code] of [["missing", "path_not_found"], ["docs", "worktree_path_changed"]]) {
+  for (const [path, code] of [["missing", "path_not_found"], ["untracked.txt", "path_not_found"], ["docs", "worktree_path_changed"]]) {
     assert.throws(() => repo.restore(["a.txt", path], "HEAD"), { code, exitCode: 1 });
     assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "working edit");
     assert.deepEqual(repo.readIndex(), before);
   }
   assert.equal(readFileSync(join(root, "docs"), "utf8"), "untracked file");
+  assert.equal(readFileSync(join(root, "untracked.txt"), "utf8"), "keep me");
+});
+
+test("restore replaces a tracked file with its earlier folder and preserves unrelated children", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "docs"));
+  const first = commitFile(repo, "docs/nested", "child", "directory", new Date(0));
+  rmSync(join(root, "docs"), { recursive: true });
+  commitFile(repo, "docs", "replacement", "file", new Date(1));
+  const replacement = repo.readIndex();
+
+  assert.deepEqual(repo.restore(["docs"], first), ["docs", "docs/nested"]);
+  assert.equal(readFileSync(join(root, "docs/nested"), "utf8"), "child");
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["docs/nested"]);
+
+  repo.writeIndex(replacement);
+  writeFileSync(join(root, "docs/keep"), "untracked");
+  assert.deepEqual(repo.restore(["docs"], first), ["docs", "docs/nested"]);
+  assert.equal(readFileSync(join(root, "docs/keep"), "utf8"), "untracked");
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["docs/nested"]);
 });
 
 test("restore root respects the sparse view, ignore rules and protected aliases", () => {

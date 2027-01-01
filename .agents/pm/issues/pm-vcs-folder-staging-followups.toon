@@ -6,12 +6,13 @@ status: in_progress
 priority: 2
 tags[1]: "gh:unbraind/pm-cli#1957"
 created_at: "2027-01-01T01:10:48.973Z"
-updated_at: "2027-01-01T03:32:20.591Z"
+updated_at: "2027-01-01T03:49:39.249Z"
 author: codex-agent
-comments[3]{created_at,author,text}:
+comments[4]{created_at,author,text}:
   "2027-01-01T02:37:49.557Z",claude-orchestrator,"Left from the review of #336: add <folder> also removes index entries outside the folder when they became aliases or control state, as on main (comment 5114090869). Name them in an optional blocked list with the remedy pm vcs add instead. The other two points, add without a path over a replaced folder and hidden children as the source of a move, are solved in #336."
   "2027-01-01T03:00:10.090Z",codex-agent,"Scope from PR #336 and the restore work:\n1. Restore all paths below a folder with the same selector as add. Reject a selector that matches nothing before any write.\n2. Review comment 5114090869: folder add stages only within the selection. Report outside entries that would block commit in an optional blocked list, with pm vcs add as the remedy. Preserve cleanup by unscoped add.\n3. Review comment 5114298465: reject folder selectors combined with move intent as invalid_move_intent in the engine.\n4. Review comment 5114294043: repair the stale pm-vcs-add-folder test title and verify that each linked name pattern for the items closed by #336 matches a test.\n5. Give package errors numeric exitCode values through ObjectStoreError and VcsError, preserving existing exit values. Compare packed main and candidate against a loopback connection reset for push, review update, lease acquire and clone, recording messages and request counts for unbraind/pm-cli#1957."
   "2027-01-01T03:32:05.255Z",codex-agent,"The linked run passed five tests. Packed main repeated each failing operation twice; packed candidate kept exit status 1 and unreachable_remote while sending one advertisement and one operation request for push, review update, lease acquire, and clone. Clone reuses its first advertisement. Scoped add reports outside blockers, and unscoped add cleans them. The 41-test focused run covered all 153 changed production statements, 13 functions and 115 branches. All ten new regression scenarios failed on main."
+  "2027-01-01T03:48:12.287Z",codex-agent,"PR 337 review identified an omitted path list as another root selection that must refuse a move intent. Protected indexed descendants within a selected folder still stage their deletion. Protected indexed paths outside the selection remain listed as blockers, covered by the same SDK regression."
 files[16]{path,scope}:
   engine/object-error.ts,project
   engine/repo.ts,project

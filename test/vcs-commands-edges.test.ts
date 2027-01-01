@@ -137,7 +137,7 @@ test("vcs restore accepts a folder alone or after a revision and refuses unmatch
   writeFileSync(join(root, "src/keep"), "untracked");
   assert.match((await run("vcs restore", ["HEAD", "src", "missing"])).errorMessage ?? "", /"missing" matches no/);
   assert.equal(readFileSync(join(root, "src/file"), "utf8"), "edited");
-  for (const args of [["src"], ["HEAD", join(root, "src"), "src/file"]]) {
+  for (const args of [["src"], ["HEAD", join(root, "src"), "src/file"], ["src/file"]]) {
     assert.deepEqual((await run("vcs restore", args)).result, { ok: true, restored: ["src/file"] });
     assert.equal(readFileSync(join(root, "src/file"), "utf8"), "base");
     writeFileSync(join(root, "src/file"), "edited again");

@@ -63,20 +63,23 @@ test("explicit move rejects unrelated working, indexed-only and root folder sele
   const repo = fresh();
   mkdirSync(join(repo.root, "working"));
   mkdirSync(join(repo.root, "indexed"));
+  mkdirSync(join(repo.root, "dest"));
   put(repo, "indexed/leaf", "indexed");
+  put(repo, "dest/old", "old destination child");
   put(repo, "source", "moved");
   repo.stage([]);
   const original = repo.readIndex().find(entry => entry.path === "source")!;
   const before = readFileSync(join(repo.controlDirectory, "index"));
+  rmSync(join(repo.root, "dest"), { recursive: true });
   renameSync(join(repo.root, "source"), join(repo.root, "dest"));
   unlinkSync(join(repo.root, "indexed/leaf"));
   rmSync(join(repo.root, "indexed"), { recursive: true });
   const move = [{ path: "dest", fileId: original.fileId! }];
-  for (const folder of ["working", "indexed", "."]) {
-    assert.throws(() => repo.stage(["dest", folder], undefined, move), { code: "invalid_move_intent" });
+  for (const targets of [["dest", "working"], ["dest", "indexed"], ["dest", "."], []]) {
+    assert.throws(() => repo.stage(targets, undefined, move), { code: "invalid_move_intent" });
     assert.deepEqual(readFileSync(join(repo.controlDirectory, "index")), before);
   }
-  assert.deepEqual(repo.stage(["dest"], undefined, move), ["dest", "source"]);
+  assert.deepEqual(repo.stage(["dest"], undefined, move), ["dest", "dest/old", "source"]);
 });
 
 test("ambiguous sources and competing destinations are typed refusals before object or index publication", () => {
