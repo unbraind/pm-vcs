@@ -582,8 +582,9 @@ checkout, restore or sparse-view changes, and empty control directories survive 
 Filesystem aliases are fenced before content access: ancestor symlinks are never
 traversed, and materialization and restore never overwrite a leaf symlink. Staging can
 record an ordinary direct leaf link as target text; control targets, dangling control
-aliases and link chains are excluded. These protections cannot be negated. Naming a
-protected file explicitly with add or restore produces a `path_ignored` refusal.
+aliases and link chains are excluded. These protections cannot be negated. Naming an
+ignored or protected file or folder explicitly with add produces a `path_ignored` refusal.
+Restore refuses explicitly named protected paths with the same code.
 
 On Linux with available procfs descriptor paths, materialization, restore and pruning
 pin directories across concurrent ancestor replacement. Other platforms, and Linux

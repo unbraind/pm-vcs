@@ -391,7 +391,8 @@ export function listWorkingTree(root: string, controlDirectory: string, rules: I
       if (entry.name.toLowerCase() === controlDirectory.toLowerCase()) continue;
       const absolute = join(directory, entry.name);
       const path = relative(root, absolute).split(sep).join("/");
-      if (scopes !== undefined && !scopes.some(folder => path === folder || path.startsWith(`${folder}/`) || folder.startsWith(`${path}/`))) continue;
+      if (scopes !== undefined && !scopes.some(folder => path === folder || path.startsWith(`${folder}/`)
+        || (entry.isDirectory() && folder.startsWith(`${path}/`)))) continue;
       // Only immutable tool-owned fences can prune a directory: project patterns can be negated.
       if (entry.isDirectory() && (isPrunableDirectory(entry.name) || isInstallationRuntimePath(path))) continue;
       try {

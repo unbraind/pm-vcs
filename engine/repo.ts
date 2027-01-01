@@ -706,9 +706,21 @@ export class Repository {
     return this.objects.withWriteLock(/** Hold layer masking and payload publication in one transaction. */ () => this.stageLocked(paths, read, moves));
   }
 
+  /** Give explicit selectors the same staging refusal and remedy. */
+  private ignoredStagePath(path: string, rules: IgnoreRules, directory = false): ObjectStoreError {
+    return new ObjectStoreError(
+      "path_ignored",
+      `"${path}" is ignored, so it cannot be staged. `
+      + (isRuntimeIgnored(path, rules, directory)
+        ? "PM runtime state cannot be tracked. Stage item records and history instead."
+        : "Control state and filesystem aliases cannot be re-included; otherwise adjust .pmvcsignore or stage an allowed path."),
+    );
+  }
+
   /** Expand folders into bulk targets while retaining the refusal rules for named files. */
-  private stageTargets(paths: readonly string[], index: ReadonlyMap<string, IndexEntry>, rules: IgnoreRules, moves: readonly MoveIntent[], layers: ReadonlySet<string>): { targets: Map<string, boolean>; sanitizeIndex: boolean } {
+  private stageTargets(paths: readonly string[], index: ReadonlyMap<string, IndexEntry>, rules: IgnoreRules, moves: readonly MoveIntent[], layers: ReadonlySet<string>): { targets: Map<string, boolean>; replacements: Set<string>; sanitizeIndex: boolean } {
     const targets = new Map<string, boolean>();
+    const replacements = new Set<string>();
     const folders = new Set<string>(paths.length === 0 ? [""] : []);
     const indexedPaths = [...index.keys()];
     for (const candidate of paths) {
@@ -716,9 +728,13 @@ export class Repository {
       const stat = path === "" ? undefined : lstatWorkingPath(this.root, path);
       const indexedFolder = indexedPaths.some(entry => entry.startsWith(`${path}/`));
       const folder = path === "" || stat?.isDirectory() === true || (stat === undefined && indexedFolder);
-      if (folder && moves.length > 0) throw new ObjectStoreError("invalid_move_intent", "--file-id requires one existing destination file.");
-      if (folder || indexedFolder) folders.add(path);
-      if (folder) continue;
+      if (folder) {
+        if (path !== "" && (isIgnored(path, rules, true) || isProtectedWorktreePath(this.root, path, true))) throw this.ignoredStagePath(path, rules, true);
+        if (moves.length > 0) throw new ObjectStoreError("invalid_move_intent", "--file-id requires one existing destination file.");
+        folders.add(path);
+        continue;
+      }
+      if (indexedFolder) replacements.add(path);
       if (moves.length === 0 && stat === undefined && !index.has(path) && !layers.has(path) && !isIgnored(path, rules) && !isProtectedWorktreePath(this.root, path, true)) {
         throw new ObjectStoreError("path_not_found", `"${candidate}" matches no working file, folder or indexed path. Check the path, or run pm vcs status to list available paths.`);
       }
@@ -734,7 +750,7 @@ export class Repository {
         if ((wholeTree || folders.has(path) || prefixes.some(prefix => path.startsWith(prefix))) && !targets.has(path)) targets.set(path, false);
       }
     }
-    return { targets, sanitizeIndex: wholeTree || folders.size === 0 };
+    return { targets, replacements, sanitizeIndex: wholeTree || (folders.size === 0 && replacements.size === 0) };
   }
 
   /** Stage selected working paths with private layers excluded before any byte is read. */
@@ -743,7 +759,7 @@ export class Repository {
     const index = new Map(originalEntries.map((entry) => [entry.path, entry]));
     const rules = this.ignoreRules();
     const layers = this.layerPaths();
-    const { targets, sanitizeIndex } = this.stageTargets(paths, index, rules, moves, layers);
+    const { targets, replacements, sanitizeIndex } = this.stageTargets(paths, index, rules, moves, layers);
     const outputs = new Map(nativeOutputs(this.controlDirectory).map(output => [output.path, output]));
     const denied = this.objects.denials();
     const view = this.view();
@@ -786,13 +802,7 @@ export class Repository {
         || denied.some(denial => denial.tombstone.fileId === index.get(path)?.fileId))) continue;
       if (isIgnored(path, rules) || isProtectedWorktreePath(this.root, path, true)) {
         if (!named) continue;
-        throw new ObjectStoreError(
-          "path_ignored",
-          `"${path}" is ignored, so it cannot be staged. `
-          + (isRuntimeIgnored(path, rules)
-            ? "PM runtime state cannot be tracked. Stage item records and history instead."
-            : "Control state and filesystem aliases cannot be re-included; otherwise adjust .pmvcsignore or stage an allowed path."),
-        );
+        throw this.ignoredStagePath(path, rules);
       }
       // Store I/O faults must escape staging, never masquerade as working-file deletion.
       const explicit = declared.get(path);
@@ -824,6 +834,7 @@ export class Repository {
         const code = (error as NodeJS.ErrnoException).code;
         const observed = code === "ENOENT" || code === "ENOTDIR" ? "missing" : code === "EISDIR" ? "directory" : undefined;
         if (declared.has(path) || observed === undefined || STAGING_DESCRIPTOR_OUTCOME[selected][observed] !== "remove") throw error;
+        replacements.delete(path);
         // A sparse entry's path is intentionally absent: its file was never in
         // this working tree's view, so the miss is not a staged deletion.
         // Deleting it here would drop out-of-view content from the next commit
@@ -926,6 +937,13 @@ export class Repository {
         for (const capture of prepare) capture(snapshot);
       }
       for (const write of publish) write();
+      // An accepted replacement leaf and its former descendants cannot share a tree.
+      if (replacements.size > 0) {
+        const prefixes = [...replacements].map(path => `${path}/`);
+        for (const path of index.keys()) {
+          if (prefixes.some(prefix => path.startsWith(prefix))) { index.delete(path); changed.push(path); }
+        }
+      }
       this.writeIndex([...index.values()]);
     } finally {
       if (snapshot !== undefined) {

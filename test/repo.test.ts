@@ -338,6 +338,35 @@ test("stage accepts root, trailing separators, absolute folders and mixed select
   assert.deepEqual(repo.stage([root, "empty"]), []);
 });
 
+test("stage refuses a directly named ignored or protected folder", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, ".git"));
+  mkdirSync(join(root, "src", "ignored"), { recursive: true });
+  mkdirSync(join(root, "src", "children"));
+  mkdirSync(join(root, ".agents", "pm", "runtime"), { recursive: true });
+  writeFileSync(join(root, ".pmvcsignore"), "src/ignored/\nsrc/children/*\n");
+  writeFileSync(join(root, "src", "ignored", "leaf"), "ignored");
+  writeFileSync(join(root, "src", "children", "leaf"), "ignored child");
+  for (const selector of [".git", ".pmvcs", "src/ignored", ".agents/pm/runtime"]) {
+    assert.throws(() => repo.stage(["src", selector]), { code: "path_ignored" });
+    assert.deepEqual(repo.readIndex(), []);
+  }
+  assert.deepEqual(repo.stage(["src", "src/children"]), []);
+});
+
+test("stage a missing indexed folder leaves its regular file ancestor alone", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "a", "b"), { recursive: true });
+  writeFileSync(join(root, "a", "b", "leaf"), "indexed");
+  repo.stage(["a"]);
+  rmSync(join(root, "a"), { recursive: true });
+  writeFileSync(join(root, "a"), "replacement outside the selector");
+  assert.deepEqual(repo.stage(["a/b"]), ["a/b/leaf"]);
+  assert.deepEqual(repo.readIndex(), []);
+});
+
 test("stage preflights every selector before reading or publishing a working file", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
@@ -424,6 +453,24 @@ test("named add replaces indexed directory descendants with a regular file", () 
   const entries = repo.readIndex();
   assert.deepEqual(entries.map(entry => entry.path), ["a"]);
   assert.equal(entries[0].fileId, before.fileId);
+});
+
+test("named add replaces a legacy tracker directory and commits its ignored deletions", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const folder = ".agents/pm";
+  const runtime = `${folder}/runtime/context-usage.jsonl`;
+  const item = `${folder}/tasks/old.toon`;
+  mkdirSync(join(root, folder), { recursive: true });
+  const id = repo.objects.write("blob", Buffer.from("legacy bytes"));
+  repo.writeIndex([runtime, item].map(path => ({ path, id, mode: "100644" })));
+  repo.commit({ message: "Legacy tracker directory", author }, new Date(0));
+  rmSync(join(root, folder), { recursive: true });
+  writeFileSync(join(root, folder), "replacement");
+  assert.deepEqual(repo.stage([folder]), [folder, runtime, item]);
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), [folder]);
+  repo.commit({ message: "Replace tracker directory", author }, new Date(1000));
+  assert.equal(repo.verify().verification.status, "verified");
 });
 
 test("stage replaces a file with symlink target text and preserves its FileId", () => {
