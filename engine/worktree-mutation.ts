@@ -167,7 +167,7 @@ export class WorktreeMutation {
   private unlink(parent: { path: string; address: string }, stat: BigIntStats, erasure = false): void {
     this.verifyLeaf(parent, stat, erasure);
     try {
-      durability.unlink(parent.address);
+      durability.unlink(parent.address, stat);
     } catch (error) {
       this.destructiveFailure(error);
     }
@@ -195,7 +195,8 @@ export class WorktreeMutation {
           throw untrackedRestoreError([path]);
         }
         this.verifyLeaf(parent, before);
-        return;
+        // Preserve matching inodes unless applying the tracked execute bit needs a private replacement.
+        if (Number(before.mode & 0o100n) === (mode & 0o100)) return;
       }
       this.unlink(parent, before);
     }
@@ -302,10 +303,11 @@ export class WorktreeMutation {
   }
 
   /** Verify that replacing a directory will remove only selected tracked leaves. */
-  planDirectoryReplacement(path: string, removals: ReadonlySet<string>): () => void {
+  planDirectoryReplacement(path: string, removals: ReadonlySet<string>, ignored: (directory: string) => boolean): () => void {
     const directories = new Set<string>();
     const visit = (directory: string): void => {
       this.verify(directory);
+      if (ignored(directory)) throw new ObjectStoreError("replacement_blocked", `Ignored directory "${directory}" blocks restoration of "${path}". Move it away first.`);
       for (const name of fs.readdirSync(this.directories.get(directory)!.address)) {
         const child = `${directory}/${name}`;
         if (this.directories.has(child)) visit(child);

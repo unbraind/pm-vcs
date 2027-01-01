@@ -6,15 +6,17 @@ status: in_progress
 priority: 2
 tags: []
 created_at: "2027-01-01T00:28:52.950Z"
-updated_at: "2027-01-01T04:11:21.338Z"
+updated_at: "2027-01-01T04:23:54.095Z"
 author: codex-agent
-comments[6]{created_at,author,text}:
+comments[8]{created_at,author,text}:
   "2027-01-01T03:00:15.441Z",codex-agent,"Implement folder restore with the shared add selector, then verify worktree and index behavior through the engine, SDK harness, and packed CLI."
   "2027-01-01T03:31:57.824Z",codex-agent,"The engine and SDK checks cover revision-only and indexed-only folders, root selection, sparse/ignored/protected entries, and unmatched selectors before worktree or index writes. The linked run passed six tests. The packed CLI restored src/deep/nested and src/file, preserved an untracked descendant, and returned path_not_found for a mixed valid and missing selection. A lone matching revision retains precedence."
   "2027-01-01T03:48:09.589Z",codex-agent,"PR 337 review identified explicit untracked-file deletion, staged file-to-folder restoration, and the missing single-file shorthand documentation. The correction refuses untracked selectors for every source and includes the eligible indexed ancestor in a folder restore. Crash-atomic worktree/index publication is tracked in pm-vcs-restore-recovery."
   "2027-01-01T03:49:35.716Z",codex-agent,"The reviewed tree passed 42 focused tests and covered all 157 changed production statements, 13 functions and 122 branches. The replacement and untracked-file regressions failed on the previously pushed commit. Packed acceptance restored a staged file replacement back to a folder, refused the untracked file with path_not_found and preserved its bytes."
   "2027-01-01T04:03:28.113Z",codex-agent,"Checked the eight review findings against the previous tip and main. The new fixtures exercise implicit collisions, exact HEAD/index-only removals, both replacement directions, ignored folder exceptions, literal spaces, revision-only selection, the prefix index, and disjoint add results."
   "2027-01-01T04:11:20.302Z",codex-agent,"Final focused run: 90 tests passed, zero skipped or failed. The 100,000-leaf selector regression completed in 1.76 seconds against a 30-second ceiling. c8 exercised all 168 changed statements, 11 functions and 150 branches. All three linked commands passed. The previous packed build overwrote both sentinel files. The corrected tarball named the untracked collision before the first write and preserved both byte sequences. The explicit file remedy succeeded. Typecheck, lint, duplicate detection, docstrings and test compilation passed."
+  "2027-01-01T04:19:28.191Z",codex-agent,"The single five-minute check found four additional silent failures: an excluded replacement subtree can leave only a deletion selected; a missing replacement payload can be discovered after deleting edits; matching historical bytes can retain the wrong executable mode; and empty ignored directories can be removed. Cover each before pushing the safety corrections."
+  "2027-01-01T04:23:53.065Z",codex-agent,"The four additional disk tests all failed on the previous reviewed tip and passed after the correction. Three also failed on main; the missing-object case guards existing behavior. Final focused run: 110 passed, zero failed or skipped; cumulative review diff c8 measured 182/182 statements, 11/11 functions and 163/163 branches. All four tracker commands passed. In the packed CLI, an equal-byte executable restored to 755 while its hardlink peer stayed 644. An excluded replacement returned replacement_blocked and preserved the edited file. The four transport probes again sent each request once. Typecheck, lint, duplicate detection, docstrings and test compilation passed."
 files[7]{path,scope}:
   engine/repo.ts,project
   engine/worktree-mutation.ts,project
@@ -23,10 +25,11 @@ files[7]{path,scope}:
   test/vcs-commands-edges.test.ts,project
   test/worktree-races.test.ts,project
   vcs-commands.ts,project
-tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-name-pattern='restore (accepts a folder|refuses a folder|expands a revision-only folder|preflights every selector|root respects|refuses a revision leaf)' test/rewrite.test.ts test/vcs-commands-edges.test.ts,project,codex-agent,"2027-01-01T03:09:55.180Z",local_mutation,fix/restore-folder
   node --test --test-name-pattern='restore replaces a tracked file with its earlier folder' test/rewrite.test.ts,project,codex-agent,"2027-01-01T03:48:05.717Z",local_mutation,fix/restore-folder
   "node --test --test-name-pattern='preflights all implicit|an exact HEAD-only|an absent indexed file|named folders honor|100,000 distinct|revision-only paths as exact|spaces in lone|an untracked arrival|preflights a special file' test/rewrite.test.ts test/vcs-commands-edges.test.ts test/worktree-races.test.ts",project,codex-agent,"2027-01-01T04:03:43.638Z",local_mutation,fix/restore-folder
+  node --test --test-name-pattern='replacement subtree is wholly excluded|reads the replacement payload|applies the historical execute bit|ignored empty child directory' test/rewrite.test.ts,project,codex-agent,"2027-01-01T04:21:03.209Z",local_mutation,fix/restore-folder
 docs[2]{path,scope}:
   docs/working-tree-mutations.md,project
   README.md,project

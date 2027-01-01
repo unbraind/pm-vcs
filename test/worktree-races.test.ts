@@ -932,7 +932,7 @@ test("restore rejects a replacement directory created after the topology snapsho
   try {
     mkdirSync(join(repo.root, "late"));
     writeFileSync(join(repo.root, "late/private"), "keep");
-    assert.throws(() => mutation.planDirectoryReplacement("late", new Set()), { code: "worktree_path_changed" });
+    assert.throws(() => mutation.planDirectoryReplacement("late", new Set(), () => false), { code: "worktree_path_changed" });
     assert.equal(readFileSync(join(repo.root, "late/private"), "utf8"), "keep");
   } finally { mutation.close(); }
 });

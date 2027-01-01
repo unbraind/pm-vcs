@@ -1,7 +1,7 @@
 import { readRegularText } from "./regular-file.ts";
 import { objectFiles, type ObjectFile } from "./object-files.ts";
 import { inferMoveSource, resolveMoveIntents, type MoveIntent, type MoveCandidate } from "./moves.ts";
-import { nativeOutputs, outputBirth } from "./native-outputs.ts";
+import { nativeOutputs, outputBirth, recordNativeOutput } from "./native-outputs.ts";
 import type { BigIntStats } from "node:fs";
 import { durability } from "./durability.ts";
 import { withPublicationLock, publicationRootIds, validatePublicationIds } from "./publication.ts";
@@ -3163,6 +3163,13 @@ export class Repository {
           throw new ObjectStoreError("replacement_blocked", `Cannot restore both "${conflict}" and "${path}" in the index. Select the conflicting paths together in a view that includes them.`);
         }
       }
+      const writeParents = new Set([...writes].flatMap(prefixesOf));
+      for (const path of source.keys()) {
+        const blocked = prefixesOf(path).find(parent => removals.has(parent) && !writeParents.has(parent));
+        if (blocked !== undefined) throw new ObjectStoreError("replacement_blocked",
+          `Cannot remove "${blocked}" because no replacement beneath it is selected. Check the view and ignore rules for "${path}".`);
+      }
+      const removalParents = new Set([...removals].flatMap(prefixesOf));
       const mutation = new WorktreeMutation(this.root, CONTROL_DIRECTORY, this.objects);
       try {
         const removeLeaves = new Set<string>();
@@ -3183,10 +3190,14 @@ export class Repository {
             if (stat?.isFile()) removeLeaves.add(path);
             continue;
           }
-          if (stat?.isDirectory()) removeDirectories.push(mutation.planDirectoryReplacement(path, removals));
+          const entry = source.get(path)!;
+          const content = this.workingContent(path, this.objects.read(entry.id));
+          recordNativeOutput(this.controlDirectory, this.objects, path, content, { objects: [entry.id], fileId: entry.fileId });
+          if (stat?.isDirectory()) removeDirectories.push(mutation.planDirectoryReplacement(path, removals,
+            directory => ignoredFolder(this.root, directory, rules, () => removalParents.has(directory))));
           if (!selection.get(path) && !index.has(path) && !head.has(path)) {
             createOnly.add(path);
-            if (stat?.isFile() && !readWorkingFile(this.root, path).content.equals(this.workingContent(path, this.objects.read(source.get(path)!.id)))) collisions.push(path);
+            if (stat?.isFile() && !readWorkingFile(this.root, path).content.equals(content)) collisions.push(path);
           }
         }
         if (collisions.length > 0) throw untrackedRestoreError(collisions.sort(compareByteOrder));
