@@ -8,6 +8,10 @@
 - Expand folder selectors in native restore ([pm-vcs-restore-folder](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-restore-folder.toon))
 - Follow up on native folder staging ([pm-vcs-folder-staging-followups](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-folder-staging-followups.toon))
 
+### Closed
+
+- Closed: Daily gated issue sync is failing ([pm-vcs-github-c1741e698b48-237](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-237.toon))
+
 ## 2027.1.1 - 2027-01-01
 
 ### Fixed
