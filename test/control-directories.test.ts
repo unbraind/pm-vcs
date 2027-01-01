@@ -71,10 +71,9 @@ test("staging and commit retain real PM records and nested source while excludin
   assert.equal(changed.some(isControlPath), false);
   assert.equal(repo.readIndex().some((entry) => entry.path === "agent-a/.pmvcs/credentials.json"), false);
   assert.equal(repo.readIndex().some((entry) => isControlPath(entry.path)), false);
-  for (const path of [".pmvcs/config.json", "agent-a/.pmvcs/credentials.json", "deep/team/.PMVCS/credentials.json", "missing/.PmVcS/file"]) {
+  for (const path of [".pmvcs/config.json", "agent-a/.pmvcs/credentials.json", "deep/team/.PMVCS/credentials.json", "deep/team/.PMVCS", "missing/.PmVcS/file"]) {
     assert.throws(() => repo.stage([path]), { code: "path_ignored" }, path);
   }
-  assert.throws(() => repo.stage(["deep/team/.PMVCS"]), { code: "path_ignored" });
   repo.commit({ message: "public source and tracker\n", author }, now);
   const committed = [...flattenTree(repo.objects, repo.headTree()).keys()];
   assert.equal(committed.some(isControlPath), false);
@@ -83,7 +82,7 @@ test("staging and commit retain real PM records and nested source while excludin
   assert.ok(readFileSync(join(child.controlDirectory, "credentials.json"), "utf8").includes("synthetic-token"));
 });
 
-test("legacy control entries cannot be committed and add removes the visible ones", () => {
+test("legacy control entries, including sparse entries, cannot be committed and add removes them", () => {
   const repo = repository();
   repo.stage([]);
   const clean = repo.readIndex();
@@ -93,12 +92,11 @@ test("legacy control entries cannot be committed and add removes the visible one
     repo.writeIndex([...clean, ...paths.map((path) => ({ path, id, mode: "100644" as const, sparse }))]);
     assert.throws(() => repo.commit({ message: "refuse private\n", author }, now), { code: "path_ignored" });
     assert.equal(repo.refs.resolveHead(), null);
-    assert.deepEqual(repo.stage([]), sparse ? [] : paths.sort());
-    assert.equal(repo.readIndex().some((entry) => isControlPath(entry.path)), sparse);
   }
   assert.equal(repo.status().staged.some((change) => isControlPath(change.path)), false);
   assert.equal(repo.status().unstaged.some((change) => isControlPath(change.path)), false);
-  repo.writeIndex(clean);
+  assert.deepEqual(repo.stage([]), paths.sort());
+  assert.equal(repo.readIndex().some((entry) => isControlPath(entry.path)), false);
   repo.commit({ message: "sanitized\n", author }, now);
   assert.equal([...flattenTree(repo.objects, repo.headTree()).keys()].some(isControlPath), false);
 });
@@ -131,8 +129,7 @@ test("symlink aliases cannot stage control content or receive writes from hostil
   const aliasPayload = repo.objects.write("blob", Buffer.from("hostile alias metadata fixture"));
   repo.writeIndex([...cleanIndex, { path: "alias/sentinel", id: aliasPayload, mode: "100644", sparse: true }]);
   assert.throws(() => repo.commit({ message: "refuse alias\n", author }, now), { code: "path_ignored" });
-  assert.ok(!repo.stage([]).includes("alias/sentinel"));
-  assert.ok(repo.readIndex().some(entry => entry.path === "alias/sentinel"));
+  assert.ok(repo.stage([]).includes("alias/sentinel"));
   const unsafe = hostileTree(repo, [...protectedPaths.filter((path) => path !== "alias"), "ordinary-link", "safe/new.txt"]);
   repo.materialize(unsafe);
   assert.equal(readFileSync(join(child.controlDirectory, "sentinel"), "utf8"), "private\n");

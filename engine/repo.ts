@@ -777,8 +777,18 @@ export class Repository {
     const canStage = (path: string, entry = index.get(path)): boolean => entry?.sparse !== true
       && (view === null || viewIncludes(view, path)) && !layers.has(path) && !deniedIdentity(entry);
     const { targets, sanitizeIndex } = this.stageTargets(paths, index, rules, moves, layers, canStage);
+    const changed: string[] = [];
+    // Control and alias entries block commits even outside the sparse view.
+    // Legacy runtime entries still follow the ordinary visibility and ownership rules.
+    for (const [path, entry] of index) {
+      if (isProtectedWorktreePath(this.root, path, true)
+        || (sanitizeIndex && canStage(path, entry) && isRuntimeIgnored(path, rules))) {
+        index.delete(path);
+        changed.push(path);
+      }
+    }
     const descendants = new Map<string, IndexEntry[]>();
-    for (const entry of originalEntries) {
+    for (const entry of index.values()) {
       for (const prefix of prefixesOf(entry.path)) {
         if (!targets.has(prefix)) continue;
         const children = descendants.get(prefix);
@@ -787,15 +797,24 @@ export class Repository {
       }
     }
     const replacements = new Set<string>();
+    const maskedDescendants = new Set<string>();
     for (const [path, children] of descendants) {
-      if ((!targets.get(path) && !canStage(path)) || isIgnored(path, rules) || isProtectedWorktreePath(this.root, path, true)) continue;
+      if (isIgnored(path, rules) || isProtectedWorktreePath(this.root, path, true)) continue;
       const stat = lstatWorkingPath(this.root, path);
       if (stat === undefined || stat.isDirectory()) continue;
+      // An excluded replacement leaf must not make its descendants look deleted.
+      if (!targets.get(path) && !canStage(path)) {
+        for (const entry of children) maskedDescendants.add(entry.path);
+        continue;
+      }
       const blocked = children.find(entry => !canStage(entry.path, entry));
       if (blocked !== undefined) {
         throw new ObjectStoreError("replacement_blocked", `Cannot stage "${path}" over "${blocked.path}", which is outside the view, owned by a private layer, or has a denied identity. Select a different destination, or widen the view or remove the layer where applicable.`);
       }
-      if (canStage(path)) replacements.add(path);
+      if (paths.length === 0) {
+        throw new ObjectStoreError("ENOTDIR", `Indexed descendants of "${path}" require a directory. Name "${path}" explicitly to stage its replacement.`);
+      }
+      replacements.add(path);
     }
     /** Both explicit and inferred identities must belong to the caller's visible, stageable scope. */
     const sourceAllowed = (source: IndexEntry): boolean => canStage(source.path, source)
@@ -811,7 +830,6 @@ export class Repository {
     let snapshot: ObjectFile | undefined;
     let snapshotBytes = 0;
     let bufferedBytes = 0;
-    const changed: string[] = [];
     for (const [path, explicit] of targets) {
       if (!explicit) continue;
       if (layers.has(path)) throw new ObjectStoreError("layer_excluded", "Private overlay paths cannot be staged; remove the layer first.");
@@ -819,22 +837,13 @@ export class Repository {
         throw new ObjectStoreError("file_obliterated", "An obliterated FileId cannot be staged again.");
       }
     }
-    // Keep legacy cleanup for whole-tree and file-only calls. A scoped folder
-    // add leaves ignored and protected descendants alone.
-    if (sanitizeIndex) {
-      for (const [path, entry] of index) {
-        if (canStage(path, entry) && (isProtectedWorktreePath(this.root, path, true)
-          || isRuntimeIgnored(path, rules))) { index.delete(path); changed.push(path); }
-      }
-    }
     for (const [path, named] of targets) {
       const allowed = canStage(path);
-      if (!named && !allowed) continue;
+      if (!named && (!allowed || maskedDescendants.has(path))) continue;
       if (isIgnored(path, rules) || isProtectedWorktreePath(this.root, path, true)) {
         if (!named) continue;
         throw this.ignoredStagePath(path, rules);
       }
-      if (!allowed) continue;
       // Store I/O faults must escape staging, never masquerade as working-file deletion.
       const explicit = declared.get(path);
       const previous = explicit ?? index.get(path);
@@ -874,9 +883,10 @@ export class Repository {
         const observed = code === "ENOENT" || code === "ENOTDIR" ? "missing" : code === "EISDIR" ? "directory" : undefined;
         if (declared.has(path) || observed === undefined || STAGING_DESCRIPTOR_OUTCOME[selected][observed] !== "remove") throw error;
         replacements.delete(path);
-        // The visibility and ownership check above permits this deletion.
+        // An explicitly named file can be read outside the view when present.
+        // Its absence does not stage a deletion of a hidden index entry.
         const existing = index.get(path);
-        if (existing !== undefined && index.delete(path)) changed.push(path);
+        if (allowed && existing !== undefined && index.delete(path)) changed.push(path);
         continue;
       }
       if (STAGING_DESCRIPTOR_OUTCOME[selected].captured !== "stage") {

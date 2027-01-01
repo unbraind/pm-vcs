@@ -269,7 +269,8 @@ test("stage refuses a replacement file that appears again after preflight", () =
   const lstat = fs.lstatSync;
   let probes = 0;
   mock.method(fs, "lstatSync", (...args: Parameters<typeof fs.lstatSync>) => {
-    if (args[0] === branch && args[1]?.throwIfNoEntry === false && ++probes === 3) return undefined;
+    // The tree walk and alias fences precede the replacement preflight's stat.
+    if (args[0] === branch && args[1]?.throwIfNoEntry === false && ++probes === 4) return undefined;
     return lstat(...args);
   });
   syncBuiltinESMExports();

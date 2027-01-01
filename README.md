@@ -574,7 +574,8 @@ still fail. The walk is a filesystem observation, not a snapshot of concurrent e
 The `.pmvcs` name is reserved at **every depth**, including a leaf entry, and in every
 case spelling (`.PMVCS`, `.PmVcS`). A parent repository tracks a child repository's source
 and PM records, while keeping the child's credentials, objects, refs and private state
-out of staging, commits and status. A whole-tree add removes visible legacy control entries from the index.
+out of staging, commits and status. Add removes legacy control and alias entries from the index,
+including outside the sparse view.
 Ordinary commits and merge continuation refuse control entries
 until they are removed. Stored trees cannot write or remove control paths through
 checkout, restore or sparse-view changes, and empty control directories survive pruning.
@@ -587,6 +588,9 @@ protected path or an ignored file explicitly with add produces a `path_ignored` 
 A named ignored folder is accepted when it has a stageable descendant. A replacement
 file is refused with `replacement_blocked` when an indexed descendant is outside the view,
 owned by a private layer, or has a denied identity.
+Name a replacement file explicitly to stage it in place of its indexed directory.
+Folder and whole-tree adds limit ordinary paths to the active sparse view. A file
+named directly can be staged outside the view when it is present.
 Restore refuses explicitly named protected paths with the same code.
 
 On Linux with available procfs descriptor paths, materialization, restore and pruning

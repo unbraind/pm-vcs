@@ -439,6 +439,40 @@ test("staging a folder with 2,000 files captures each file once", () => {
   assert.deepEqual(staged, [...reads].sort());
 });
 
+test("stage replaces an indexed file with its directory's child", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const path = join(root, "a");
+  writeFileSync(path, "old file");
+  repo.stage([]);
+
+  rmSync(path);
+  mkdirSync(path);
+  writeFileSync(join(path, "b"), "new child");
+
+  assert.deepEqual(repo.stage([]), ["a", "a/b"]);
+  const entries = repo.readIndex();
+  assert.deepEqual(entries.map(entry => entry.path), ["a/b"]);
+  assert.deepEqual(repo.objects.read(entries[0].id).payload, Buffer.from("new child"));
+});
+
+test("stage preserves the index when a directory is replaced by a file", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const path = join(root, "a");
+  mkdirSync(path);
+  writeFileSync(join(path, "b"), "old child");
+  repo.stage([]);
+  const before = repo.readIndex();
+
+  rmSync(path, { recursive: true });
+  writeFileSync(path, "new file");
+
+  // The existing alias preflight cannot traverse a/b through the new file.
+  assert.throws(() => repo.stage([]), { code: "ENOTDIR" });
+  assert.deepEqual(repo.readIndex(), before);
+});
+
 test("named add replaces an indexed file with its directory's child", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
@@ -523,6 +557,12 @@ for (const protection of ["sparse", "layer", "denied"] as const) {
       repo.writeIndex([...repo.readIndex(), { path: "source", id, mode: "100644" }]);
     }
     const before = repo.readIndex();
+    if (protection === "sparse") {
+      writeFileSync(join(root, ".pmvcsignore"), "a\n");
+      assert.throws(() => repo.stage(["a"]), { code: "path_ignored" });
+      assert.deepEqual(repo.readIndex(), before);
+      rmSync(join(root, ".pmvcsignore"));
+    }
     for (const paths of [["source", "a"], ["."]]) {
       assert.throws(() => repo.stage(paths, () => { throw new Error("read before replacement preflight"); }), {
         code: "replacement_blocked", message: /"a\/hidden".*Select a different destination/,
@@ -535,6 +575,7 @@ for (const protection of ["sparse", "layer", "denied"] as const) {
     assert.equal(repo.verify().verification.status, "verified");
     if (protection === "sparse") {
       repo.setView(["a/visible", "source"]);
+      writeFileSync(join(root, "a"), "out-of-view replacement");
       assert.deepEqual(repo.stage(["."]), []);
     }
   });
@@ -564,6 +605,28 @@ test("stage refuses nested files when the indexed ancestor is outside the view",
   const before = repo.readIndex();
   assert.throws(() => repo.stage(["a"]), { code: "replacement_blocked", message: /"a\/visible".*"a"/ });
   assert.deepEqual(repo.readIndex(), before);
+});
+
+test("named add stages an existing out-of-view file that folder and whole-tree adds skip", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "visible"));
+  mkdirSync(join(root, "outside"));
+  commitFile(repo, "visible/base", "visible", "Track visible", new Date(0));
+  const base = commitFile(repo, "outside/tracked", "tracked", "Track outside", new Date(0));
+  const outsideEntry = flattenTree(repo.objects, readCommit(repo.objects, base).tree).get("outside/tracked");
+  repo.setView(["visible/**"]);
+
+  mkdirSync(join(root, "outside"));
+  writeFileSync(join(root, "outside/new"), "outside view");
+  assert.deepEqual(repo.stage([]), []);
+  assert.deepEqual(repo.stage(["outside"]), []);
+  assert.deepEqual(repo.stage(["outside/tracked"]), []);
+  assert.deepEqual(repo.stage(["outside/new"]), ["outside/new"]);
+  const revision = repo.commit({ message: "Stage the named outside file", author }, new Date(0));
+  const entries = flattenTree(repo.objects, readCommit(repo.objects, revision).tree);
+  assert.deepEqual(entries.get("outside/tracked"), outsideEntry);
+  assert.ok(entries.has("outside/new"));
 });
 
 test("stage replaces a file with symlink target text and preserves its FileId", () => {

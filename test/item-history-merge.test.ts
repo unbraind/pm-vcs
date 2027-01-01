@@ -442,7 +442,7 @@ test("matching sealed evidence consumes each occurrence and compares every attri
   }
 });
 
-test("nested tracker records verify beside same-name documents and refuse mismatched type folders", async (t) => {
+test("nested tracker records verify beside same-name documents in either sort order", async (t) => {
   const { repo, ids: [id, otherId] } = await fixture(t, 2);
   const { objects: store } = repo;
   const tree = () => readCommit(store, repo.resolve("HEAD")).tree;
@@ -470,6 +470,7 @@ test("nested tracker records verify beside same-name documents and refuse mismat
     { folder: "research/cards", schema: { item_types: { definitions } }, settings: fileSettings },
     { folder: "research/cards", schema: definitions, settings: { ...fileSettings, item_types: { definitions: [{ name: "Task", folder: "old" }] } } },
     { folder: "research/cards", settings: { item_types: { definitions } } },
+    { folder: "decisions", settings: { item_types: { definitions: [{ name: "Task", folder: "decisions" }] } } },
     { folder: "decisions", fallback: true }, { folder: "tasks" },
     { folder: "research/cards", schema: { definitions }, duplicate: "Decision", fallback: true },
     { folder: "tasks", duplicate: "Task", fallback: true },
@@ -565,7 +566,9 @@ for (const source of ["settings", "extension"]) test(`a custom item registered b
   const item = parseItemDocument(readFileSync(join(repo.root, path), "utf8"), { format: "toon" });
   assert.deepEqual([item.metadata.type, item.metadata.priority, item.metadata.status], ["Experiment", 1, "in_progress"]);
   const history = entries(rawHistory(repo, id));
-  assert.equal(verifyHistoryEntries(history, item).ok, source === "settings");
+  const verification = verifyHistoryEntries(history, item);
+  if (source === "settings") assert.deepEqual(verification.errors, []);
+  else assert.equal(verification.ok, false);
   assertOriginals(history, first, second);
 });
 
@@ -656,23 +659,24 @@ test("clean one-sided registry files allow history reconciliation and conflicts 
   const { repo, ids, base, ours, theirs, ctx } = await divergentTrees(t, 2);
   const settings = ".agents/pm/settings.json";
   const types = ".agents/pm/schema/custom.json";
-  for (const missing of [settings, types]) for (const edited of [true, false]) {
+  for (const missing of [settings, types]) for (const change of ["added", "deleted", "delete-modify"]) {
+    const conflicted = change === "delete-modify";
     const place = (tree: string) => {
       const files = flattenTree(repo.objects, tree);
       const put = (path: string, value: unknown) => files.set(path, {
         id: repo.objects.write("blob", Buffer.from(JSON.stringify(value))), mode: "100644",
       });
       if (missing === types) put(settings, { schema: { files: { types: "schema/custom.json" } } });
-      if (tree === theirs || (edited && tree === base)) put(missing, { revision: tree });
+      if (tree === theirs || (change !== "added" && tree === base)) put(missing, { revision: conflicted ? tree : base });
       return buildTree(repo.objects, files);
     };
     for (const [left, right] of [[ours, theirs], [theirs, ours]]) {
       const trees = [place(base), place(left), place(right)] as const;
       const result = mergeTrees(ctx, ...trees);
-      assert.equal(result.conflicts.some(c => c.path === missing), edited);
-      assert.deepEqual(result.history_warnings?.map(w => w.item_id).sort(), edited ? [...ids].sort() : undefined);
+      assert.equal(result.conflicts.some(c => c.path === missing), conflicted);
+      assert.deepEqual(result.history_warnings?.map(w => w.item_id).sort(), conflicted ? [...ids].sort() : undefined);
       const legacy = mergeTrees({ ...ctx, virtualBase: true }, ...trees);
-      assert.equal(result.tree === legacy.tree, edited);
+      assert.equal(result.tree === legacy.tree, conflicted);
     }
   }
 });
