@@ -14,7 +14,7 @@ import { nativeOutputs } from "../engine/native-outputs.ts";
 import { sameUntracked } from "../engine/worktree-mutation.ts";
 import { execFileSync } from "node:child_process";
 import { testEnvironment } from "./helpers/test-environment.ts";
-import { chmodSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { expandPathSelectors } from "../engine/worktree.ts";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -1218,6 +1218,21 @@ test("a folder restore records the identity of the revision for a file with equa
   repo.restore(["src"], old);
   assert.equal(repo.readIndex()[0].fileId, first.fileId);
   assert.deepEqual(nativeOutputs(repo.controlDirectory).map(output => [output.path, output.fileId]), [["src/file", first.fileId]]);
+});
+
+test("a folder restore brings back the copy source of an unchanged file", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  commitFile(repo, "src/original", Buffer.from([0, 1, 2]).toString("latin1"), "original", new Date(0));
+  copyFileSync(join(root, "src/original"), join(root, "src/copy"));
+  repo.stage(["src"]);
+  repo.commit({ message: "copy", author }, new Date(1));
+  const committed = repo.readIndex().map(({ stat: _stat, ...entry }) => entry);
+  assert.ok(committed.some(entry => entry.copiedFrom !== undefined));
+  repo.writeIndex(committed.map(({ copiedFrom: _copiedFrom, ...entry }) => entry));
+  repo.restore(["src"]);
+  assert.deepEqual(repo.readIndex().map(({ stat: _stat, ...entry }) => entry), committed);
 });
 
 test("a folder restore refuses an unreadable file with the error of the write", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {

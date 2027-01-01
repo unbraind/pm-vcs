@@ -27,6 +27,7 @@ import type { HistoryMergeWarning } from "./item-history-merge.ts";
 import { closeSync, fstatSync, existsSync, mkdirSync, readSync, openSync, readdirSync, realpathSync, lstatSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes, type KeyObject } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   type Commit,
@@ -3205,7 +3206,7 @@ export class Repository {
           const content = this.workingContent(path, this.objects.read(entry.id));
           // Each write syncs several times, so a large folder with one edit took minutes. A tracked file that a folder
           // brought in stays when nothing would change, neither in the index nor in the working tree.
-          if (!selection.get(path) && stat?.isFile() && sameIndexEntry(index.get(path), entry) && this.holds(path, Number(stat.size), content, entry.mode === "100755")) {
+          if (!selection.get(path) && stat?.isFile() && sameIndexEntry(index.get(path), restoredEntry(path, entry)) && this.holds(path, Number(stat.size), content, entry.mode === "100755")) {
             writes.delete(path);
             continue;
           }
@@ -3229,7 +3230,7 @@ export class Repository {
           const entry = source.get(path)!;
           const content = this.workingContent(path, this.objects.read(entry.id));
           mutation.write(path, content, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId }, createOnly.has(path));
-          index.set(path, { ...entry, path, mode: entry.mode === "100755" ? "100755" : "100644" });
+          index.set(path, restoredEntry(path, entry));
         }
         this.writeIndex([...index.values()]);
         return targets.sort();
@@ -3241,9 +3242,14 @@ export class Repository {
 
 }
 
-/** Whether the index holds a source entry as it is: same object, identity and mode, and inside the sparse view. */
-function sameIndexEntry(current: IndexEntry | undefined, source: { readonly id: ObjectId; readonly mode: string; readonly fileId?: string }): boolean {
-  return current !== undefined && current.sparse !== true && current.id === source.id && current.fileId === source.fileId && current.mode === (source.mode === "100755" ? "100755" : "100644");
+/** The index entry that a restore gives a path, without the stat that writing the index adds. */
+function restoredEntry(path: string, source: Omit<IndexEntry, "path" | "mode"> & { readonly mode: string }): IndexEntry {
+  return { ...source, path, mode: source.mode === "100755" ? "100755" : "100644" };
+}
+
+/** Whether the index already holds an entry, compared as a whole, so provenance, conflicts and the sparse mark count too. */
+function sameIndexEntry(current: IndexEntry | undefined, wanted: IndexEntry): boolean {
+  return current !== undefined && isDeepStrictEqual({ ...current, stat: undefined }, { ...wanted, stat: undefined });
 }
 
 /** How far a reset reaches: the ref, the index, or the working tree. */
