@@ -23,8 +23,8 @@ source and conflicts, and the file has its bytes and its execute bit. Windows ha
 bit to compare. Every other file takes the full write path.
 Restore validates replacement content before removing working files. An untracked
 file found through a folder is left alone when its bytes and its execute bit match;
-with another execute bit it is refused like one with other bytes. A file named
-individually is always replaced.
+with another execute bit it is refused like one with other bytes. On Windows the
+bytes alone decide. A file named individually is always replaced.
 A retained child or an ignored empty directory blocks a directory-to-file change.
 A file-to-directory change requires at least one selected replacement file.
 
