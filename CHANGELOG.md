@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Follow up on native folder staging ([pm-vcs-folder-staging-followups](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-folder-staging-followups.toon))
+- Expand folder selectors in native restore ([pm-vcs-restore-folder](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-restore-folder.toon))
+
 ## 2027.1.1 - 2027-01-01
 
 ### Fixed

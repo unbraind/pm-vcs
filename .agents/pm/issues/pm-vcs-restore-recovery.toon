@@ -1,0 +1,20 @@
+id: pm-vcs-restore-recovery
+title: Recover interrupted multi-path restores
+description: "Plan recoverable publication of working-tree changes and the index for native restore. Current mutations recheck filesystem identity and publish the index last, so an I/O failure or interruption after a completed leaf mutation can leave a partly restored worktree. Follow-up to PR 337 review comment 5114507720."
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2027-01-01T03:47:35.959Z"
+updated_at: "2027-01-01T04:29:00.362Z"
+author: codex-agent
+comments[3]{created_at,author,text}:
+  "2027-01-01T04:07:47.837Z",codex-agent,"Remaining review follow-ups:\n- Recover a multi-file restore interrupted by process failure or an I/O error after the first filesystem mutation and before index publication.\n- Verify folder and junction replacement on native Windows, including separator and case handling. Current filesystem evidence comes from Linux."
+  "2027-01-01T04:19:31.362Z",codex-agent,"Additional review dispositions:\n- 5114617097: surrounding whitespace on an unambiguous revision produces an explicit unknown_revision error. Consider compatibility separately; path arguments remain literal.\n- 5114617100: status calls a recreated file untracked after a staged deletion, while restore intentionally treats a path in HEAD or the index as tracked. Consider aligning the status explanation with that restore contract."
+  "2027-01-01T04:29:00.362Z",claude-orchestrator,"From the review of #337 (comment 5114633209): if a folder takes the place of a file between the first look and the read of a create-only restore, the refusal has another error class than worktree_path_changed. Nothing is overwritten."
+files[2]{path,scope}:
+  engine/repo.ts,project
+  engine/worktree-mutation.ts,project
+docs[1]{path,scope}:
+  docs/working-tree-mutations.md,project
+body: ""

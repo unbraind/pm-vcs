@@ -432,7 +432,7 @@ test("forge fetch validates remote roots before catalog CAS", async t => {
       const before = valid[field] as string;
       const command = `vcs ${kind} fetch`;
       const handler = harness.activation.commands.handlers.find(entry => entry.command === command)!;
-      /** Call the real registered handler directly so the SDK dispatcher cannot flatten the typed error. */
+      /** Call the real registered handler to check the package error preserved as the cause. */
       const run = async (name: string) => handler.run({ command, args: [name], options: {}, global: {}, pm_root: sandbox.pmRoot, source_workspace_root: sandbox.root });
       const cases = [
         { name: "non-string id", id: 17, code: "invalid_object_id" },
@@ -449,7 +449,9 @@ test("forge fetch validates remote roots before catalog CAS", async t => {
         assert.equal(repository.objects.has("f".repeat(64)), false);
         answer = { ...valid, [field]: scenario.id };
         await assert.rejects(() => run(name), (error: unknown) => {
-          assert.ok(error instanceof ObjectStoreError); assert.equal(error.code, scenario.code); return true;
+          assert.ok(error instanceof Error && error.cause instanceof ObjectStoreError);
+          assert.equal(error.cause.code, scenario.code);
+          return true;
         });
         assert.equal(repository.refs.read(ref), before);
         assert.deepEqual(repository.operations.read(), operations);

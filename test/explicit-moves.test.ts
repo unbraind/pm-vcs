@@ -1,7 +1,7 @@
 import "./helpers/isolate-session.ts";
 import assert from "node:assert/strict";
 import { fork, execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync, mkdirSync, linkSync, symlinkSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync, mkdirSync, linkSync, symlinkSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { PmClient } from "@unbrained/pm-cli/sdk";
@@ -59,6 +59,29 @@ test("explicit mapping wins over a misleading inode and content match, retains p
   assert.equal(repo.readIndex().find(entry => entry.path === "copy-moved")?.copiedFrom, a.fileId);
 });
 
+test("explicit move rejects unrelated working, indexed-only and root folder selectors before staging", () => {
+  const repo = fresh();
+  mkdirSync(join(repo.root, "working"));
+  mkdirSync(join(repo.root, "indexed"));
+  mkdirSync(join(repo.root, "dest"));
+  put(repo, "indexed/leaf", "indexed");
+  put(repo, "dest/old", "old destination child");
+  put(repo, "source", "moved");
+  repo.stage([]);
+  const original = repo.readIndex().find(entry => entry.path === "source")!;
+  const before = readFileSync(join(repo.controlDirectory, "index"));
+  rmSync(join(repo.root, "dest"), { recursive: true });
+  renameSync(join(repo.root, "source"), join(repo.root, "dest"));
+  unlinkSync(join(repo.root, "indexed/leaf"));
+  rmSync(join(repo.root, "indexed"), { recursive: true });
+  const move = [{ path: "dest", fileId: original.fileId! }];
+  for (const targets of [["dest", "working"], ["dest", "indexed"], ["dest", "."], []]) {
+    assert.throws(() => repo.stage(targets, undefined, move), { code: "invalid_move_intent" });
+    assert.deepEqual(readFileSync(join(repo.controlDirectory, "index")), before);
+  }
+  assert.deepEqual(repo.stage(["dest"], undefined, move), ["dest", "dest/old", "source"]);
+});
+
 test("ambiguous sources and competing destinations are typed refusals before object or index publication", () => {
   const repo = fresh(); const originals = twins(repo); const before = readFileSync(join(repo.controlDirectory, "index"));
   unlinkSync(join(repo.root, "a")); unlinkSync(join(repo.root, "b")); put(repo, "dest", "first\nanchor\nlast\n"); put(repo, "new", "unrelated edit\n");
@@ -96,6 +119,7 @@ test("invalid intent corpus leaves existing index bytes untouched; legacy and no
   assert.throws(() => resolveMoveIntents(repo.root, [a, { ...a, path: "other" }], ["dest"], intent, () => true), { code: "invalid_move_intent" });
   assert.throws(() => resolveMoveIntents(repo.root, [{ ...a, sparse: true }], ["dest"], intent, () => true), { code: "invalid_move_intent" });
   assert.throws(() => resolveMoveIntents(repo.root, [a], ["dest"], intent, () => false), { code: "invalid_move_intent" });
+  assert.throws(() => resolveMoveIntents(repo.root, [a], ["dir"], [{ fileId: a.fileId!, path: "dir" }], () => true), { code: "invalid_move_intent", message: /existing working file/ });
   const legacy = { path: "a", id: a.id, mode: a.mode };
   repo.writeIndex([legacy]); repo.stage(["dest"], undefined, [{ path: "./dest", fileId: migratedFileId(legacy) }]);
   assert.equal(repo.readIndex()[0].fileId, migratedFileId(legacy));
@@ -179,8 +203,8 @@ test("OS processes preserve disjoint declared moves and refuse a competing claim
   const competitors = [1, 2].map(n => worker(repo, [{ path: `choice-${n}`, fileId: originals[0].fileId! }]));
   await Promise.all(competitors.map(child => child.ready)); competitors.forEach(child => child.child.send("go"));
   const results = await Promise.all(competitors.map(child => child.done));
-  assert.equal(results.filter(result => result.reply?.ok).length, 1);
-  assert.equal(results.filter(result => result.reply?.code === "invalid_move_intent").length, 1);
+  // One message with both replies says more than a count when a busy host changes the outcome.
+  assert.deepEqual(results.map(result => result.reply?.ok ? "ok" : result.reply?.code ?? result.signal ?? result.code).sort(), ["invalid_move_intent", "ok"]);
   assert.equal(repo.readIndex().filter(entry => entry.fileId === originals[0].fileId).length, 1);
 });
 

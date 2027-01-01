@@ -66,9 +66,37 @@ import { normalizeRepoPath, type StatusReport, flattenTree } from "./engine/work
 import { type ScanReport } from "./engine/instances.ts";
 import type {
   CommandHandlerContext,
+  CommandOverride,
   ExtensionApi,
 } from "@unbrained/pm-cli/sdk/authoring";
-import { getSettingsPath, PmClient, readSettings, resolveAuthorIdentity, type GetResult, type ItemMetadata, type LinkedFile } from "@unbrained/pm-cli/sdk";
+import { createPmCliExpectedError, getSettingsPath, PmClient, readSettings, resolveAuthorIdentity, type GetResult, type ItemMetadata, type LinkedFile } from "@unbrained/pm-cli/sdk";
+
+/** Preserve package error codes on the host's numeric-exit path without changing engine errors. */
+export function withVcsCommandErrors(api: ExtensionApi): ExtensionApi {
+  return {
+    ...api,
+    registerCommand(definition, override?: CommandOverride) {
+      if (typeof definition === "string") return api.registerCommand(definition, override!);
+      const run = definition.run;
+      if (run === undefined) return api.registerCommand(definition);
+      api.registerCommand({
+        ...definition,
+        async run(context) {
+          try {
+            return await run(context);
+          } catch (error) {
+            if (!(error instanceof VcsError) && !(error instanceof ObjectStoreError)) throw error;
+            throw createPmCliExpectedError(error.message, {
+              exitCode: error.exitCode,
+              context: { code: error.code },
+              cause: error,
+            });
+          }
+        },
+      });
+    },
+  };
+}
 
 /** Parse clone/fetch transfer bounds while preserving the legacy complete-history default. */
 function transferOptions(context: CommandHandlerContext): HistoryOptions | undefined {
@@ -480,12 +508,12 @@ export function registerVcsCommands(api: ExtensionApi): void {
     description:
       "Stage files and folders, or everything when no path is given. A missing indexed file is staged as a deletion.",
     arguments: [{ name: "paths", description: "Files or folders to stage; omit to stage everything", required: false, variadic: true }],
-    run(context: CommandHandlerContext): VcsEnvelope & { staged: readonly string[] } {
+    run(context: CommandHandlerContext): VcsEnvelope & ReturnType<Repository["stageReport"]> {
       const repository = openRepository(context);
       const fileId = optionalString(context.options, "fileId");
       if (context.options?.fileId !== undefined && !isFileId(fileId ?? "")) throw new ObjectStoreError("invalid_move_intent", "--file-id requires a complete 32-character lowercase hexadecimal FileId.");
       if (fileId !== undefined && context.args.length !== 1) throw new ObjectStoreError("invalid_move_intent", "Use --file-id with exactly one destination path.");
-      return { ok: true, staged: repository.stage(context.args, undefined, fileId === undefined ? [] : [{ fileId, path: context.args[0] }]) };
+      return { ok: true, ...repository.stageReport(context.args, undefined, fileId === undefined ? [] : [{ fileId, path: context.args[0] }]) };
     },
   });
 
@@ -1246,21 +1274,24 @@ export function registerVcsCommands(api: ExtensionApi): void {
 
   api.registerCommand({
     name: "vcs restore",
-    description: "Restore named paths in the index and working tree from a revision. A path absent from the revision is removed.",
+    description: "Restore files and folders in the index and working tree. A lone path restores from HEAD. A lone revision restores the paths it carries.",
     arguments: [
-      { name: "revision", description: "The revision to restore from", required: true },
-      { name: "paths", description: "Paths to restore; omit to restore everything the revision carries", required: false, variadic: true },
+      { name: "revision-or-path", description: "A revision to restore from, or a single path to restore from HEAD", required: true },
+      { name: "paths", description: "Files or folders to restore from the given revision", required: false, variadic: true },
     ],
     run(context: CommandHandlerContext): VcsEnvelope & { restored: readonly string[] } {
       const repository = openRepository(context);
-      const revision = requiredArgument(context, 0, "revision", "Pass the revision to restore from.");
-      const explicit = context.args.slice(1).map((arg) => arg.trim()).filter((arg) => arg.length > 0);
-      // No paths means every path the revision carries, so `restore <rev>` returns
-      // the whole working tree to that revision's content for tracked files.
-      const paths = explicit.length > 0
-        ? explicit
-        : [...flattenTree(repository.objects, readCommit(repository.objects, repository.resolve(revision)).tree).keys()].sort();
-      return { ok: true, restored: repository.restore(paths, revision) };
+      const [revision, ...explicit] = context.args;
+      if (revision === undefined || revision.trim() === "") throw new VcsError("missing_argument", "vcs restore requires a revision.", "Pass the revision to restore from.");
+      if (explicit.length > 0) return { ok: true, restored: repository.restore(explicit, revision.trim()) };
+      let commit: ObjectId;
+      try {
+        commit = repository.resolve(revision);
+      } catch (error) {
+        if (!(error instanceof ObjectStoreError) || error.code !== "unknown_revision") throw error;
+        return { ok: true, restored: repository.restore([revision]) };
+      }
+      return { ok: true, restored: repository.restore(undefined, commit) };
     },
   });
 

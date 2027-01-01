@@ -28,6 +28,7 @@ import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { PmClient } from "@unbrained/pm-cli/sdk";
 import { createExtensionTestHarness, decodeToon } from "@unbrained/pm-cli/sdk/testing";
+import { withRefusalResults } from ${JSON.stringify(new URL("./helpers/workspace-harness.ts", import.meta.url).href)};
 import extension from "pm-vcs";
 import { Repository } from "pm-vcs/dist/engine/repo.js";
 import { writeFragmented, writeFragmentedFile, writeFragmentsFromFd, writeCdcFragmented, writeCdcFragmentedFile, writeCdcFragmentsFromFd, readFragmented, matchesFragmentedFile } from "pm-vcs/dist/engine/fragments.js";
@@ -122,7 +123,7 @@ const target = Repository.init(join(process.cwd(), process.argv[2] + "-target"))
 writeFileSync(join(target.root, "asset.bin"), Buffer.from([0, 255, 128, 19, 47])); target.stage(["asset.bin"]);
 const pin = target.commit({ message: "pin", author }, new Date());
 const link = { version: 1, repository: target.identity(), revision: pin, mappings: [{ source: "asset.bin", destination: "vendor/asset.bin" }] };
-const harness = await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] });
+const harness = withRefusalResults(await createExtensionTestHarness(extension, { capabilities: ["commands", "schema"] }));
 process.env.PM_SOURCE_WORKSPACE_ROOT = root;
 // Random temporary names must recover the original pending publication in every shipped runtime.
 const retryTarget=join(repo.controlDirectory,"retry-publication.json");let retryCrash=true;

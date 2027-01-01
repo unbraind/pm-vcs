@@ -1,6 +1,6 @@
 # Working-tree mutation protection
 
-`WorktreeMutation` is shared by tree materialization, file restore, sparse-view widening
+`WorktreeMutation` is shared by tree materialization, restore, sparse-view widening
 and narrowing, private layers, repository links, physical erasure and empty-directory
 pruning. Before mutation it records the device/inode identities of the root and every
 ordinary directory in the initial worktree topology, excluding control and always-pruned
@@ -11,6 +11,18 @@ replacement raises the typed `worktree_path_changed` refusal.
 Buffered staging also compares the selected file's size and nanosecond mtime and
 ctime against the opened descriptor before and after the read. An in-place
 rewrite refuses with the same code and leaves the index unchanged.
+
+Folder restore expands selectors against the source revision and index. Files named
+individually can also be removed when only HEAD tracks them. A revision without
+selectors restores exactly its own files. Before the first write, restore checks
+for overlapping paths, retained children and untracked files with different bytes.
+A file that was created again after its deletion was staged counts as untracked.
+Restore validates replacement content before removing working files. An untracked
+file found through a folder is left alone when its bytes and its execute bit match;
+with another execute bit it is refused like one with other bytes. A file named
+individually is always replaced.
+A retained child or an ignored empty directory blocks a directory-to-file change.
+A file-to-directory change requires at least one selected replacement file.
 
 ## Strategy selection
 

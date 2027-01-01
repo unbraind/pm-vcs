@@ -28,6 +28,7 @@ import { REMOTE_PREFIX, trackingRef } from "./remotes.ts";
 import { DEFAULT_BRANCH, Repository } from "./repo.ts";
 import {
   assertCompatiblePeer,
+  type Advertisement,
   type PushUpdate,
   type Transport,
   openTransport,
@@ -142,6 +143,18 @@ export async function fetchFrom(
   transport?: Transport,
   options?: HistoryOptions,
 ): Promise<FetchReport> {
+  return fetchRemote(repository, remoteName, now, transport, options);
+}
+
+/** Reuse the clone handshake so configuration and fetched refs come from one advertisement. */
+async function fetchRemote(
+  repository: Repository,
+  remoteName: string,
+  now: Date,
+  transport?: Transport,
+  options?: HistoryOptions,
+  advertised?: Advertisement,
+): Promise<FetchReport> {
   if (options !== undefined) historyOptions(options);
   const existingPromises = repository.objects.partialState();
   if (options?.filter !== undefined && existingPromises !== null && existingPromises.remote !== remoteName && existingPromises.promised.some(/** A source change is safe once every previous promise has been fulfilled. */ (id) => !repository.objects.has(id))) throw new ObjectStoreError("promisor_conflict", "Fetch complete history from the current promisor before changing blob-filtered sources.");
@@ -149,7 +162,7 @@ export async function fetchFrom(
   const wire = transport ?? openTransport(remote.url, repository.root, /^https?:/i.test(remote.url) ? repository.remotes.token(remoteName) : null);
   // The handshake runs before anything else: an incompatible peer must be
   // refused while nothing has moved, not after a bundle has been transferred.
-  const advertisement = await wire.advertise();
+  const advertisement = advertised ?? await wire.advertise();
   assertCompatiblePeer(advertisement);
   const partial = options !== undefined || repository.objects.partialState() !== null;
   if (options !== undefined && !advertisement.capabilities.includes("partial-history")) throw new ObjectStoreError("incompatible_peer", "The peer does not support bounded history.");
@@ -400,7 +413,7 @@ export async function cloneFrom(
   try {
     if (advertisement.repositoryId !== undefined) repository.objects.adoptIdentity(advertisement.repositoryId);
     repository.remotes.add(remoteName, location);
-    fetched = await fetchFrom(repository, remoteName, now, wire, options);
+    fetched = await fetchRemote(repository, remoteName, now, wire, options, advertisement);
   } catch (error) {
     durability.remove(preexisting ? repository.controlDirectory : root, { recursive: true, force: true });
     throw error;

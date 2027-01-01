@@ -10,7 +10,11 @@ import "./helpers/isolate-session.ts";
 // halfway through changes no ref and no file.
 
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { sameUntracked } from "../engine/worktree-mutation.ts";
+import { execFileSync } from "node:child_process";
+import { testEnvironment } from "./helpers/test-environment.ts";
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { expandPathSelectors } from "../engine/worktree.ts";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
@@ -579,20 +583,116 @@ test("restore removes a path that the revision does not carry", () => {
   assert.equal(repo.readIndex().find((entry) => entry.path === "b.txt"), undefined, "and dropped from the index");
 });
 
-test("restore refuses a directory path instead of recursively deleting its contents", () => {
+test("restore refuses a folder with only untracked files without deleting them", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
   commitFile(repo, "tracked.txt", "tracked", "base", new Date(0));
   mkdirSync(join(root, "untracked-dir"));
-  writeFileSync(join(root, "untracked-dir", "keep.txt"), "keep");
+  const bytes = Buffer.from([0, 255, 13, 10]);
+  writeFileSync(join(root, "untracked-dir", "keep.txt"), bytes);
 
   assert.throws(
     () => repo.restore(["untracked-dir"], "HEAD"),
     (error: unknown) => error instanceof ObjectStoreError
-      && error.code === "restore_directory_unsupported",
+      && error.code === "path_not_found",
   );
-  assert.equal(readFileSync(join(root, "untracked-dir", "keep.txt"), "utf8"), "keep");
-  assert.deepEqual(repo.restore(["absent.txt"], "HEAD"), ["absent.txt"]);
+  assert.deepEqual(readFileSync(join(root, "untracked-dir", "keep.txt")), bytes);
+  assert.throws(() => repo.restore(["absent.txt"], "HEAD"), { code: "path_not_found" });
+});
+
+test("restore expands a revision-only folder and removes indexed descendants absent from the source", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "docs/deep"), { recursive: true });
+  const first = commitFile(repo, "docs/deep/old.txt", "old", "first", new Date(0));
+  rmSync(join(root, "docs"), { recursive: true });
+  repo.stage(["docs"]);
+  repo.commit({ message: "remove folder", author: committer }, new Date(1));
+  assert.deepEqual(repo.restore([join(root, "docs")], first), ["docs/deep/old.txt"]);
+  assert.equal(readFileSync(join(root, "docs/deep/old.txt"), "utf8"), "old");
+  writeFileSync(join(root, "docs/keep.txt"), "untracked");
+  assert.deepEqual(repo.restore(["docs/"], "HEAD"), ["docs/deep/old.txt"]);
+  assert.equal(existsSync(join(root, "docs/deep/old.txt")), false);
+  assert.deepEqual(repo.readIndex(), []);
+  assert.equal(readFileSync(join(root, "docs/keep.txt"), "utf8"), "untracked");
+});
+
+test("restore preflights every selector and leaves a file blocking a source folder untouched", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  commitFile(repo, "a.txt", "original", "first", new Date(0));
+  mkdirSync(join(root, "docs"));
+  commitFile(repo, "docs/file.txt", "original", "second", new Date(1));
+  rmSync(join(root, "docs"), { recursive: true });
+  writeFileSync(join(root, "docs"), "untracked file");
+  writeFileSync(join(root, "untracked.txt"), "keep me");
+  writeFileSync(join(root, "a.txt"), "working edit");
+  repo.stage(["a.txt"]);
+  const before = repo.readIndex();
+  for (const [path, code] of [["missing", "path_not_found"], ["untracked.txt", "path_not_found"], ["docs", "worktree_path_changed"]]) {
+    assert.throws(() => repo.restore(["a.txt", path], "HEAD"), { code, exitCode: 1 });
+    assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "working edit");
+    assert.deepEqual(repo.readIndex(), before);
+  }
+  assert.equal(readFileSync(join(root, "docs"), "utf8"), "untracked file");
+  assert.equal(readFileSync(join(root, "untracked.txt"), "utf8"), "keep me");
+});
+
+test("restore replaces a tracked file with its earlier folder and preserves unrelated children", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "docs"));
+  const first = commitFile(repo, "docs/nested", "child", "directory", new Date(0));
+  rmSync(join(root, "docs"), { recursive: true });
+  commitFile(repo, "docs", "replacement", "file", new Date(1));
+  const replacement = repo.readIndex();
+
+  assert.deepEqual(repo.restore(["docs"], first), ["docs", "docs/nested"]);
+  assert.equal(readFileSync(join(root, "docs/nested"), "utf8"), "child");
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["docs/nested"]);
+
+  repo.writeIndex(replacement);
+  writeFileSync(join(root, "docs/keep"), "untracked");
+  assert.deepEqual(repo.restore(["docs"], first), ["docs", "docs/nested"]);
+  assert.equal(readFileSync(join(root, "docs/keep"), "utf8"), "untracked");
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["docs/nested"]);
+});
+
+test("restore root respects the sparse view, ignore rules and protected aliases", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "docs"));
+  for (const path of ["docs/file", "docs/ignored", "docs/hidden", "docs/alias"]) writeFileSync(join(root, path), "base");
+  repo.stage(["docs"]);
+  repo.commit({ message: "base", author: committer }, new Date(0));
+  repo.setView(["docs/file", "docs/ignored", "docs/alias"]);
+  writeFileSync(join(root, ".pmvcsignore"), "docs/ignored\n");
+  rmSync(join(root, "docs/alias"));
+  symlinkSync("file", join(root, "docs/alias"));
+  for (const path of ["docs/file", "docs/ignored", "docs/hidden"]) writeFileSync(join(root, path), "edit");
+  assert.deepEqual(repo.restore(["."], "HEAD"), ["docs/file"]);
+  assert.equal(readFileSync(join(root, "docs/file"), "utf8"), "base");
+  assert.equal(readFileSync(join(root, "docs/ignored"), "utf8"), "edit");
+  assert.equal(readFileSync(join(root, "docs/hidden"), "utf8"), "edit");
+  assert.equal(readlinkSync(join(root, "docs/alias")), "file");
+});
+
+test("restore refuses a revision leaf when an unselected indexed descendant would overlap it", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const first = commitFile(repo, "docs", "file", "first", new Date(0));
+  rmSync(join(root, "docs"));
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs/nested"), "child");
+  repo.stage(["docs"]);
+  repo.commit({ message: "directory", author: committer }, new Date(1));
+  repo.setView(["unrelated"]);
+  assert.throws(() => repo.restore(["docs"], first), { code: "replacement_blocked" });
+  repo.setView(["docs/**", "docs"]);
+  rmSync(join(root, "docs"), { recursive: true });
+  assert.deepEqual(repo.restore(["docs"], first), ["docs", "docs/nested"]);
+  assert.equal(readFileSync(join(root, "docs"), "utf8"), "file");
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["docs"]);
 });
 
 test("a rewrite applies every affected ref atomically when a later ref is locked", () => {
@@ -1020,4 +1120,233 @@ test("a rebase of several commits replays them oldest first and keeps every chan
   const flat = repo.diff(mainTip, featureTip);
   assert.match(flat, /one\.txt/);
   assert.match(flat, /two\.txt/);
+});
+
+test("restore preflights all implicit untracked collisions and permits identical or explicitly named files", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  const names = Array.from({ length: 11 }, (_, i) => `src/file-${String(i).padStart(2, "0")}`);
+  for (const path of ["src/anchor", ...names]) writeFileSync(join(root, path), "original");
+  repo.stage(["src"]);
+  const old = repo.commit({ message: "old", author }, new Date(0));
+  for (const path of names) rmSync(join(root, path));
+  repo.stage(["src"]);
+  repo.commit({ message: "remove eleven", author }, new Date(1));
+  for (const path of ["src/anchor", ...names]) writeFileSync(join(root, path), "private bytes");
+  const before = repo.readIndex();
+  for (const paths of [["src"], undefined]) {
+    assert.throws(() => repo.restore(paths, old), {
+      code: "restore_would_overwrite_untracked",
+      message: new RegExp(`11 untracked.*${names.slice(0, 10).join(", ")}\\. Name.*move`),
+    });
+    for (const path of ["src/anchor", ...names]) assert.equal(readFileSync(join(root, path), "utf8"), "private bytes");
+    assert.deepEqual(repo.readIndex(), before);
+  }
+  for (const path of names.slice(1)) writeFileSync(join(root, path), "original");
+  const inode = statSync(join(root, names[1])).ino;
+  assert.deepEqual(repo.restore([names[0], "src", "src"], old), ["src/anchor", ...names]);
+  assert.equal(statSync(join(root, names[1])).ino, inode);
+  for (const path of ["src/anchor", ...names]) assert.equal(readFileSync(join(root, path), "utf8"), "original");
+});
+
+test("a folder restore keeps a file that was created again after its deletion was staged", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/edited"), "original");
+  commitFile(repo, "src/again", "original", "base", new Date(0));
+  repo.stage(["src"]);
+  repo.commit({ message: "both", author }, new Date(1));
+  rmSync(join(root, "src/again"));
+  repo.stage(["src/again"]);
+  writeFileSync(join(root, "src/again"), "new work");
+  writeFileSync(join(root, "src/edited"), "edit");
+
+  assert.throws(() => repo.restore(["src"]), { code: "restore_would_overwrite_untracked", message: /1 untracked file: src\/again/ });
+  assert.deepEqual(["again", "edited"].map(name => readFileSync(join(root, "src", name), "utf8")), ["new work", "edit"]);
+  assert.deepEqual(repo.restore(["src/again", "src"]), ["src/again", "src/edited"]);
+  assert.deepEqual(["again", "edited"].map(name => readFileSync(join(root, "src", name), "utf8")), ["original", "original"]);
+});
+
+test("restore removes an exact HEAD-only or index-only file absent from the source", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const old = commitFile(repo, "anchor", "original", "base", new Date(0));
+  commitFile(repo, "head-only", "tracked", "head", new Date(1));
+  rmSync(join(root, "head-only"));
+  repo.stage(["head-only"]);
+  for (const path of ["head-only", "index-only"]) writeFileSync(join(root, path), path);
+  repo.stage(["index-only"]);
+  writeFileSync(join(root, "anchor"), "edited");
+  const before = repo.readIndex();
+  assert.throws(() => repo.restore(["head-only", "index-only", "nowhere"], old), { code: "path_not_found" });
+  assert.deepEqual(repo.readIndex(), before);
+  for (const path of ["head-only", "index-only"]) assert.equal(readFileSync(join(root, path), "utf8"), path);
+  assert.deepEqual(repo.restore(["head-only", "index-only"], old), ["head-only", "index-only"]);
+  for (const path of ["head-only", "index-only"]) assert.equal(existsSync(join(root, path)), false);
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["anchor"]);
+  assert.equal(readFileSync(join(root, "anchor"), "utf8"), "edited");
+});
+
+test("restore expands an absent indexed file and safely replaces selected on-disk directories", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const file = commitFile(repo, "docs", "historic", "file", new Date(0));
+  rmSync(join(root, "docs"));
+  mkdirSync(join(root, "docs/nested"), { recursive: true });
+  writeFileSync(join(root, "docs/nested/page"), "page");
+  repo.stage(["docs"]);
+  const folder = repo.commit({ message: "folder", author }, new Date(1));
+  writeFileSync(join(root, "docs/nested/local"), "untouched");
+  const before = repo.readIndex();
+  assert.throws(() => repo.restore(["docs"], file), { code: "replacement_blocked", message: /docs\/nested\/local/ });
+  assert.deepEqual(repo.readIndex(), before);
+  assert.equal(readFileSync(join(root, "docs/nested/page"), "utf8"), "page");
+  assert.equal(readFileSync(join(root, "docs/nested/local"), "utf8"), "untouched");
+  rmSync(join(root, "docs/nested/local"));
+  assert.deepEqual(repo.restore(["docs"], file), ["docs", "docs/nested/page"]);
+  assert.equal(readFileSync(join(root, "docs"), "utf8"), "historic");
+  rmSync(join(root, "docs"));
+  assert.deepEqual(repo.restore(["docs"], folder), ["docs", "docs/nested/page"]);
+  assert.equal(readFileSync(join(root, "docs/nested/page"), "utf8"), "page");
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["docs/nested/page"]);
+});
+
+test("restore named folders honor the same re-included children as add", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  for (const name of ["keep", "hidden"]) writeFileSync(join(root, "src", name), "base");
+  repo.stage(["src"]);
+  repo.commit({ message: "base", author }, new Date(0));
+  writeFileSync(join(root, ".pmvcsignore"), "src/**\n!src/keep\n");
+  for (const name of ["keep", "hidden"]) writeFileSync(join(root, "src", name), "edit");
+  assert.deepEqual(repo.stage(["src"]), ["src/keep"]);
+  assert.deepEqual(repo.restore(["src"], "HEAD"), ["src/keep"]);
+  assert.equal(readFileSync(join(root, "src/hidden"), "utf8"), "edit");
+  assert.equal(readFileSync(join(root, "src/keep"), "utf8"), "base");
+  writeFileSync(join(root, ".pmvcsignore"), "src/**\n");
+  assert.throws(() => repo.restore(["src"], "HEAD"), { code: "path_ignored" });
+  assert.equal(readFileSync(join(root, "src/hidden"), "utf8"), "edit");
+});
+
+test("restore selector expansion handles 100,000 distinct named leaves within a wide time budget", () => {
+  const { root } = freshDir();
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/0"), "on disk");
+  const files = Array.from({ length: 100_000 }, (_, i) => `src/${i}`);
+  const start = performance.now();
+  const known = new Set(files);
+  const repeated = Array.from(expandPathSelectors(root, ["src", "src/", join(root, "src")], known));
+  assert.equal(repeated.length, 1);
+  assert.equal(Array.from(repeated[0].children ?? []).length, files.length);
+  let selected = 0;
+  for (const selector of expandPathSelectors(root, files, known)) {
+    assert.equal(selector.folder, false);
+    selected++;
+  }
+  assert.equal(selected, files.length);
+  assert.ok(performance.now() - start < 30_000, "expanding 100,000 leaves must take less than 30 seconds");
+  assert.equal(readFileSync(join(root, "src/0"), "utf8"), "on disk");
+});
+
+test("restore preflights a special file before changing an earlier working file", { skip: process.platform === "win32" }, () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  for (const path of ["a", "z"]) writeFileSync(join(root, path), "base");
+  repo.stage([]);
+  repo.commit({ message: "base", author }, new Date(0));
+  writeFileSync(join(root, "a"), "private");
+  rmSync(join(root, "z"));
+  execFileSync("mkfifo", [join(root, "z")], { env: testEnvironment() });
+  const before = repo.readIndex();
+  assert.throws(() => repo.restore(["a", "z"]), { code: "worktree_path_changed", message: /"z"/ });
+  assert.equal(readFileSync(join(root, "a"), "utf8"), "private");
+  assert.ok(statSync(join(root, "z")).isFIFO());
+  assert.deepEqual(repo.readIndex(), before);
+});
+
+test("restore preserves a tracked file when its replacement subtree is wholly excluded", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "docs"));
+  const old = commitFile(repo, "docs/page", "page", "folder", new Date(0));
+  rmSync(join(root, "docs"), { recursive: true });
+  commitFile(repo, "docs", "file", "replace", new Date(1));
+  writeFileSync(join(root, "docs"), "unstaged edit");
+  for (const fence of ["ignore", "view"]) {
+    if (fence === "view") repo.setView(["docs"]);
+    writeFileSync(join(root, ".pmvcsignore"), fence === "ignore" ? "docs/page\n" : "");
+    const before = repo.readIndex();
+    for (const selector of ["docs", "."]) {
+      assert.throws(() => repo.restore([selector], old), { code: "replacement_blocked", message: /docs\/page/ });
+      assert.equal(readFileSync(join(root, "docs"), "utf8"), "unstaged edit");
+      assert.deepEqual(repo.readIndex(), before);
+    }
+  }
+});
+
+test("restore guards the existing missing-object refusal and reads the replacement payload before deleting edited children", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const old = commitFile(repo, "docs", "historical blob", "file", new Date(0));
+  const blob = repo.readIndex()[0].id;
+  rmSync(join(root, "docs"));
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs/page"), "page");
+  repo.stage(["docs"]);
+  writeFileSync(join(root, "docs/page"), "unsaved bytes");
+  rmSync(join(repo.controlDirectory, "objects", blob.slice(0, 2), blob.slice(2)));
+  const before = repo.readIndex();
+  assert.throws(() => repo.restore(["docs"], old), { code: "object_not_found" });
+  assert.equal(readFileSync(join(root, "docs/page"), "utf8"), "unsaved bytes");
+  assert.deepEqual(repo.readIndex(), before);
+});
+
+test("a folder restore refuses an untracked file with equal bytes and another execute bit", { skip: process.platform === "win32" }, () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  const path = join(root, "src/run");
+  writeFileSync(path, "program", { mode: 0o755 });
+  repo.stage(["src"]);
+  const old = repo.commit({ message: "tool", author }, new Date(0));
+  rmSync(path);
+  repo.stage(["src"]);
+  repo.commit({ message: "removed", author }, new Date(1));
+  writeFileSync(join(root, "local"), "program", { mode: 0o600 });
+  linkSync(join(root, "local"), path);
+  const { ino, mode } = statSync(path);
+  assert.throws(() => repo.restore(["src"], old), { code: "restore_would_overwrite_untracked", message: /src\/run/ });
+  assert.deepEqual([statSync(path).ino, statSync(path).mode], [ino, mode]);
+
+  assert.deepEqual(repo.restore(["src/run"], old), ["src/run"]);
+  assert.equal(statSync(path).mode & 0o100, 0o100);
+  assert.equal(statSync(join(root, "local")).mode, mode);
+  assert.equal(repo.readIndex()[0].mode, "100755");
+});
+
+test("equal bytes are enough on Windows, which has no execute bit", () => {
+  const bytes = Buffer.from("program");
+  assert.equal(sameUntracked(bytes, false, bytes, true, "win32"), true);
+  assert.equal(sameUntracked(bytes, false, bytes, true, "linux"), false);
+  assert.equal(sameUntracked(bytes, true, Buffer.from("other"), true, "linux"), false);
+});
+
+test("restore refuses a file replacement over an ignored empty child directory", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const old = commitFile(repo, "docs", "file", "file", new Date(0));
+  rmSync(join(root, "docs"));
+  mkdirSync(join(root, "docs/local"), { recursive: true });
+  writeFileSync(join(root, "docs/page"), "page");
+  repo.stage(["docs"]);
+  writeFileSync(join(root, ".pmvcsignore"), "docs/local/\n");
+  writeFileSync(join(root, "docs/page"), "edit");
+  const before = repo.readIndex();
+  assert.throws(() => repo.restore(["docs"], old), { code: "replacement_blocked", message: /docs\/local/ });
+  assert.ok(statSync(join(root, "docs/local")).isDirectory());
+  assert.equal(readFileSync(join(root, "docs/page"), "utf8"), "edit");
+  assert.deepEqual(repo.readIndex(), before);
 });

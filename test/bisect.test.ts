@@ -11,7 +11,7 @@ import { createServer, type Socket } from "node:net";
 import { after, afterEach, test } from "node:test";
 
 import { PmClient, runTest, type TestRunResult } from "@unbrained/pm-cli/sdk";
-import { createExtensionTestHarness } from "@unbrained/pm-cli/sdk/testing";
+import { createRefusalAwareHarness } from "./helpers/workspace-harness.ts";
 
 import extension from "../index.ts";
 import builtExtension from "../dist/index.js";
@@ -49,7 +49,7 @@ after(async () => {
 
 /** Package manifest, read so the harness activates exactly the shipped capabilities. */
 const manifest = JSON.parse(readFileSync(join(packageRoot, "manifest.json"), "utf8")) as {
-  capabilities: NonNullable<Parameters<typeof createExtensionTestHarness>[1]>["capabilities"];
+  capabilities: NonNullable<Parameters<typeof createRefusalAwareHarness>[1]>["capabilities"];
 };
 
 /** Authorship fixture for every commit the suite creates. */
@@ -78,8 +78,8 @@ interface Fixture {
  *
  * @returns The activated harness.
  */
-async function activate(): Promise<ReturnType<typeof createExtensionTestHarness>> {
-  return createExtensionTestHarness(extension, { capabilities: manifest.capabilities });
+async function activate(): Promise<ReturnType<typeof createRefusalAwareHarness>> {
+  return createRefusalAwareHarness(extension, { capabilities: manifest.capabilities });
 }
 
 /**
@@ -1279,7 +1279,7 @@ test("the compiled command runs the linked SDK worker with the same contract", a
   commitFiles(fixture, ["probe.js"], "probe");
   const culprit = edit(fixture, "state.txt", "broken", "culprit");
   edit(fixture, "state.txt", "broken tip", "tip");
-  const harness = await createExtensionTestHarness(builtExtension, { capabilities: manifest.capabilities });
+  const harness = await createRefusalAwareHarness(builtExtension, { capabilities: manifest.capabilities });
   const handler = harness.activation.commands.handlers.find((entry) => entry.command === "vcs bisect")!;
   const invoke = async (args: string[], options = {}) => handler.run({ command: "vcs bisect", args, options: { full: true, ...options }, pm_root: fixture.pmRoot,
     source_workspace_root: fixture.root, repo_root: fixture.root, global: { author: "compiled-agent" } });

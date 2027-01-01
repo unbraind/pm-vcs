@@ -11,7 +11,7 @@ import { grantRemoteLeases, leasedPushTo as pushTo, LeasedHttpTransport as HttpT
 // loopback listener and `fetch` against it, with no request mocked anywhere.
 
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createServer, request as httpRequest } from "node:http";
 import { spawn } from "node:child_process";
@@ -143,6 +143,34 @@ test("a served repository advertises file metadata and its explicit HTTP endpoin
   // The record configuration is part of the advertisement, which is what makes a
   // clone adopt it and store the same paths the same way.
   assert.deepEqual(advertisement.config, Repository.open(served.repository.root).config);
+});
+
+test("clone sends one advertisement and one fetch when the peer drops the fetch connection", async () => {
+  const source = freshRepo();
+  commitFile(source, "a.txt", "one");
+  const advertisement = await new ProductionFileTransport("local", source.root).advertise();
+  const requests: string[] = [];
+  const server = createServer((request, response) => {
+    requests.push(request.url!);
+    request.resume();
+    request.once("end", () => {
+      if (request.url === "/repo/advertise") response.end(JSON.stringify(advertisement));
+      else response.destroy();
+    });
+  });
+  await new Promise<void>(resolve => { server.listen(0, "127.0.0.1", resolve); });
+  try {
+    const address = server.address();
+    assert.ok(address !== null && typeof address === "object");
+    const destination = join(tempRoot(), "clone");
+    await assert.rejects(cloneFrom(`http://127.0.0.1:${address.port}/repo`, destination, now), {
+      code: "unreachable_remote", exitCode: 1,
+    });
+    assert.deepEqual(requests, ["/repo/advertise", "/repo/fetch"]);
+    assert.equal(existsSync(destination), false);
+  } finally {
+    await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
+  }
 });
 
 test("HTTP advertisement preserves legacy identity absence and reports explicit identity", async () => {

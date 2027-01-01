@@ -424,6 +424,19 @@ test("stage expands a missing indexed folder while preserving unrelated and out-
   assert.equal(index[0].copiedFrom, index.at(-1)?.fileId);
 });
 
+test("folder staging leaves an inferred move's source outside the selection", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  commitFile(repo, "old", "move", "base", new Date(0));
+  const original = repo.readIndex()[0];
+  renameSync(join(root, "old"), join(root, "src/moved"));
+  assert.deepEqual(repo.stage(["src", "src/moved"]), ["src/moved"]);
+  const [outside, added] = repo.readIndex();
+  assert.deepEqual(outside, original);
+  assert.notEqual(added.fileId, original.fileId);
+});
+
 test("staging a folder with 2,000 files captures each file once", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);

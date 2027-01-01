@@ -8,7 +8,7 @@ import "./helpers/isolate-session.ts";
 // and each one is a branch that would otherwise never execute in the suite.
 
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
@@ -17,6 +17,7 @@ import { createWorkspaceHarness } from "./helpers/workspace-harness.ts";
 import extension from "../index.ts";
 import { CONTROL_DIRECTORY, Repository } from "../engine/repo.ts";
 import { BRANCH_PREFIX, TAG_PREFIX } from "../engine/refs.ts";
+import { withVcsCommandErrors } from "../vcs-commands.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
 import { packageRoot } from "./helpers/sandbox.ts";
 
@@ -81,6 +82,19 @@ test("a non-numeric --limit is refused, with the flag named as the caller typed 
   assert.match(String(result.errorMessage), /--limit must be a positive integer, not "not-a-number"/);
 });
 
+test("SDK command registration keeps existing handler and override forms", async () => {
+  const harness = await createWorkspaceHarness({
+    name: "command-registration-fixture",
+    activate(api: Parameters<typeof withVcsCommandErrors>[0]) {
+      const commands = withVcsCommandErrors(api);
+      commands.registerCommand("list", () => ({ handled: false }));
+      commands.registerCommand({ name: "fixture list", handler: () => ({ ok: true }) });
+    },
+  }, { capabilities: manifest.capabilities });
+  harness.assertCommandOverride({ command: "list" });
+  assert.deepEqual((await harness.runCommand({ command: "fixture list" })).result, { ok: true });
+});
+
 test("vcs add reports expanded folder paths and refuses an unmatched selector", async () => {
   const { root, run } = await repoWithCommit();
   mkdirSync(join(root, "src"));
@@ -90,6 +104,59 @@ test("vcs add reports expanded folder paths and refuses an unmatched selector", 
   assert.match(refusal.errorMessage ?? "", /"typo".*pm vcs status/);
   assert.deepEqual((await run("vcs add", ["src"])).result, { ok: true, staged: ["src/file"] });
   assert.deepEqual((await run("vcs add", ["src"])).result, { ok: true, staged: [] });
+});
+
+test("vcs add reports blocked outside entries and leaves them for unscoped add", async () => {
+  const { root, run } = await repoWithCommit();
+  for (const dir of ["src", "docs", "redirect", "src/old"]) mkdirSync(join(root, dir));
+  for (const path of ["src/file", "docs/manual", "src/old/part"]) writeFileSync(join(root, path), path);
+  await run("vcs add");
+  await run("vcs commit", [], { message: "track folders" });
+  for (const dir of ["docs", "src/old"]) {
+    rmSync(join(root, dir), { recursive: true });
+    symlinkSync(join(root, "redirect"), join(root, dir), "junction");
+  }
+  writeFileSync(join(root, "src/file"), "edited");
+  const before = Repository.open(root).readIndex().find(entry => entry.path === "docs/manual");
+  assert.deepEqual((await run("vcs add", ["src"])).result, {
+    ok: true, staged: ["src/file", "src/old", "src/old/part"], blocked: ["docs/manual"], remedy: "pm vcs add",
+  });
+  assert.deepEqual(Repository.open(root).readIndex().find(entry => entry.path === "docs/manual"), before);
+  assert.match((await run("vcs commit", [], { message: "blocked" })).errorMessage ?? "", /docs\/manual/);
+  assert.deepEqual((await run("vcs add")).result, { ok: true, staged: ["docs", "docs/manual"] });
+  assert.equal((await run("vcs commit", [], { message: "clean" })).handled, true);
+});
+
+test("vcs restore accepts a folder alone or after a revision and refuses unmatched selectors", async () => {
+  const { root, run } = await repoWithCommit();
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/file"), "base");
+  await run("vcs add", ["src"]);
+  await run("vcs commit", [], { message: "track folder" });
+  writeFileSync(join(root, "src/file"), "edited");
+  writeFileSync(join(root, "src/keep"), "untracked");
+  assert.match((await run("vcs restore", ["HEAD", "src", "missing"])).errorMessage ?? "", /"missing" matches no/);
+  for (const blank of ["", " "]) assert.match((await run("vcs restore", [blank])).errorMessage ?? "", /requires a revision/);
+  assert.equal(readFileSync(join(root, "src/file"), "utf8"), "edited");
+  for (const args of [["src"], ["HEAD", join(root, "src"), "src/file"], ["src/file"]]) {
+    assert.deepEqual((await run("vcs restore", args)).result, { ok: true, restored: ["src/file"] });
+    assert.equal(readFileSync(join(root, "src/file"), "utf8"), "base");
+    writeFileSync(join(root, "src/file"), "edited again");
+  }
+  assert.equal(readFileSync(join(root, "src/keep"), "utf8"), "untracked");
+  assert.match((await run("vcs restore", ["src/keep"])).errorMessage ?? "", /matches no restorable/);
+  assert.equal(readFileSync(join(root, "src/keep"), "utf8"), "untracked");
+  assert.deepEqual((await run("vcs restore", [" HEAD ", "src/file"])).result, { ok: true, restored: ["src/file"] });
+});
+
+test("vcs restore keeps the unborn HEAD refusal for a named revision", async () => {
+  const handle = makeTempDir();
+  sandboxes.push(handle);
+  Repository.init(handle.root);
+  const harness = await createWorkspaceHarness(extension, { capabilities: manifest.capabilities });
+  const result = await harness.runCommand({ command: "vcs restore", args: ["HEAD"], pmRoot: handle.root });
+  assert.equal(result.handled, false);
+  assert.match(result.errorMessage ?? "", /HEAD has no commit yet/);
 });
 
 test("a --set-field entry with no strategy separator is refused", async () => {
@@ -421,4 +488,69 @@ test("vcs merge refuses --continue and --abort passed together", async () => {
   // neither branch ran.
   assert.ok(Repository.open(root).readMergeState() !== null);
   assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "resolved\n");
+});
+
+test("vcs restore treats revision-only paths as exact and retains other indexed files", async () => {
+  const { root, run } = await repoWithCommit();
+  writeFileSync(join(root, "docs"), "old");
+  await run("vcs add", ["docs"]);
+  await run("vcs commit", [], { message: "file" });
+  const repo = Repository.open(root);
+  const old = repo.resolve("HEAD");
+  rmSync(join(root, "docs"));
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs/manual"), "manual");
+  await run("vcs add", ["docs"]);
+  rmSync(join(root, "docs"), { recursive: true });
+  writeFileSync(join(root, "a.txt"), "edit");
+  const before = repo.readIndex();
+  assert.match((await run("vcs restore", [old])).errorMessage ?? "", /docs\/manual/);
+  assert.deepEqual(repo.readIndex(), before);
+  assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "edit");
+  assert.deepEqual((await run("vcs restore", [old, "docs"])).result, { ok: true, restored: ["docs", "docs/manual"] });
+  writeFileSync(join(root, "extra"), "unrelated");
+  await run("vcs add", ["extra"]);
+  assert.deepEqual((await run("vcs restore", [old])).result, { ok: true, restored: ["a.txt", "docs"] });
+  assert.equal(readFileSync(join(root, "extra"), "utf8"), "unrelated");
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["a.txt", "docs", "extra"]);
+});
+
+test("vcs restore preserves spaces in lone and revision-qualified selectors", async () => {
+  const { root, run } = await repoWithCommit();
+  for (const dir of ["src", " src"]) {
+    mkdirSync(join(root, dir));
+    writeFileSync(join(root, dir, "file"), dir);
+  }
+  await run("vcs add");
+  await run("vcs commit", [], { message: "distinct folders" });
+  writeFileSync(join(root, "src/file"), "unrelated edit");
+  for (const args of [[" src"], ["HEAD", " src"]]) {
+    writeFileSync(join(root, " src/file"), "working edit");
+    assert.deepEqual((await run("vcs restore", args)).result, { ok: true, restored: [" src/file"] });
+    assert.equal(readFileSync(join(root, " src/file"), "utf8"), " src");
+    assert.equal(readFileSync(join(root, "src/file"), "utf8"), "unrelated edit");
+  }
+});
+
+test("vcs add omits staged junction descendants from blocked paths", async () => {
+  const { root, run } = await repoWithCommit();
+  for (const dir of ["src", "docs", "redirect"]) mkdirSync(join(root, dir));
+  writeFileSync(join(root, "docs/manual"), "tracked");
+  await run("vcs add", ["docs"]);
+  rmSync(join(root, "docs"), { recursive: true });
+  symlinkSync(join(root, "redirect"), join(root, "docs"), "junction");
+  writeFileSync(join(root, "redirect/manual"), "private");
+  writeFileSync(join(root, "src/file"), "new");
+  assert.deepEqual((await run("vcs add", ["src", "docs"])).result, { ok: true, staged: ["docs", "docs/manual", "src/file"] });
+  assert.deepEqual(Repository.open(root).readIndex().map(entry => entry.path), ["a.txt", "docs", "src/file"]);
+  assert.equal(readFileSync(join(root, "redirect/manual"), "utf8"), "private");
+});
+
+test("vcs restore guards the existing missing argument and ignored revision-path refusals", async () => {
+  const { root, run } = await repoWithCommit();
+  writeFileSync(join(root, "a.txt"), "working bytes");
+  assert.match((await run("vcs restore")).errorMessage ?? "", /requires a revision/);
+  writeFileSync(join(root, ".pmvcsignore"), "a.txt\n");
+  assert.match((await run("vcs restore", ["HEAD"])).errorMessage ?? "", /"a.txt" is protected or ignored/);
+  assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "working bytes");
 });
