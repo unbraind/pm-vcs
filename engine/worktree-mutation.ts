@@ -4,9 +4,17 @@ import { durability } from "./durability.ts";
 import fs, { type BigIntStats } from "node:fs";
 import { join, relative, sep, resolve } from "node:path";
 
+import { readRegularFile } from "./regular-file.ts";
 import { isControlPath, isPrunableDirectory } from "./ignore.ts";
 import { recordNativeOutput, type NativeOutputSource } from "./native-outputs.ts";
 import { type ObjectStore, ObjectStoreError } from "./objects.ts";
+
+/** Report all colliding files by count, with a bounded list and an explicit overwrite remedy. */
+export function untrackedRestoreError(paths: readonly string[]): ObjectStoreError {
+  const count = paths.length;
+  return new ObjectStoreError("restore_would_overwrite_untracked",
+    `Restore would overwrite ${count} untracked ${count === 1 ? "file" : "files"}: ${paths.slice(0, 10).join(", ")}. Name each file itself to restore it, or move it away.`);
+}
 
 /** Captured directory identity and address, with a retained descriptor on the pinned backend. */
 interface Directory {
@@ -123,7 +131,7 @@ export class WorktreeMutation {
         prefix = prefix === "" ? segment : `${prefix}/${segment}`;
       }
       const stat = fs.lstatSync(address, { bigint: true, throwIfNoEntry: false });
-      if (stat === undefined || !stat.isDirectory() || !this.same(this.directories.get(prefix)!.stat, stat)) this.changed();
+      if (stat === undefined || !stat.isDirectory() || !this.same(stat, this.directories.get(prefix)?.stat)) this.changed();
     }
   }
 
@@ -175,13 +183,20 @@ export class WorktreeMutation {
   }
 
   /** Replace a leaf without ever truncating a link or hardlink; write and chmod only its new fd. */
-  write(path: string, content: Buffer, mode: number, source?: NativeOutputSource): void {
+  write(path: string, content: Buffer, mode: number, source?: NativeOutputSource, createOnly = false): void {
     content = Buffer.from(content);
     if (this.store !== undefined && source !== undefined) recordNativeOutput(join(this.root, this.controlDirectory), this.store, path, content, source);
     const parent = this.parent(path, true)!;
     const before = fs.lstatSync(parent.address, { bigint: true, throwIfNoEntry: false });
     if (before !== undefined) {
       if (!before.isFile()) this.changed();
+      if (createOnly) {
+        if (!readRegularFile(parent.address, before, before).content.equals(content)) {
+          throw untrackedRestoreError([path]);
+        }
+        this.verifyLeaf(parent, before);
+        return;
+      }
       this.unlink(parent, before);
     }
     this.verify(parent.path);
@@ -281,9 +296,34 @@ export class WorktreeMutation {
       this.verify(path);
       if (fs.readdirSync(this.directories.get(path)!.address).every(name => selected.has(`${path}/${name}`))) selected.add(path);
     }
+    this.removeDirectories(selected, `prune:${directory}`);
+    this.verify(directory);
+    return fs.readdirSync(this.directories.get(directory)!.address).length === 0;
+  }
+
+  /** Verify that replacing a directory will remove only selected tracked leaves. */
+  planDirectoryReplacement(path: string, removals: ReadonlySet<string>): () => void {
+    const directories = new Set<string>();
+    const visit = (directory: string): void => {
+      this.verify(directory);
+      for (const name of fs.readdirSync(this.directories.get(directory)!.address)) {
+        const child = `${directory}/${name}`;
+        if (this.directories.has(child)) visit(child);
+        else if (!removals.has(child)) {
+          throw new ObjectStoreError("replacement_blocked", `"${child}" blocks restoring a file at "${path}". Move it away or select its tracked removal.`);
+        }
+      }
+      directories.add(directory);
+    };
+    visit(path);
+    return () => this.removeDirectories(directories, `restore:${path}`);
+  }
+
+  /** Retire only preselected empty directories through the verified prune backend. */
+  private removeDirectories(selected: ReadonlySet<string>, key: string): void {
     const requests = [...selected].map(path => { const slash = path.lastIndexOf("/"); const parent = slash === -1 ? "" : path.slice(0, slash); return { path: join(this.root, ...path.split("/")), address: join(this.directories.get(parent)!.address, path.slice(slash + 1)), directory: true }; });
     let deletion: DestructionPlan;
-    try { deletion = prepareNamespaceDestruction(join(this.root, ".prune-anchor"), `prune:${directory}`, requests, false, "eligibility_changed"); } catch (error) { this.destructiveFailure(error); }
+    try { deletion = prepareNamespaceDestruction(join(this.root, ".prune-anchor"), key, requests, false, "eligibility_changed"); } catch (error) { this.destructiveFailure(error); }
     for (const absolute of deletion.paths) {
       const path = relative(this.root, absolute).split(sep).join("/");
       if (!this.directories.has(path)) { deletion.remove(absolute); continue; }
@@ -304,8 +344,6 @@ export class WorktreeMutation {
       this.directories.delete(path);
     }
     try { deletion.finish(); } catch (error) { this.destructiveFailure(error); }
-    this.verify(directory);
-    return fs.readdirSync(this.directories.get(directory)!.address).length === 0;
   }
 
   /** Release every pinned directory, including when a later mutation refuses. */

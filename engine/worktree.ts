@@ -169,6 +169,34 @@ export function normalizeRepoPath(root: string, candidate: string, allowRoot = f
   return normalized;
 }
 
+/** Expand canonical file and folder selectors against known leaves, indexing each prefix once. */
+export function* expandPathSelectors(root: string, paths: readonly string[], known: ReadonlySet<string>) {
+  const below = new Map<string, string[]>();
+  for (const leaf of known) {
+    for (let slash = leaf.indexOf("/"); slash !== -1; slash = leaf.indexOf("/", slash + 1)) {
+      const prefix = leaf.slice(0, slash);
+      const children = below.get(prefix);
+      if (children === undefined) below.set(prefix, [leaf]);
+      else children.push(leaf);
+    }
+  }
+  const seen = new Set<string>();
+  for (const candidate of paths) {
+    const path = normalizeRepoPath(root, candidate, true);
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const stat = path === "" ? undefined : lstatWorkingPath(root, path);
+    const children = path === "" ? known : below.get(path);
+    yield { candidate, path, stat, children, folder: path === "" || stat?.isDirectory() === true || (stat === undefined && children !== undefined) };
+  }
+}
+
+/** Project ignore patterns on a folder can be overridden by an eligible child. */
+export function ignoredFolder(root: string, path: string, rules: IgnoreRules, hasEligibleChild: () => boolean): boolean {
+  return path !== "" && (path.split("/").some(isPrunableDirectory) || isProtectedWorktreePath(root, path, true)
+    || (isIgnored(path, rules, true) && !hasEligibleChild()));
+}
+
 /** An indexed leaf beneath a replacement file has no working stat. */
 export function lstatIfPresent(path: string): ReturnType<typeof lstatSync> | undefined {
   try { return lstatSync(path, { throwIfNoEntry: false }); }

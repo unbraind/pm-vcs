@@ -912,3 +912,27 @@ test("a pending prune resumes its retired directories without capturing new arri
   try { first.write("fresh/deep/temporary",Buffer.from("owned"),0o600);first.remove("fresh/deep/temporary");destructionBoundary.visit=(step,path)=>{if(step==="progress-persisted"&&path.endsWith("/fresh")){interrupted=true;throw new Error("prune acknowledgment interrupted");}};assert.throws(()=>first.prune(),{code:"destructive_operation_pending"});assert.ok(interrupted); } finally { destructionBoundary.visit=()=>{};first.close(); }
   const next=new WorktreeMutation(repo.root,".pmvcs");try { assert.equal(next.prune(),false);assert.equal(existsSync(join(repo.root,"fresh")),false);assert.equal(readFileSync(join(repo.root,"branch/leaf.txt"),"utf8"),"sentinel\n"); } finally { next.close(); }
 });
+
+test("restore preserves an untracked arrival at the exclusive write boundary", () => {
+  const { repo } = setup();
+  const mutation = new WorktreeMutation(repo.root, ".pmvcs");
+  const path = "arrival";
+  try {
+    writeFileSync(join(repo.root, path), "arrived after selection");
+    assert.throws(() => mutation.write(path, Buffer.from("source"), 0o644, undefined, true), {
+      code: "restore_would_overwrite_untracked", message: /1 untracked file: arrival/,
+    });
+    assert.equal(readFileSync(join(repo.root, path), "utf8"), "arrived after selection");
+  } finally { mutation.close(); }
+});
+
+test("restore rejects a replacement directory created after the topology snapshot", () => {
+  const { repo } = setup();
+  const mutation = new WorktreeMutation(repo.root, ".pmvcs");
+  try {
+    mkdirSync(join(repo.root, "late"));
+    writeFileSync(join(repo.root, "late/private"), "keep");
+    assert.throws(() => mutation.planDirectoryReplacement("late", new Set()), { code: "worktree_path_changed" });
+    assert.equal(readFileSync(join(repo.root, "late/private"), "utf8"), "keep");
+  } finally { mutation.close(); }
+});

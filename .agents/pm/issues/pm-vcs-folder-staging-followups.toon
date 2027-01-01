@@ -6,17 +6,20 @@ status: in_progress
 priority: 2
 tags[1]: "gh:unbraind/pm-cli#1957"
 created_at: "2027-01-01T01:10:48.973Z"
-updated_at: "2027-01-01T03:49:39.249Z"
+updated_at: "2027-01-01T04:11:22.567Z"
 author: codex-agent
-comments[4]{created_at,author,text}:
+comments[6]{created_at,author,text}:
   "2027-01-01T02:37:49.557Z",claude-orchestrator,"Left from the review of #336: add <folder> also removes index entries outside the folder when they became aliases or control state, as on main (comment 5114090869). Name them in an optional blocked list with the remedy pm vcs add instead. The other two points, add without a path over a replaced folder and hidden children as the source of a move, are solved in #336."
   "2027-01-01T03:00:10.090Z",codex-agent,"Scope from PR #336 and the restore work:\n1. Restore all paths below a folder with the same selector as add. Reject a selector that matches nothing before any write.\n2. Review comment 5114090869: folder add stages only within the selection. Report outside entries that would block commit in an optional blocked list, with pm vcs add as the remedy. Preserve cleanup by unscoped add.\n3. Review comment 5114298465: reject folder selectors combined with move intent as invalid_move_intent in the engine.\n4. Review comment 5114294043: repair the stale pm-vcs-add-folder test title and verify that each linked name pattern for the items closed by #336 matches a test.\n5. Give package errors numeric exitCode values through ObjectStoreError and VcsError, preserving existing exit values. Compare packed main and candidate against a loopback connection reset for push, review update, lease acquire and clone, recording messages and request counts for unbraind/pm-cli#1957."
   "2027-01-01T03:32:05.255Z",codex-agent,"The linked run passed five tests. Packed main repeated each failing operation twice; packed candidate kept exit status 1 and unreachable_remote while sending one advertisement and one operation request for push, review update, lease acquire, and clone. Clone reuses its first advertisement. Scoped add reports outside blockers, and unscoped add cleans them. The 41-test focused run covered all 153 changed production statements, 13 functions and 115 branches. All ten new regression scenarios failed on main."
   "2027-01-01T03:48:12.287Z",codex-agent,"PR 337 review identified an omitted path list as another root selection that must refuse a move intent. Protected indexed descendants within a selected folder still stage their deletion. Protected indexed paths outside the selection remain listed as blockers, covered by the same SDK regression."
-files[16]{path,scope}:
+  "2027-01-01T03:57:20.949Z",codex-agent,"Review of PR 337 adds eight cases: protect implicit untracked collisions, expand all selectors efficiently, allow fully selected shape changes, keep revision-only selections exact, honor re-included children and literal names, and report staged and blocked paths disjointly."
+  "2027-01-01T04:11:03.314Z",codex-agent,"The mixed folder/junction SDK and packed add checks passed. The removed indexed child appeared only in staged. The installed tarball sent one advertisement and one operation request for each of push, review update, lease acquire and clone. All four commands reported unreachable_remote and exit 1. Both linked commands passed."
+files[17]{path,scope}:
   engine/object-error.ts,project
   engine/repo.ts,project
   engine/sync.ts,project
+  engine/worktree.ts,project
   git.ts,project
   index.ts,project
   test/bisect.test.ts,project
@@ -30,8 +33,9 @@ files[16]{path,scope}:
   test/vcs-commands-edges.test.ts,project
   test/vcs-commands.test.ts,project
   vcs-commands.ts,project
-tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-name-pattern='reports blocked outside entries|folder staging leaves an inferred move|explicit move rejects unrelated|clone sends one advertisement|numeric CLI exit code' test/repo.test.ts test/explicit-moves.test.ts test/vcs-commands-edges.test.ts test/served-sync.test.ts test/git.test.ts,project,codex-agent,"2027-01-01T03:10:23.356Z",local_mutation,fix/restore-folder
+  node --test --test-name-pattern='omits staged junction descendants' test/vcs-commands-edges.test.ts,project,codex-agent,"2027-01-01T04:03:51.380Z",local_mutation,fix/restore-folder
 docs[1]{path,scope}:
   README.md,project
 body: "- Run the folder-selector regressions on native Windows. Cover backslashes, trailing separators, absolute paths and exact index spelling on a case-insensitive filesystem.\n- Coordinate revision-based folder selection with the existing pm-vcs-restore-folder item. Restore needs its own deletion and worktree-write preflight."

@@ -6,8 +6,10 @@ status: open
 priority: 2
 tags: []
 created_at: "2027-01-01T03:47:35.959Z"
-updated_at: "2027-01-01T03:47:56.608Z"
+updated_at: "2027-01-01T04:07:47.838Z"
 author: codex-agent
+comments[1]{created_at,author,text}:
+  "2027-01-01T04:07:47.837Z",codex-agent,"Remaining review follow-ups:\n- Recover a multi-file restore interrupted by process failure or an I/O error after the first filesystem mutation and before index publication.\n- Verify folder and junction replacement on native Windows, including separator and case handling. Current filesystem evidence comes from Linux."
 files[2]{path,scope}:
   engine/repo.ts,project
   engine/worktree-mutation.ts,project

@@ -12,6 +12,14 @@ Buffered staging also compares the selected file's size and nanosecond mtime and
 ctime against the opened descriptor before and after the read. An in-place
 rewrite refuses with the same code and leaves the index unchanged.
 
+Folder restore expands selectors against the source revision and index. Files named
+individually can also be removed when only HEAD tracks them. A revision without
+selectors restores exactly its own files. Before the first write, restore checks
+for overlapping paths, retained children and untracked files with different bytes.
+Matching untracked bytes stay in place. A file can replace a directory after its
+selected children are removed. A retained child blocks the replacement and is named
+in the refusal.
+
 ## Strategy selection
 
 On Linux, when procfs exists and the root descriptor path resolves to the captured

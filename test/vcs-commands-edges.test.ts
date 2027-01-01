@@ -487,3 +487,68 @@ test("vcs merge refuses --continue and --abort passed together", async () => {
   assert.ok(Repository.open(root).readMergeState() !== null);
   assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "resolved\n");
 });
+
+test("vcs restore treats revision-only paths as exact and retains other indexed files", async () => {
+  const { root, run } = await repoWithCommit();
+  writeFileSync(join(root, "docs"), "old");
+  await run("vcs add", ["docs"]);
+  await run("vcs commit", [], { message: "file" });
+  const repo = Repository.open(root);
+  const old = repo.resolve("HEAD");
+  rmSync(join(root, "docs"));
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs/manual"), "manual");
+  await run("vcs add", ["docs"]);
+  rmSync(join(root, "docs"), { recursive: true });
+  writeFileSync(join(root, "a.txt"), "edit");
+  const before = repo.readIndex();
+  assert.match((await run("vcs restore", [old])).errorMessage ?? "", /docs\/manual/);
+  assert.deepEqual(repo.readIndex(), before);
+  assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "edit");
+  assert.deepEqual((await run("vcs restore", [old, "docs"])).result, { ok: true, restored: ["docs", "docs/manual"] });
+  writeFileSync(join(root, "extra"), "unrelated");
+  await run("vcs add", ["extra"]);
+  assert.deepEqual((await run("vcs restore", [old])).result, { ok: true, restored: ["a.txt", "docs"] });
+  assert.equal(readFileSync(join(root, "extra"), "utf8"), "unrelated");
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["a.txt", "docs", "extra"]);
+});
+
+test("vcs restore preserves spaces in lone and revision-qualified selectors", async () => {
+  const { root, run } = await repoWithCommit();
+  for (const dir of ["src", " src"]) {
+    mkdirSync(join(root, dir));
+    writeFileSync(join(root, dir, "file"), dir);
+  }
+  await run("vcs add");
+  await run("vcs commit", [], { message: "distinct folders" });
+  writeFileSync(join(root, "src/file"), "unrelated edit");
+  for (const args of [[" src"], ["HEAD", " src"]]) {
+    writeFileSync(join(root, " src/file"), "working edit");
+    assert.deepEqual((await run("vcs restore", args)).result, { ok: true, restored: [" src/file"] });
+    assert.equal(readFileSync(join(root, " src/file"), "utf8"), " src");
+    assert.equal(readFileSync(join(root, "src/file"), "utf8"), "unrelated edit");
+  }
+});
+
+test("vcs add omits staged junction descendants from blocked paths", async () => {
+  const { root, run } = await repoWithCommit();
+  for (const dir of ["src", "docs", "redirect"]) mkdirSync(join(root, dir));
+  writeFileSync(join(root, "docs/manual"), "tracked");
+  await run("vcs add", ["docs"]);
+  rmSync(join(root, "docs"), { recursive: true });
+  symlinkSync(join(root, "redirect"), join(root, "docs"), "junction");
+  writeFileSync(join(root, "redirect/manual"), "private");
+  writeFileSync(join(root, "src/file"), "new");
+  assert.deepEqual((await run("vcs add", ["src", "docs"])).result, { ok: true, staged: ["docs", "docs/manual", "src/file"] });
+  assert.deepEqual(Repository.open(root).readIndex().map(entry => entry.path), ["a.txt", "docs", "src/file"]);
+  assert.equal(readFileSync(join(root, "redirect/manual"), "utf8"), "private");
+});
+
+test("vcs restore guards the existing missing argument and ignored revision-path refusals", async () => {
+  const { root, run } = await repoWithCommit();
+  writeFileSync(join(root, "a.txt"), "working bytes");
+  assert.match((await run("vcs restore")).errorMessage ?? "", /requires a revision/);
+  writeFileSync(join(root, ".pmvcsignore"), "a.txt\n");
+  assert.match((await run("vcs restore", ["HEAD"])).errorMessage ?? "", /"a.txt" is protected or ignored/);
+  assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "working bytes");
+});

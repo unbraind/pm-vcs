@@ -1281,8 +1281,8 @@ export function registerVcsCommands(api: ExtensionApi): void {
     ],
     run(context: CommandHandlerContext): VcsEnvelope & { restored: readonly string[] } {
       const repository = openRepository(context);
-      const revision = requiredArgument(context, 0, "revision", "Pass the revision to restore from.");
-      const explicit = context.args.slice(1).map((arg) => arg.trim()).filter((arg) => arg.length > 0);
+      const [revision, ...explicit] = context.args;
+      if (revision === undefined) throw new VcsError("missing_argument", "vcs restore requires a revision.", "Pass the revision to restore from.");
       if (explicit.length > 0) return { ok: true, restored: repository.restore(explicit, revision) };
       let commit: ObjectId;
       try {
@@ -1291,8 +1291,7 @@ export function registerVcsCommands(api: ExtensionApi): void {
         if (!(error instanceof ObjectStoreError) || error.code !== "unknown_revision") throw error;
         return { ok: true, restored: repository.restore([revision]) };
       }
-      const paths = [...flattenTree(repository.objects, readCommit(repository.objects, commit).tree).keys()].sort();
-      return { ok: true, restored: repository.restore(paths, commit) };
+      return { ok: true, restored: repository.restore(undefined, commit) };
     },
   });
 
