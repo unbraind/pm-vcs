@@ -1060,16 +1060,16 @@ export class Repository {
   }
 
   /** Preserve an indexed record when its exact PM checkout parses into a different order. */
-  private workingRecord(path: string, content: Buffer, indexed?: ObjectId): RecordDocument {
-    const parsed = parseWorkingRecord(path, content, this.pmRoot ?? join(this.root, ".agents/pm"));
+  private workingRecord(path: string, content: Buffer, indexed?: ObjectId, canonical?: RecordDocument): RecordDocument {
+    const parsed = canonical ?? parseWorkingRecord(path, content, this.pmRoot ?? join(this.root, ".agents/pm"));
     if (indexed !== undefined && hashObject("record", encodeRecord(parsed)) !== indexed) {
-      const original = this.objects.readIfType(indexed, "record");
-      if (original !== undefined) {
-        const record = decodeRecord(original.payload);
-        try {
+      try {
+        const original = this.objects.readIfType(indexed, "record");
+        if (original !== undefined) {
+          const record = decodeRecord(original.payload);
           if (renderWorkingRecord(path, record).equals(content)) return record;
-        } catch { /* A legacy JSON record may have no native PM checkout. */ }
-      }
+        }
+      } catch { /* Keeping the old field order is optional. Verify reports stored payload damage. */ }
     }
     return parsed;
   }
@@ -1916,7 +1916,7 @@ export class Repository {
           throw new ObjectStoreError("tracker_path_changed", "A selected tracker item is indexed at another path; explicitly stage its removal or move before capture.");
         }
         if (isRecordPath(file.path, this.config)) {
-          const record = file.record ?? this.workingRecord(file.path, file.content);
+          const record = this.workingRecord(file.path, file.content, index.get(file.path)?.id, file.record);
           encodeRecord(record); records.set(file.path, record);
         }
       }

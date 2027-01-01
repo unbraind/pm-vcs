@@ -13,6 +13,11 @@
 
 - Keep README install commands working ([pm-vcs-tdo9](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-tdo9.toon))
 
+### Dependencies
+
+- Bump jscpd ([#335](https://github.com/unbraind/pm-vcs/pull/335))
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#334](https://github.com/unbraind/pm-vcs/pull/334))
+
 ## 2026.12.31 - 2026-12-31
 
 ### Fixed

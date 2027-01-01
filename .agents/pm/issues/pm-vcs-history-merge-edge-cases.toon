@@ -1,0 +1,23 @@
+id: pm-vcs-history-merge-edge-cases
+title: Fix four native item history merge edge cases
+description: "PR #333 review threads: 5113497689 falls back to the parsed working record if the indexed payload cannot be read, while verify still reports damage. 5113497696 preserves indexed record order on an unchanged commit-tracker capture. 5113497685 accepts a clean one-sided settings or item types file. 5113497682 derives the merge registry from committed schema and built-in types so extension-only items always receive the same fallback and warning."
+type: Issue
+status: in_progress
+priority: 2
+tags[1]: "gh:unbraind/pm-vcs#333"
+created_at: "2027-01-01T00:22:12.957Z"
+updated_at: "2027-01-01T00:43:47.290Z"
+author: codex-agent
+comments[2]{created_at,author,text}:
+  "2027-01-01T00:22:16.981Z",codex-agent,Read all four review threads. Fix in review order and verify against real PM item and history pairs.
+  "2027-01-01T00:43:41.838Z",codex-agent,"The 32-test history suite and focused linked tests passed. Baseline comparison reproduced all four review issues; the committed custom type case serves as a guard. Coverage exercised damaged payload fallback and verification, unchanged commit-tracker refusal, clean and conflicted schema selection, and matching merge trees with extension registrations enabled and disabled."
+files[4]{path,scope}:
+  engine/repo.ts,project
+  engine/rewrite.ts,project
+  engine/tracker-admission.ts,project
+  test/item-history-merge.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npx --no-install c8 --reporter=json --reports-dir coverage/history-edge-cases --temp-directory coverage/history-edge-cases/tmp node --test --test-concurrency=2 --test-name-pattern='equal-time inputs|indexed record payload|staging a repaired|custom item registered|one-sided registry|SDK-resolved custom|direct captured records|captured commit refusals|native capture bypasses|pairs retain legacy|merged tree' test/item-history-merge.test.ts test/tracker-admission.test.ts,project,codex-agent,"2027-01-01T00:30:56.607Z",local_mutation,fix/add-folder
+docs[1]{path,scope}:
+  ARCHITECTURE.md,project
+body: ""

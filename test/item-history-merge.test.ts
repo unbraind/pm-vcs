@@ -4,9 +4,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { isDeepStrictEqual } from "node:util";
+import { deflateSync } from "node:zlib";
 import {
   createEmptyExtensionRegistrationRegistry, getActiveExtensionRegistrations, setActiveExtensionRegistrations,
-  PmClient, createHistoryEntry, parseItemDocument, resealHistoryRewrite, sealHistoryRecord, serializeItemDocument, verifyHistoryEntries,
+  PmClient, SETTINGS_DEFAULTS, createHistoryEntry, parseItemDocument, resealHistoryRewrite, sealHistoryRecord, serializeItemDocument, verifyHistoryEntries,
   verifyHistoryRewriteEvidence, type HistoryEntry, type ItemDocument,
 } from "@unbrained/pm-cli/sdk";
 import extension from "../index.ts";
@@ -14,9 +15,11 @@ import { createWorkspaceHarness } from "./helpers/workspace-harness.ts";
 import { packageRoot } from "./helpers/sandbox.ts";
 import { Repository } from "../engine/repo.ts";
 import { decodeRecord, encodeRecord, readCommit, type RecordDocument } from "../engine/model.ts";
+import { frameObject } from "../engine/objects.ts";
 import { writeFragmented } from "../engine/fragments.ts";
 import { itemFromRecord } from "../engine/record-format.ts";
 import { mergeTrees } from "../engine/rewrite.ts";
+import { trackerItemTypes } from "../engine/tracker-admission.ts";
 import { cloneFrom } from "../engine/sync.ts";
 import { buildTree, flattenTree } from "../engine/worktree.ts";
 import { mergeItemHistory, preservesUnion } from "../engine/item-history-merge.ts";
@@ -186,12 +189,36 @@ test("equal-time inputs converge in opposite directions and in a native clone", 
   assert.deepEqual(repo.status().unstaged, []);
   assert.deepEqual(repo.scan().dirty, []);
   assert.deepEqual(repo.stage([recordPath(id)]), []);
+  const expectedTip = repo.resolve("HEAD");
+  const index = repo.readIndex();
+  writeFileSync(join(repo.root, "selection.json"), JSON.stringify({ items: [id], expectedTip }));
+  const harness = await createWorkspaceHarness(extension, { capabilities: ["commands", "schema"] });
+  const capture = await harness.runCommand({ command: "vcs commit-tracker", args: ["Capture unchanged item"],
+    options: { input: "selection.json" }, pmRoot: join(repo.root, ".agents/pm") });
+  assert.match(capture.errorMessage ?? "", /Nothing staged differs from HEAD/);
+  assert.equal(repo.resolve("HEAD"), expectedTip);
+  assert.deepEqual(repo.readIndex(), index);
   assert.equal(clone.merge(leftTip, options, now).clean, true);
   assertHistory(clone, id, left, right);
   assert.equal(rawHistory(clone, id), merged);
   repo.switchTo("right", now);
   assert.equal(repo.merge(leftTip, options, now).clean, true);
   assert.equal(rawHistory(repo, id), merged);
+});
+
+test("status and scan list an edited item even when its indexed record payload is damaged", async t => {
+  const { repo, ids: [id], client } = await fixture(t);
+  const path = recordPath(id);
+  const indexed = repo.readIndex().find(entry => entry.path === path)!;
+  const loose = join(repo.controlDirectory, "objects", indexed.id.slice(0, 2), indexed.id.slice(2));
+  writeFileSync(loose, deflateSync(frameObject("record", Buffer.from("damaged payload"))));
+  assert.equal(repo.objects.hasType(indexed.id, "record"), true);
+  assert.throws(() => repo.objects.read(indexed.id), { code: "corrupt_object" });
+  t.mock.timers.tick(1000);
+  await priority(client("editor"), id);
+  assert.deepEqual(repo.status().unstaged.map(change => change.path), [historyPath(id), path]);
+  assert.deepEqual(repo.scan().dirty, [historyPath(id), path]);
+  assert.ok(repo.verify().corrupt.some(report => report.includes(indexed.id) && report.includes("corrupt_object")));
 });
 
 test("staging a repaired native item accepts earlier blob and legacy JSON versions", async (t) => {
@@ -487,7 +514,7 @@ test("nested tracker records verify beside same-name documents in either sort or
   }
 });
 
-for (const source of ["settings", "extension"]) test(`a custom item registered by ${source} verifies in its nested folder`, async t => {
+for (const source of ["settings", "extension"]) test(`a custom item registered by ${source} uses the committed merge registry`, async t => {
   const { repo, client } = await fixture(t);
   const pm = client("researcher");
   await pm.schemaAddType("Experiment", { folder: "research/cards" });
@@ -495,31 +522,47 @@ for (const source of ["settings", "extension"]) test(`a custom item registered b
   const path = `.agents/pm/research/cards/${id}.toon`;
   const paths = [path, historyPath(id)];
   repo.stage(source === "settings" ? [...paths, ".agents/pm/settings.json", ".agents/pm/schema/types.json"] : paths);
-  repo.commit({ author, message: "Register experiment" }, now);
+  const base = repo.commit({ author, message: "Register experiment" }, now);
   repo.createBranch("custom", "HEAD", now);
   t.mock.timers.tick(1000);
   await pm.update(id, { priority: "1" });
   const first = rawHistory(repo, id);
   repo.stage(paths);
-  repo.commit({ author, message: "Prioritize experiment" }, now);
+  const left = repo.commit({ author, message: "Prioritize experiment" }, now);
   repo.switchTo("custom", now);
   t.mock.timers.tick(1000);
   await pm.update(id, { status: "in_progress" });
   const second = rawHistory(repo, id);
   repo.stage(paths);
-  repo.commit({ author, message: "Start experiment" }, now);
+  const right = repo.commit({ author, message: "Start experiment" }, now);
+  const trees = [base, right, left].map(revision => readCommit(repo.objects, revision).tree) as [string, string, string];
+  const ctx = { store: repo.objects, config: repo.config, committer: author };
+  const plain = mergeTrees(ctx, ...trees);
   if (source === "extension") {
     const previous = getActiveExtensionRegistrations();
     t.after(() => setActiveExtensionRegistrations(previous));
     const registry = createEmptyExtensionRegistrationRegistry();
     registry.item_types.push({ layer: "project", name: "test-extension", types: [{ name: "Experiment", folder: "research/cards" }] });
     setActiveExtensionRegistrations(registry);
+    assert.equal(trackerItemTypes(SETTINGS_DEFAULTS).type_to_folder.Experiment, "research/cards");
+    assert.deepEqual(mergeTrees(ctx, ...trees), plain);
+    const inBuiltInFolder = trees.map(tree => {
+      const files = flattenTree(repo.objects, tree);
+      files.set(recordPath(id), files.get(path)!);
+      files.delete(path);
+      return buildTree(repo.objects, files);
+    }) as [string, string, string];
+    assert.deepEqual(mergeTrees(ctx, ...inBuiltInFolder).history_warnings, plain.history_warnings);
   }
-  assert.equal(repo.merge("main", options, now).history_warnings, undefined);
+  const warning = source === "extension" ? [{ item_id: id, remedy: "pm merge reconcile" }] : undefined;
+  assert.deepEqual(plain.history_warnings, warning);
+  const merged = repo.merge("main", options, now);
+  assert.deepEqual(merged.history_warnings, warning);
+  assert.equal(readCommit(repo.objects, merged.head).tree, plain.tree);
   const item = parseItemDocument(readFileSync(join(repo.root, path), "utf8"), { format: "toon" });
   assert.deepEqual([item.metadata.type, item.metadata.priority, item.metadata.status], ["Experiment", 1, "in_progress"]);
   const history = entries(rawHistory(repo, id));
-  assert.deepEqual(verifyHistoryEntries(history, item).errors, []);
+  assert.equal(verifyHistoryEntries(history, item).ok, source === "settings");
   assertOriginals(history, first, second);
 });
 
@@ -606,7 +649,7 @@ for (const tags of ["sequence", "set"] as const) test(`SDK verification preserve
   assertOriginals(entries(raw(result.tree)), raw(ours), raw(theirs));
 });
 
-test("one-sided registry files warn for every history union", async t => {
+test("clean one-sided registry files allow history reconciliation and conflicts retain the union", async t => {
   const { repo, ids, base, ours, theirs, ctx } = await divergentTrees(t, 2);
   const settings = ".agents/pm/settings.json";
   const types = ".agents/pm/schema/custom.json";
@@ -616,18 +659,17 @@ test("one-sided registry files warn for every history union", async t => {
       const put = (path: string, value: unknown) => files.set(path, {
         id: repo.objects.write("blob", Buffer.from(JSON.stringify(value))), mode: "100644",
       });
-      put(settings, { schema: { files: { types: "schema/custom.json" } } });
-      if (tree === ours) files.delete(missing);
-      else put(missing, { revision: edited ? tree : base });
+      if (missing === types) put(settings, { schema: { files: { types: "schema/custom.json" } } });
+      if (tree === theirs || (edited && tree === base)) put(missing, { revision: tree });
       return buildTree(repo.objects, files);
     };
     for (const [left, right] of [[ours, theirs], [theirs, ours]]) {
       const trees = [place(base), place(left), place(right)] as const;
       const result = mergeTrees(ctx, ...trees);
       assert.equal(result.conflicts.some(c => c.path === missing), edited);
-      assert.deepEqual(result.history_warnings?.map(w => w.item_id).sort(), [...ids].sort());
+      assert.deepEqual(result.history_warnings?.map(w => w.item_id).sort(), edited ? [...ids].sort() : undefined);
       const legacy = mergeTrees({ ...ctx, virtualBase: true }, ...trees);
-      assert.equal(result.tree, legacy.tree);
+      assert.equal(result.tree === legacy.tree, edited);
     }
   }
 });

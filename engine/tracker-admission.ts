@@ -53,10 +53,10 @@ export function parseTrackerAdmissionRequest(raw: unknown): TrackerAdmissionRequ
 const require = createRequire(import.meta.url);
 /** Acquire public SDK capabilities lazily through Node's supported package loader. */
 function sdk(): typeof Sdk { return require("@unbrained/pm-cli/sdk") as typeof Sdk; }
-/** Resolve tracker folders using the host's currently active extension contributions. */
-export function trackerItemTypes(settings: Sdk.PmSettings): Sdk.ItemTypeRegistry {
+/** Resolve built-in and declared tracker types, optionally including active host extensions. */
+export function trackerItemTypes(settings: Sdk.PmSettings, includeExtensions = true): Sdk.ItemTypeRegistry {
   const api = sdk();
-  return api.resolveItemTypeRegistry(settings, api.getActiveExtensionRegistrations());
+  return api.resolveItemTypeRegistry(settings, includeExtensions ? api.getActiveExtensionRegistrations() : null);
 }
 interface Pair {
   readonly files: readonly { readonly path: string; readonly content: Buffer; readonly record?: RecordDocument; readonly itemId?: string; readonly itemRoot?: string; readonly itemFolders?: readonly string[] }[];
