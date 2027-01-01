@@ -119,6 +119,7 @@ test("invalid intent corpus leaves existing index bytes untouched; legacy and no
   assert.throws(() => resolveMoveIntents(repo.root, [a, { ...a, path: "other" }], ["dest"], intent, () => true), { code: "invalid_move_intent" });
   assert.throws(() => resolveMoveIntents(repo.root, [{ ...a, sparse: true }], ["dest"], intent, () => true), { code: "invalid_move_intent" });
   assert.throws(() => resolveMoveIntents(repo.root, [a], ["dest"], intent, () => false), { code: "invalid_move_intent" });
+  assert.throws(() => resolveMoveIntents(repo.root, [a], ["dir"], [{ fileId: a.fileId!, path: "dir" }], () => true), { code: "invalid_move_intent", message: /existing working file/ });
   const legacy = { path: "a", id: a.id, mode: a.mode };
   repo.writeIndex([legacy]); repo.stage(["dest"], undefined, [{ path: "./dest", fileId: migratedFileId(legacy) }]);
   assert.equal(repo.readIndex()[0].fileId, migratedFileId(legacy));
