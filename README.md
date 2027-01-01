@@ -588,7 +588,7 @@ protected path or an ignored file explicitly with add produces a `path_ignored` 
 A named ignored folder is accepted when it has a stageable descendant. A replacement
 file is refused with `replacement_blocked` when an indexed descendant is outside the view,
 owned by a private layer, or has a denied identity.
-Name a replacement file explicitly to stage it in place of its indexed directory.
+A file that took the place of an indexed directory is staged in its place, and the files that were in the directory are staged as deletions.
 Folder and whole-tree adds limit ordinary paths to the active sparse view. A file
 named directly can be staged outside the view when it is present.
 Restore refuses explicitly named protected paths with the same code.

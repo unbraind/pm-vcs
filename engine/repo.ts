@@ -728,13 +728,13 @@ export class Repository {
       const path = normalizeRepoPath(this.root, candidate, true);
       const stat = path === "" ? undefined : lstatWorkingPath(this.root, path);
       const indexedFolder = indexedPaths.some(entry => entry.startsWith(`${path}/`));
-      const folder = path === "" || stat?.isDirectory() === true || (stat === undefined && indexedFolder);
+      // A declared move names one file; its own check refuses a folder.
+      const folder = moves.length === 0 && (path === "" || stat?.isDirectory() === true || (stat === undefined && indexedFolder));
       if (folder) {
         if (path !== "") {
           if (path.split("/").some(isPrunableDirectory) || isProtectedWorktreePath(this.root, path, true)) throw this.ignoredStagePath(path, rules, true);
           if (isIgnored(path, rules, true)) ignoredFolders.add(path);
         }
-        if (moves.length > 0) throw new ObjectStoreError("invalid_move_intent", "--file-id requires one existing destination file.");
         folders.add(path);
         continue;
       }
@@ -811,13 +811,10 @@ export class Repository {
       if (blocked !== undefined) {
         throw new ObjectStoreError("replacement_blocked", `Cannot stage "${path}" over "${blocked.path}", which is outside the view, owned by a private layer, or has a denied identity. Select a different destination, or widen the view or remove the layer where applicable.`);
       }
-      if (paths.length === 0) {
-        throw new ObjectStoreError("ENOTDIR", `Indexed descendants of "${path}" require a directory. Name "${path}" explicitly to stage its replacement.`);
-      }
       replacements.add(path);
     }
     /** Both explicit and inferred identities must belong to the caller's visible, stageable scope. */
-    const sourceAllowed = (source: IndexEntry): boolean => canStage(source.path, source)
+    const sourceAllowed = (source: IndexEntry): boolean => canStage(source.path, source) && !maskedDescendants.has(source.path)
       && !isIgnored(source.path, rules) && !isProtectedWorktreePath(this.root, source.path, true);
     const declared = resolveMoveIntents(this.root, originalEntries, [...targets.keys()], moves, (source, path) => sourceAllowed(source)
       && canStage(path) && !isIgnored(path, rules) && !isProtectedWorktreePath(this.root, path, true));

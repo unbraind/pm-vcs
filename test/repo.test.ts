@@ -456,21 +456,43 @@ test("stage replaces an indexed file with its directory's child", () => {
   assert.deepEqual(repo.objects.read(entries[0].id).payload, Buffer.from("new child"));
 });
 
-test("stage preserves the index when a directory is replaced by a file", () => {
+test("stage replaces the children of a directory with the file that took its place", () => {
+  for (const selection of [[], ["."], ["a"]]) {
+    const { root } = freshDir();
+    const repo = Repository.init(root);
+    const path = join(root, "a");
+    mkdirSync(path);
+    writeFileSync(join(path, "b"), "old child");
+    repo.stage([]);
+
+    rmSync(path, { recursive: true });
+    writeFileSync(path, "new file");
+    writeFileSync(join(root, "other"), "unrelated edit");
+
+    assert.deepEqual(repo.stage(selection).sort(), ["a", "a/b", ...(selection[0] === "a" ? [] : ["other"])]);
+    const revision = repo.commit({ message: "Replace the directory", author }, new Date(0));
+    const tree = flattenTree(repo.objects, readCommit(repo.objects, revision).tree);
+    assert.deepEqual([...tree.keys()].sort(), selection[0] === "a" ? ["a"] : ["a", "other"]);
+  }
+});
+
+test("a child that the view hides behind a file is not the source of a move", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
-  const path = join(root, "a");
-  mkdirSync(path);
-  writeFileSync(join(path, "b"), "old child");
-  repo.stage([]);
-  const before = repo.readIndex();
+  mkdirSync(join(root, "a"));
+  const revision = commitFile(repo, "a/old", "same bytes", "Track child", new Date(0));
+  const entry = flattenTree(repo.objects, readCommit(repo.objects, revision).tree).get("a/old");
+  repo.setView(["a/old"]);
+  rmSync(join(root, "a"), { recursive: true });
+  writeFileSync(join(root, "a"), "file outside the view");
+  writeFileSync(join(root, "copy"), "same bytes");
 
-  rmSync(path, { recursive: true });
-  writeFileSync(path, "new file");
-
-  // The existing alias preflight cannot traverse a/b through the new file.
-  assert.throws(() => repo.stage([]), { code: "ENOTDIR" });
-  assert.deepEqual(repo.readIndex(), before);
+  assert.deepEqual(repo.stage([".", "copy"]), ["copy"]);
+  const next = repo.commit({ message: "Add a copy", author }, new Date(0));
+  const tree = flattenTree(repo.objects, readCommit(repo.objects, next).tree);
+  assert.deepEqual([...tree.keys()].sort(), ["a/old", "copy"]);
+  assert.deepEqual(tree.get("a/old"), entry);
+  assert.notEqual(tree.get("copy")?.fileId, entry?.fileId);
 });
 
 test("named add replaces an indexed file with its directory's child", () => {

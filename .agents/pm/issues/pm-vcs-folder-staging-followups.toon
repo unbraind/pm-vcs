@@ -6,6 +6,8 @@ status: open
 priority: 2
 tags: []
 created_at: "2027-01-01T01:10:48.973Z"
-updated_at: "2027-01-01T01:10:48.973Z"
+updated_at: "2027-01-01T02:37:49.557Z"
 author: codex-agent
+comments[1]{created_at,author,text}:
+  "2027-01-01T02:37:49.557Z",claude-orchestrator,"Left from the review of #336: add <folder> also removes index entries outside the folder when they became aliases or control state, as on main (comment 5114090869). Name them in an optional blocked list with the remedy pm vcs add instead. The other two points, add without a path over a replaced folder and hidden children as the source of a move, are solved in #336."
 body: "- Run the folder-selector regressions on native Windows. Cover backslashes, trailing separators, absolute paths and exact index spelling on a case-insensitive filesystem.\n- Coordinate revision-based folder selection with the existing pm-vcs-restore-folder item. Restore needs its own deletion and worktree-write preflight."
