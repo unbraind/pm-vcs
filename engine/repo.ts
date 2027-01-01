@@ -3130,6 +3130,17 @@ export class Repository {
     return targets;
   }
 
+  /** Whether a working file already has these bytes and this execute bit. The size decides first. A file that cannot be read counts as different, because the write replaces it without reading it and repeats the identity checks. */
+  private holds(path: string, size: number, content: Buffer, executable: boolean): boolean {
+    if (size !== content.length) return false;
+    try {
+      const working = readWorkingFile(this.root, path);
+      return sameUntracked(working.content, working.executable, content, executable);
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Restores files and folders in the index and working tree from a revision.
    *
@@ -3192,15 +3203,11 @@ export class Repository {
           }
           const entry = source.get(path)!;
           const content = this.workingContent(path, this.objects.read(entry.id));
-          // A tracked file that a folder brought in and that already has the wanted state is not written again:
-          // each write syncs several times, so a large folder with one edit took minutes.
-          if (!selection.get(path) && index.has(path) && stat?.isFile()) {
-            const working = readWorkingFile(this.root, path);
-            if (sameUntracked(working.content, working.executable, content, entry.mode === "100755")) {
-              writes.delete(path);
-              index.set(path, { ...entry, path, mode: entry.mode === "100755" ? "100755" : "100644" });
-              continue;
-            }
+          // Each write syncs several times, so a large folder with one edit took minutes. A tracked file that a folder
+          // brought in stays when nothing would change, neither in the index nor in the working tree.
+          if (!selection.get(path) && stat?.isFile() && sameIndexEntry(index.get(path), entry) && this.holds(path, Number(stat.size), content, entry.mode === "100755")) {
+            writes.delete(path);
+            continue;
           }
           recordNativeOutput(this.controlDirectory, this.objects, path, content, { objects: [entry.id], fileId: entry.fileId });
           if (stat?.isDirectory()) removeDirectories.push(mutation.planDirectoryReplacement(path, removals,
@@ -3232,6 +3239,11 @@ export class Repository {
     });
   }
 
+}
+
+/** Whether the index holds a source entry as it is: same object, identity and mode, and inside the sparse view. */
+function sameIndexEntry(current: IndexEntry | undefined, source: { readonly id: ObjectId; readonly mode: string; readonly fileId?: string }): boolean {
+  return current !== undefined && current.sparse !== true && current.id === source.id && current.fileId === source.fileId && current.mode === (source.mode === "100755" ? "100755" : "100644");
 }
 
 /** How far a reset reaches: the ref, the index, or the working tree. */

@@ -10,6 +10,7 @@ import "./helpers/isolate-session.ts";
 // halfway through changes no ref and no file.
 
 import assert from "node:assert/strict";
+import { nativeOutputs } from "../engine/native-outputs.ts";
 import { sameUntracked } from "../engine/worktree-mutation.ts";
 import { execFileSync } from "node:child_process";
 import { testEnvironment } from "./helpers/test-environment.ts";
@@ -1172,7 +1173,7 @@ test("a folder restore keeps a file that was created again after its deletion wa
 test("a folder restore writes only the files that differ", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
-  const names = ["edited", "mode", "named", "same", "staged"];
+  const names = ["edited", "mode", "named", "same", "size", "staged"];
   mkdirSync(join(root, "src"));
   for (const name of names) writeFileSync(join(root, "src", name), `original ${name}`);
   repo.stage(["src"]);
@@ -1182,7 +1183,8 @@ test("a folder restore writes only the files that differ", () => {
   writeFileSync(join(root, "src/staged"), "other");
   repo.stage(["src/staged"]);
   writeFileSync(join(root, "src/staged"), "original staged");
-  writeFileSync(join(root, "src/edited"), "edit");
+  writeFileSync(join(root, "src/edited"), "edited text!!!!");
+  writeFileSync(join(root, "src/size"), "longer than the original");
   chmodSync(join(root, "src/mode"), 0o755);
   const inodes = () => Object.fromEntries(names.map(name => [name, statSync(join(root, "src", name)).ino]));
   const before = inodes();
@@ -1192,12 +1194,43 @@ test("a folder restore writes only the files that differ", () => {
     assert.deepEqual(repo.restore(["src", "src/named"]), names.map(name => `src/${name}`));
     const after = inodes();
     const rewritten = names.filter(name => after[name] !== before[name]);
-    assert.deepEqual(rewritten, process.platform === "win32" ? ["edited", "named"] : ["edited", "mode", "named"]);
+    assert.deepEqual(rewritten, process.platform === "win32" ? ["edited", "named", "size", "staged"] : ["edited", "mode", "named", "size", "staged"]);
   } finally { handles.forEach(closeSync); }
   for (const name of names) assert.equal(readFileSync(join(root, "src", name), "utf8"), `original ${name}`);
   if (process.platform !== "win32") assert.equal(statSync(join(root, "src/mode")).mode & 0o111, 0);
   assert.deepEqual(repo.readIndex().map(({ path, id, mode, fileId }) => ({ path, id, mode, fileId })), committed.map(({ path, id, mode, fileId }) => ({ path, id, mode, fileId })));
   assert.deepEqual(repo.status().unstaged, []);
+});
+
+test("a folder restore records the identity of the revision for a file with equal bytes", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  const old = commitFile(repo, "src/file", "equal bytes", "first", new Date(0));
+  const first = repo.readIndex()[0];
+  rmSync(join(root, "src/file"));
+  repo.stage(["src"]);
+  repo.commit({ message: "removed", author }, new Date(1));
+  commitFile(repo, "src/file", "equal bytes", "again", new Date(2));
+  const second = repo.readIndex()[0];
+  assert.equal(second.id, first.id);
+  assert.notEqual(second.fileId, first.fileId);
+  repo.restore(["src"], old);
+  assert.equal(repo.readIndex()[0].fileId, first.fileId);
+  assert.deepEqual(nativeOutputs(repo.controlDirectory).map(output => [output.path, output.fileId]), [["src/file", first.fileId]]);
+});
+
+test("a folder restore refuses an unreadable file with the error of the write", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  commitFile(repo, "src/locked", "original", "base", new Date(0));
+  const before = repo.readIndex();
+  chmodSync(join(root, "src/locked"), 0);
+  assert.throws(() => repo.restore(["src"]), { code: "worktree_path_changed" });
+  chmodSync(join(root, "src/locked"), 0o644);
+  assert.equal(readFileSync(join(root, "src/locked"), "utf8"), "original");
+  assert.deepEqual(repo.readIndex(), before);
 });
 
 test("restore removes an exact HEAD-only or index-only file absent from the source", () => {
