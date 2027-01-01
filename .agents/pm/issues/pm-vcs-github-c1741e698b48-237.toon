@@ -1,21 +1,24 @@
 id: pm-vcs-github-c1741e698b48-237
 title: Daily gated issue sync is failing
-description: "GH issue #237: https://github.com/unbraind/pm-vcs/issues/237 · author @github-actions[bot] · state reason reopened · created 2026-11-26T09:46:22Z · updated 2026-12-31T08:11:44Z"
+description: "GH issue #237: https://github.com/unbraind/pm-vcs/issues/237 · author @github-actions[bot] · state reason completed · created 2026-11-26T09:46:22Z · updated 2026-12-31T12:00:34Z"
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-vcs#237","github_author:github-actions[bot]"
 created_at: "2026-11-26T09:46:22Z"
-updated_at: "2026-12-31T11:58:02.534Z"
+updated_at: "2027-01-01T14:57:33.249Z"
+closed_at: "2026-12-31T12:00:34Z"
+completed_at: "2026-12-31T12:00:34Z"
 author: pm-github
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-31T12:00:34Z"
+github_close_reason: "Closed on GitHub as completed on 2026-12-31T12:00:34Z"
+github_closed_at: "2026-12-31T12:00:34Z"
 github_created_at: "2026-11-26T09:46:22Z"
 github_link_only: false
 github_number: 237
 github_release: ""
-github_state: open
-github_state_reason: reopened
-github_updated_at: "2026-12-31T08:11:44Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-31T12:00:34Z"
 github_url: "https://github.com/unbraind/pm-vcs/issues/237"
 body: "<!-- pm-github-sync-status -->\n\npm CLI 2026.12.30 is newer than the newest host this pm-github release was tested with (2026.12.7); continuing. If the apply step fails, move the workflow pin to a newer pm-github release.\n\nFailing step: Preview GitHub to pm plan\nRun URL: https://github.com/unbraind/pm-vcs/actions/runs/52927247469/attempts/1\nRules: none\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-11-26T09:46:45Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-vcs#238 - Link the tracker item for issue 228 to GitHub so the gated issue sync runs again [merged]\n> unbraind/pm-vcs#246 - Pin gated issue workflows to pm-github 2026.11.28 [merged]\n> unbraind/pm-vcs#233 - Pin pm-github 2026.11.25 so the gated sync works with the installed pm CLI again [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration."
