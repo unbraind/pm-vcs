@@ -6,18 +6,20 @@ status: in_progress
 priority: 2
 tags[1]: "gh:unbraind/pm-vcs#333"
 created_at: "2027-01-01T00:22:12.957Z"
-updated_at: "2027-01-01T00:43:47.290Z"
+updated_at: "2027-01-01T01:01:42.438Z"
 author: codex-agent
-comments[2]{created_at,author,text}:
+comments[3]{created_at,author,text}:
   "2027-01-01T00:22:16.981Z",codex-agent,Read all four review threads. Fix in review order and verify against real PM item and history pairs.
   "2027-01-01T00:43:41.838Z",codex-agent,"The 32-test history suite and focused linked tests passed. Baseline comparison reproduced all four review issues; the committed custom type case serves as a guard. Coverage exercised damaged payload fallback and verification, unchanged commit-tracker refusal, clean and conflicted schema selection, and matching merge trees with extension registrations enabled and disabled."
+  "2027-01-01T01:01:40.938Z",codex-agent,PR 336 follow-up review 5113861477 found that a record in another type folder could silently drive history reconciliation. Candidates now require the exact merged registry folder for their type. The misplaced Task regression failed on the previous tip and now preserves the legacy union and reports a warning. The linked regression and all five focused merge tests passed.
 files[4]{path,scope}:
   engine/repo.ts,project
   engine/rewrite.ts,project
   engine/tracker-admission.ts,project
   test/item-history-merge.test.ts,project
-tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   npx --no-install c8 --reporter=json --reports-dir coverage/history-edge-cases --temp-directory coverage/history-edge-cases/tmp node --test --test-concurrency=2 --test-name-pattern='equal-time inputs|indexed record payload|staging a repaired|custom item registered|one-sided registry|SDK-resolved custom|direct captured records|captured commit refusals|native capture bypasses|pairs retain legacy|merged tree' test/item-history-merge.test.ts test/tracker-admission.test.ts,project,codex-agent,"2027-01-01T00:30:56.607Z",local_mutation,fix/add-folder
+  node --test --test-name-pattern='nested tracker records verify' test/item-history-merge.test.ts,project,codex-agent,"2027-01-01T01:00:11.252Z",local_mutation,fix/add-folder
 docs[1]{path,scope}:
   ARCHITECTURE.md,project
 body: ""

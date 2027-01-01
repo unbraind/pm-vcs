@@ -308,13 +308,13 @@ the base bytes and the maximum occurrence count of each appended line, ordered
 by timestamp and then arrival on each side.
 
 pm-vcs pairs the stream with a unique stored item record whose metadata ID
-matches. Merge uses the built-in types and the inline and file-backed
-definitions selected by the merged tree. Tracker admission also uses active
+matches and whose folder is registered for its item type. Merge uses the
+built-in types and the inline and file-backed definitions selected by the
+merged tree. Tracker admission also uses active
 extensions. History unions retain their original events and report the affected
 IDs when the merged settings or types cannot be read, when either has a
-conflict, or when an item has no recognized type in the merged registry.
-Backups outside registered folders and plain files do not count. It sorts the
-two streams by bytes before calling the public SDK's
+conflict, or when the history has no eligible item in its registered folder.
+It sorts the two streams by bytes before calling the public SDK's
 `mergeHistoryStreams`, so timestamp ties give the same result in either merge
 direction. Each legacy union occurrence must match a separate SDK event by its
 immutable fields and patch, including earlier patches in verified evidence.

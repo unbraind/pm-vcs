@@ -333,7 +333,8 @@ function historyItem(store: ObjectStore, path: string, id: ObjectId, types: Retu
   try {
     const record = decodeRecord(source.object.payload);
     const item = itemFromRecord(path, record);
-    if (item?.metadata.id === match[2] && Object.hasOwn(types.type_to_folder, item.metadata.type)) return { path, item };
+    if (item?.metadata.id === match[2] && Object.hasOwn(types.type_to_folder, item.metadata.type)
+      && types.type_to_folder[item.metadata.type] === match[1]) return { path, item };
   } catch { /* Leave this record in the selected tree. */ }
 }
 

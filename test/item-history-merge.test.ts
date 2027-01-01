@@ -442,8 +442,8 @@ test("matching sealed evidence consumes each occurrence and compares every attri
   }
 });
 
-test("nested tracker records verify beside same-name documents in either sort order", async (t) => {
-  const { repo, ids: [id, otherId], client } = await fixture(t, 2);
+test("nested tracker records verify beside same-name documents and refuse mismatched type folders", async (t) => {
+  const { repo, ids: [id, otherId] } = await fixture(t, 2);
   const { objects: store } = repo;
   const tree = () => readCommit(store, repo.resolve("HEAD")).tree;
   const base = tree();
@@ -460,18 +460,17 @@ test("nested tracker records verify beside same-name documents in either sort or
   const backup = flattenTree(store, base).get(recordPath(id))!.id;
   const doc = store.write("blob", Buffer.from("Plain Markdown with an item name."));
   const ctx = { store, config: repo.config, committer: author };
-  await client("registry").schemaAddType("Experiment", { folder: "research/cards" });
   const types = ".agents/pm/schema/types.json";
-  const definitions = JSON.parse(readFileSync(join(repo.root, types), "utf8")).definitions;
+  const definitions = [{ name: "Task", folder: "research/cards" }];
   const settingsPath = ".agents/pm/settings.json";
   const customFile = "schema/selected.json";
   const fileSettings = { schema: { files: { types: customFile } } };
   const registryCases = [
     { folder: "research/cards", schema: { definitions } },
     { folder: "research/cards", schema: { item_types: { definitions } }, settings: fileSettings },
-    { folder: "research/cards", schema: definitions, settings: { ...fileSettings, item_types: { definitions: [{ name: "Experiment", folder: "old" }] } } },
+    { folder: "research/cards", schema: definitions, settings: { ...fileSettings, item_types: { definitions: [{ name: "Task", folder: "old" }] } } },
     { folder: "research/cards", settings: { item_types: { definitions } } },
-    { folder: "decisions" }, { folder: "tasks" },
+    { folder: "decisions", fallback: true }, { folder: "tasks" },
     { folder: "research/cards", schema: { definitions }, duplicate: true, fallback: true },
     { folder: "tasks", settings: { schema: { files: { types: "/external-schema" } } }, fallback: true },
     { folder: "tasks", conflict: true, fallback: true },
@@ -498,7 +497,10 @@ test("nested tracker records verify beside same-name documents in either sort or
       files.set(backupPath, { id: backup, mode: "100644" });
       files.set(`.agents/pm/references/${id}.toon`, { id: files.get(recordPath(otherId))!.id, mode: "100644" });
       files.set(`.agents/pm/docs/${id}.md`, { id: doc, mode: "100644" });
-      if (variant.duplicate) files.set(recordPath(id), { id: record.id, mode: "100644", fileId: "e".repeat(32) });
+      if (variant.duplicate) {
+        const duplicate = { ...decodeRecord(store.read(record.id).payload), type: "Decision" };
+        files.set(`.agents/pm/decisions/${id}.toon`, { id: store.write("record", encodeRecord(duplicate)), mode: "100644", fileId: "e".repeat(32) });
+      }
       return buildTree(store, files);
     };
     const merged = mergeTrees(ctx, place(base), place(ours), place(theirs));
