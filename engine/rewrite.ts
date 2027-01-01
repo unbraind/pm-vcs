@@ -299,11 +299,11 @@ export function mergePath(
 }
 
 /** Resolve PM's built-in and configured item folders from the merged tree, independent of checkout. */
-function itemFolders(store: ObjectStore, files: ReturnType<typeof flattenTree>, uncertain: ReadonlySet<string>): Set<string> {
+function mergedItemTypes(store: ObjectStore, files: ReturnType<typeof flattenTree>, conflicted: ReadonlySet<string>): ReturnType<typeof trackerItemTypes> | undefined {
   /** Read committed schema inputs, including fragmented files, without consulting the working tracker. */
   function readJson<T>(path: string): T | undefined {
     const entry = files.get(path);
-    if (uncertain.has(path) || entry?.conflicts) throw new Error("Unresolved tracker settings");
+    if (conflicted.has(path) || entry?.conflicts) throw new Error("Unresolved tracker settings");
     if (!entry) return undefined;
     const object = store.read(entry.id);
     const bytes = object.type === "manifest" ? readFragmented(store, entry.id) : object.payload;
@@ -312,28 +312,32 @@ function itemFolders(store: ObjectStore, files: ReturnType<typeof flattenTree>, 
   try {
     const settings = readJson<PmSettings>(".agents/pm/settings.json") ?? SETTINGS_DEFAULTS;
     const typesPath = resolveItemTypesFilePath(".agents/pm", { ...SETTINGS_DEFAULTS.schema, files: settings.schema?.files ?? SETTINGS_DEFAULTS.schema.files });
-    if (isAbsolute(typesPath)) return new Set();
+    if (isAbsolute(typesPath)) return undefined;
     type Types = PmSettings["item_types"];
     const schema = readJson<Types["definitions"] | (Partial<Types> & { item_types?: Types })>(typesPath.split(sep).join("/"));
     const external = Array.isArray(schema) ? schema : schema?.definitions ?? schema?.item_types?.definitions ?? [];
     const definitions = new Map([...settings.item_types?.definitions ?? [], ...external]
       .map(type => [type.name.trim().toLowerCase(), type]));
-    return new Set(trackerItemTypes({ ...settings, item_types: { definitions: [...definitions.values()] } }).folders);
-  } catch { return new Set(); } // An unresolved registry cannot certify a unique item.
+    return trackerItemTypes({ ...settings, item_types: { definitions: [...definitions.values()] } }, false);
+  } catch { return undefined; } // An unresolved registry cannot certify a unique item.
 }
 
 /** Read a tracker record from the merged tree using the checkout codec, including custom type folders. */
-function historyItem(store: ObjectStore, path: string, id: ObjectId, folders: ReadonlySet<string>, histories: ReadonlyMap<string, ItemHistoryInputs>) {
+function historyItem(store: ObjectStore, path: string, id: ObjectId, types: ReturnType<typeof trackerItemTypes>, histories: ReadonlyMap<string, ItemHistoryInputs>) {
   // Admission locates <type folder>/<id>.{toon,md}. A committed custom folder can span several segments.
   const match = /^\.agents\/pm\/(.+)\/([^/]+)\.(?:toon|md)$/.exec(path);
-  if (!match || !folders.has(match[1]) || !histories.has(`.agents/pm/history/${match[2]}.jsonl`)) return undefined;
+  if (!match || !types.folders.includes(match[1]) || !histories.has(`.agents/pm/history/${match[2]}.jsonl`)) return undefined;
   const source = store.state(id);
   if (source.kind !== "present" || source.object.type !== "record") return undefined;
   // A malformed record cannot identify a history, and must not prevent other pairs from merging.
   try {
     const record = decodeRecord(source.object.payload);
     const item = itemFromRecord(path, record);
-    if (item?.metadata.id === match[2]) return { path, item };
+    if (item?.metadata.id === match[2]) {
+      const eligible = Object.hasOwn(types.type_to_folder, item.metadata.type)
+        && types.type_to_folder[item.metadata.type] === match[1];
+      return { path, item, eligible };
+    }
   } catch { /* Leave this record in the selected tree. */ }
 }
 
@@ -343,16 +347,17 @@ function settleItemHistories(
   files: ReturnType<typeof flattenTree>,
   histories: ReadonlyMap<string, ItemHistoryInputs>,
   conflicts: readonly MergeConflict[],
-  unpairedPaths: readonly string[],
 ): HistoryMergeWarning[] {
   const conflicted = new Set(conflicts.map(({ path }) => path));
-  const folders = itemFolders(ctx.store, files, new Set([...conflicted, ...unpairedPaths]));
+  const types = mergedItemTypes(ctx.store, files, conflicted);
   const items = new Map<string, NonNullable<ReturnType<typeof historyItem>> | null>();
   for (const [path, entry] of files) {
-    const candidate = historyItem(ctx.store, path, entry.id, folders, histories);
+    if (types === undefined) break;
+    const candidate = historyItem(ctx.store, path, entry.id, types, histories);
     if (candidate === undefined) continue;
     const id = candidate.item.metadata.id;
-    items.set(id, items.has(id) ? null : candidate);
+    // Admission also detects copies in other registered folders for the same ID.
+    items.set(id, items.has(id) || !candidate.eligible ? null : candidate);
   }
   const warnings: HistoryMergeWarning[] = [];
   for (const [historyPath, input] of histories) {
@@ -411,8 +416,6 @@ export function mergeTrees(
     const files = new Map<string, { id: ObjectId; mode: FileMode; fileId?: FileId; copiedFrom?: FileId; conflicts?: readonly ObjectId[] }>();
     const merged: string[] = [];
     const histories = new Map<string, ItemHistoryInputs>();
-    // Capture one-sided registry paths before rename alignment changes the input maps.
-    const unpairedPaths = [...ours.keys(), ...theirs.keys()].filter(path => ours.has(path) !== theirs.has(path));
     const conflicts: MergeConflict[] = alignFileMoves(base, ours, theirs).map(path => ({ path, reason: "identity" }));
 
     /** Preserve compatible file identity and surface deterministic conflicts when both sides disagree. */
@@ -552,7 +555,7 @@ export function mergeTrees(
       }
       identities.set(entry.fileId, path);
     }
-    const warnings = histories.size > 0 && ctx.virtualBase !== true ? settleItemHistories(ctx, files, histories, conflicts, unpairedPaths) : [];
+    const warnings = histories.size > 0 && ctx.virtualBase !== true ? settleItemHistories(ctx, files, histories, conflicts) : [];
     for (const warning of warnings) ctx.historyWarnings?.set(warning.item_id, warning);
     return { tree: buildTree(ctx.store, files), merged, conflicts, ...(warnings.length > 0 ? { history_warnings: warnings } : {}) };
   });

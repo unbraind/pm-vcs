@@ -478,8 +478,8 @@ export function registerVcsCommands(api: ExtensionApi): void {
     name: "vcs add",
     flags: [{ long: "--file-id", value_name: "id", value_type: "string", description: "Preserve this indexed FileId at one explicitly moved destination" }],
     description:
-      "Stage working-tree paths, or everything when no path is given. A path that no longer exists is staged as a deletion.",
-    arguments: [{ name: "paths", description: "Paths to stage; omit to stage everything", required: false, variadic: true }],
+      "Stage files and folders, or everything when no path is given. A missing indexed file is staged as a deletion.",
+    arguments: [{ name: "paths", description: "Files or folders to stage; omit to stage everything", required: false, variadic: true }],
     run(context: CommandHandlerContext): VcsEnvelope & { staged: readonly string[] } {
       const repository = openRepository(context);
       const fileId = optionalString(context.options, "fileId");

@@ -1,6 +1,6 @@
 import { readRegularText } from "./regular-file.ts";
 import { objectFiles, type ObjectFile } from "./object-files.ts";
-import { inferMoveSource, isMoveSource, resolveMoveIntents, type MoveIntent, type MoveCandidate } from "./moves.ts";
+import { inferMoveSource, resolveMoveIntents, type MoveIntent, type MoveCandidate } from "./moves.ts";
 import { nativeOutputs, outputBirth } from "./native-outputs.ts";
 import type { BigIntStats } from "node:fs";
 import { durability } from "./durability.ts";
@@ -100,6 +100,8 @@ import {
   isCanonicalRepoPath,
   isProtectedWorktreePath,
   listWorkingTree,
+  lstatIfPresent,
+  lstatWorkingPath,
   materializeTree,
   normalizeRepoPath,
   readWorkingFile,
@@ -136,7 +138,7 @@ function prefixesOf(path: string): string[] {
 }
 
 import { splitLines, unifiedDiff } from "./diff.ts";
-import { type IgnoreRules, isIgnored, isRuntimeIgnored, readIgnoreRules } from "./ignore.ts";
+import { type IgnoreRules, isIgnored, isPrunableDirectory, isRuntimeIgnored, readIgnoreRules } from "./ignore.ts";
 import { readConflict, carryConflicts, summarizeConflicts, resolvePayload, type ResolutionOptions } from "./conflicts.ts";
 import { parseWorkingRecord, renderWorkingRecord } from "./record-format.ts";
 import {
@@ -704,26 +706,118 @@ export class Repository {
     return this.objects.withWriteLock(/** Hold layer masking and payload publication in one transaction. */ () => this.stageLocked(paths, read, moves));
   }
 
+  /** Give explicit selectors the same staging refusal and remedy. */
+  private ignoredStagePath(path: string, rules: IgnoreRules, directory = false): ObjectStoreError {
+    return new ObjectStoreError(
+      "path_ignored",
+      `"${path}" is ignored, so it cannot be staged. `
+      + (isRuntimeIgnored(path, rules, directory)
+        ? "PM runtime state cannot be tracked. Stage item records and history instead."
+        : "Control state and filesystem aliases cannot be re-included; otherwise adjust .pmvcsignore or stage an allowed path."),
+    );
+  }
+
+  /** Expand folders into bulk targets while retaining the refusal rules for named files. */
+  private stageTargets(paths: readonly string[], index: ReadonlyMap<string, IndexEntry>, rules: IgnoreRules, moves: readonly MoveIntent[], layers: ReadonlySet<string>, canStage: (path: string) => boolean): { targets: Map<string, boolean>; sanitizeIndex: boolean } {
+    const targets = new Map<string, boolean>();
+    let hasReplacement = false;
+    const folders = new Set<string>(paths.length === 0 ? [""] : []);
+    const ignoredFolders = new Set<string>();
+    const indexedPaths = [...index.keys()];
+    for (const candidate of paths) {
+      const path = normalizeRepoPath(this.root, candidate, true);
+      const stat = path === "" ? undefined : lstatWorkingPath(this.root, path);
+      const indexedFolder = indexedPaths.some(entry => entry.startsWith(`${path}/`));
+      // A declared move names one file; its own check refuses a folder.
+      const folder = moves.length === 0 && (path === "" || stat?.isDirectory() === true || (stat === undefined && indexedFolder));
+      if (folder) {
+        if (path !== "") {
+          if (path.split("/").some(isPrunableDirectory) || isProtectedWorktreePath(this.root, path, true)) throw this.ignoredStagePath(path, rules, true);
+          if (isIgnored(path, rules, true)) ignoredFolders.add(path);
+        }
+        folders.add(path);
+        continue;
+      }
+      if (indexedFolder) hasReplacement = true;
+      if (moves.length === 0 && stat === undefined && !index.has(path) && !layers.has(path) && !isIgnored(path, rules) && !isProtectedWorktreePath(this.root, path, true)) {
+        throw new ObjectStoreError("path_not_found", `"${candidate}" matches no working file, folder or indexed path. Check the path, or run pm vcs status to list available paths.`);
+      }
+      targets.set(path, true);
+    }
+    const wholeTree = folders.has("");
+    if (folders.size > 0) {
+      const prefixes = [...folders].map(folder => `${folder}/`);
+      for (const path of listWorkingTree(this.root, CONTROL_DIRECTORY, rules, false, undefined, folders)) {
+        if (!targets.has(path)) targets.set(path, false);
+      }
+      for (const path of indexedPaths) {
+        if ((wholeTree || folders.has(path) || prefixes.some(prefix => path.startsWith(prefix))) && !targets.has(path)) targets.set(path, false);
+      }
+      for (const folder of ignoredFolders) {
+        const hasStageableChild = [...targets.keys()].some(path => path.startsWith(`${folder}/`) && canStage(path)
+          && !isIgnored(path, rules) && !isProtectedWorktreePath(this.root, path, true));
+        if (!hasStageableChild) throw this.ignoredStagePath(folder, rules, true);
+      }
+    }
+    return { targets, sanitizeIndex: wholeTree || (folders.size === 0 && !hasReplacement) };
+  }
+
   /** Stage selected working paths with private layers excluded before any byte is read. */
   private stageLocked(paths: readonly string[], read: typeof readWorkingFile, moves: readonly MoveIntent[]): string[] {
     const originalEntries = this.readIndex();
     const index = new Map(originalEntries.map((entry) => [entry.path, entry]));
     const rules = this.ignoreRules();
-    const targets = paths.length === 0
-      ? [...new Set([...listWorkingTree(this.root, CONTROL_DIRECTORY, rules), ...index.keys()])]
-      : [...new Set(paths.map((path) => normalizeRepoPath(this.root, path)))];
     const layers = this.layerPaths();
     const outputs = new Map(nativeOutputs(this.controlDirectory).map(output => [output.path, output]));
     const denied = this.objects.denials();
     const view = this.view();
+    const deniedIdentity = (entry: IndexEntry | undefined): boolean => entry !== undefined
+      && denied.some(denial => denial.tombstone.fileId === (entry.fileId ?? migratedFileId(entry)));
+    /** Visibility, overlay ownership, and terminal identities apply to every staging deletion. */
+    const canStage = (path: string, entry = index.get(path)): boolean => entry?.sparse !== true
+      && (view === null || viewIncludes(view, path)) && !layers.has(path) && !deniedIdentity(entry);
+    const { targets, sanitizeIndex } = this.stageTargets(paths, index, rules, moves, layers, canStage);
+    const changed: string[] = [];
+    // Control and alias entries block commits even outside the sparse view.
+    // Legacy runtime entries still follow the ordinary visibility and ownership rules.
+    for (const [path, entry] of index) {
+      if (isProtectedWorktreePath(this.root, path, true)
+        || (sanitizeIndex && canStage(path, entry) && isRuntimeIgnored(path, rules))) {
+        index.delete(path);
+        changed.push(path);
+      }
+    }
+    const descendants = new Map<string, IndexEntry[]>();
+    for (const entry of index.values()) {
+      for (const prefix of prefixesOf(entry.path)) {
+        if (!targets.has(prefix)) continue;
+        const children = descendants.get(prefix);
+        if (children === undefined) descendants.set(prefix, [entry]);
+        else children.push(entry);
+      }
+    }
+    const replacements = new Set<string>();
+    const maskedDescendants = new Set<string>();
+    for (const [path, children] of descendants) {
+      if (isIgnored(path, rules) || isProtectedWorktreePath(this.root, path, true)) continue;
+      const stat = lstatWorkingPath(this.root, path);
+      if (stat === undefined || stat.isDirectory()) continue;
+      // An excluded replacement leaf must not make its descendants look deleted.
+      if (!targets.get(path) && !canStage(path)) {
+        for (const entry of children) maskedDescendants.add(entry.path);
+        continue;
+      }
+      const blocked = children.find(entry => !canStage(entry.path, entry));
+      if (blocked !== undefined) {
+        throw new ObjectStoreError("replacement_blocked", `Cannot stage "${path}" over "${blocked.path}", which is outside the view, owned by a private layer, or has a denied identity. Select a different destination, or widen the view or remove the layer where applicable.`);
+      }
+      replacements.add(path);
+    }
     /** Both explicit and inferred identities must belong to the caller's visible, stageable scope. */
-    const sourceAllowed = (source: IndexEntry): boolean => isMoveSource(source)
-      && (view === null || viewIncludes(view, source.path))
-      && !layers.has(source.path) && !isIgnored(source.path, rules) && !isProtectedWorktreePath(this.root, source.path, true)
-      && !denied.some(denial => denial.tombstone.fileId === (source.fileId ?? migratedFileId(source)));
-    const declared = resolveMoveIntents(this.root, originalEntries, targets, moves, (source, path) => sourceAllowed(source)
-      && (view === null || viewIncludes(view, path))
-      && !layers.has(path) && !isIgnored(path, rules) && !isProtectedWorktreePath(this.root, path, true));
+    const sourceAllowed = (source: IndexEntry): boolean => canStage(source.path, source) && !maskedDescendants.has(source.path)
+      && !isIgnored(source.path, rules) && !isProtectedWorktreePath(this.root, source.path, true);
+    const declared = resolveMoveIntents(this.root, originalEntries, [...targets.keys()], moves, (source, path) => sourceAllowed(source)
+      && canStage(path) && !isIgnored(path, rules) && !isProtectedWorktreePath(this.root, path, true));
     const reserved = new Set([...declared.values()]);
     // Build this optional pool once, only when an identity actually needs inference.
     let inferenceEntries: IndexEntry[] | undefined;
@@ -733,37 +827,19 @@ export class Repository {
     let snapshot: ObjectFile | undefined;
     let snapshotBytes = 0;
     let bufferedBytes = 0;
-    const changed: string[] = [];
-    for (const path of targets) {
-      if (layers.has(path) && paths.length > 0) throw new ObjectStoreError("layer_excluded", "Private overlay paths cannot be staged; remove the layer first.");
-      const entry = index.get(path);
-      if (entry?.fileId !== undefined && denied.some(/** A denied identity cannot receive replacement bytes. */ (denial) => denial.tombstone.fileId === entry.fileId) && paths.length > 0) {
+    for (const [path, explicit] of targets) {
+      if (!explicit) continue;
+      if (layers.has(path)) throw new ObjectStoreError("layer_excluded", "Private overlay paths cannot be staged; remove the layer first.");
+      if (deniedIdentity(index.get(path))) {
         throw new ObjectStoreError("file_obliterated", "An obliterated FileId cannot be staged again.");
       }
     }
-    // Control and alias entries are dropped even outside the sparse view.
-    // Drop runtime entries inherited from an older index on the next add. A
-    // sparse runtime entry is kept: its path is outside this working tree's view, and
-    // dropping it would let the next commit delete a path the committer cannot
-    // see. A working tree whose view includes it drops it on its next add.
-    for (const [path, entry] of index) {
-      if (isProtectedWorktreePath(this.root, path, true)
-        || (entry.sparse !== true && isRuntimeIgnored(path, rules))) { index.delete(path); changed.push(path); }
-    }
-    for (const path of targets) {
-      if (layers.has(path) || denied.some(/** Bulk staging preserves terminal identity references. */ (denial) => denial.tombstone.fileId === index.get(path)?.fileId)) continue;
-      // An explicitly named ignored path is refused rather than silently
-      // skipped: the caller asked for something specific, and staging nothing
-      // while reporting success is how a commit ends up missing a file.
+    for (const [path, named] of targets) {
+      const allowed = canStage(path);
+      if (!named && (!allowed || maskedDescendants.has(path))) continue;
       if (isIgnored(path, rules) || isProtectedWorktreePath(this.root, path, true)) {
-        if (paths.length === 0) continue;
-        throw new ObjectStoreError(
-          "path_ignored",
-          `"${path}" is ignored, so it cannot be staged. `
-          + (isRuntimeIgnored(path, rules)
-            ? "PM runtime state cannot be tracked. Stage item records and history instead."
-            : "Control state and filesystem aliases cannot be re-included; otherwise adjust .pmvcsignore or stage an allowed path."),
-        );
+        if (!named) continue;
+        throw this.ignoredStagePath(path, rules);
       }
       // Store I/O faults must escape staging, never masquerade as working-file deletion.
       const explicit = declared.get(path);
@@ -780,6 +856,14 @@ export class Repository {
         const observed = readWorkingStat(this.root, path);
         planned = observed.stat;
         selected = observed.directory ? "directory" : "leaf";
+        const blockedParent = prefixesOf(path).find(prefix => index.has(prefix)
+          && (!targets.has(prefix) || !canStage(prefix) || isIgnored(prefix, rules) || isProtectedWorktreePath(this.root, prefix, true)));
+        if (selected === "leaf" && blockedParent !== undefined) {
+          throw new ObjectStoreError("replacement_blocked", `Cannot stage "${path}" under indexed file "${blockedParent}". Select the parent in a view that can stage its removal, or select a different destination.`);
+        }
+        if (selected === "leaf" && descendants.has(path) && !replacements.has(path)) {
+          throw new ObjectStoreError("worktree_path_changed", "Working path became a replacement file after staging preflight. Retry add.");
+        }
         const existing = index.get(path);
         const observedMode = observed.executable ? "100755" : "100644";
         if (selected === "leaf" && !declared.has(path) && existing?.fileId !== undefined && existing.mode === observedMode && sameIndexStat(existing.stat, observed.stat)) continue;
@@ -795,12 +879,11 @@ export class Repository {
         const code = (error as NodeJS.ErrnoException).code;
         const observed = code === "ENOENT" || code === "ENOTDIR" ? "missing" : code === "EISDIR" ? "directory" : undefined;
         if (declared.has(path) || observed === undefined || STAGING_DESCRIPTOR_OUTCOME[selected][observed] !== "remove") throw error;
-        // A sparse entry's path is intentionally absent: its file was never in
-        // this working tree's view, so the miss is not a staged deletion.
-        // Deleting it here would drop out-of-view content from the next commit
-        // and change tree identity — the exact damage this feature refuses.
+        replacements.delete(path);
+        // An explicitly named file can be read outside the view when present.
+        // Its absence does not stage a deletion of a hidden index entry.
         const existing = index.get(path);
-        if (existing !== undefined && existing.sparse !== true && index.delete(path)) changed.push(path);
+        if (allowed && existing !== undefined && index.delete(path)) changed.push(path);
         continue;
       }
       if (STAGING_DESCRIPTOR_OUTCOME[selected].captured !== "stage") {
@@ -824,12 +907,14 @@ export class Repository {
         const identityMatches = identityStat === undefined ? [] : inferenceEntries.filter(entry => entry.path !== path
           && entry.stat?.dev === identityStat.dev && entry.stat.ino === identityStat.ino);
         const contentMatches = inferenceEntries.filter(entry => entry.path !== path && entry.id === id && entry.mode === mode);
-        const matches = identityMatches.length > 0 ? identityMatches : contentMatches;
+        const matches = (identityMatches.length > 0 ? identityMatches : contentMatches).filter(entry =>
+          named || targets.has(entry.path) || prefixesOf(entry.path).some(prefix => replacements.has(prefix))
+          || lstatIfPresent(join(this.root, entry.path)) !== undefined);
         const source = inferMoveSource(this.root, path, matches, inferred);
         if (source !== undefined) {
           conflictSource = source;
           const sourceFileId = source.fileId ?? migratedFileId(source);
-          if (lstatSync(join(this.root, source.path), { throwIfNoEntry: false }) === undefined) {
+          if (lstatIfPresent(join(this.root, source.path)) === undefined) {
             fileId = sourceFileId;
             copiedFrom = source.copiedFrom;
             if (index.delete(source.path)) changed.push(source.path);
@@ -896,6 +981,13 @@ export class Repository {
         for (const capture of prepare) capture(snapshot);
       }
       for (const write of publish) write();
+      // An accepted replacement leaf and its former descendants cannot share a tree.
+      if (replacements.size > 0) {
+        const prefixes = [...replacements].map(path => `${path}/`);
+        for (const path of index.keys()) {
+          if (prefixes.some(prefix => path.startsWith(prefix))) { index.delete(path); changed.push(path); }
+        }
+      }
       this.writeIndex([...index.values()]);
     } finally {
       if (snapshot !== undefined) {
@@ -1030,16 +1122,16 @@ export class Repository {
   }
 
   /** Preserve an indexed record when its exact PM checkout parses into a different order. */
-  private workingRecord(path: string, content: Buffer, indexed?: ObjectId): RecordDocument {
-    const parsed = parseWorkingRecord(path, content, this.pmRoot ?? join(this.root, ".agents/pm"));
+  private workingRecord(path: string, content: Buffer, indexed?: ObjectId, canonical?: RecordDocument): RecordDocument {
+    const parsed = canonical ?? parseWorkingRecord(path, content, this.pmRoot ?? join(this.root, ".agents/pm"));
     if (indexed !== undefined && hashObject("record", encodeRecord(parsed)) !== indexed) {
-      const original = this.objects.readIfType(indexed, "record");
-      if (original !== undefined) {
-        const record = decodeRecord(original.payload);
-        try {
+      try {
+        const original = this.objects.readIfType(indexed, "record");
+        if (original !== undefined) {
+          const record = decodeRecord(original.payload);
           if (renderWorkingRecord(path, record).equals(content)) return record;
-        } catch { /* A legacy JSON record may have no native PM checkout. */ }
-      }
+        }
+      } catch { /* Keeping the old field order is optional. Verify reports stored payload damage. */ }
     }
     return parsed;
   }
@@ -1804,7 +1896,7 @@ export class Repository {
    * @param now - Timestamp for the operation log entry.
    * @returns The new commit's id.
    * @throws ObjectStoreError When a merge is in progress, or nothing is staged
-   *   and `allowEmpty` is not set.
+   *   or the initial index is empty, and `allowEmpty` is not set.
    */
   commit(options: CommitOptions, now: Date): ObjectId {
     return this.objects.withWriteLock(/** Keep the complete supported mutation inside the shared store transaction. */ () => {
@@ -1842,7 +1934,7 @@ export class Repository {
       );
     }
     const tree = this.indexTree(index, false);
-    if (!options.allowEmpty && parent !== null && readCommit(this.objects, parent).tree === tree) {
+    if (!options.allowEmpty && (parent === null ? index.length === 0 : readCommit(this.objects, parent).tree === tree)) {
       throw new ObjectStoreError(
         "empty_commit",
         "Nothing staged differs from HEAD. Stage a change, or pass allowEmpty to record one anyway.",
@@ -1886,7 +1978,7 @@ export class Repository {
           throw new ObjectStoreError("tracker_path_changed", "A selected tracker item is indexed at another path; explicitly stage its removal or move before capture.");
         }
         if (isRecordPath(file.path, this.config)) {
-          const record = file.record ?? this.workingRecord(file.path, file.content);
+          const record = this.workingRecord(file.path, file.content, index.get(file.path)?.id, file.record);
           encodeRecord(record); records.set(file.path, record);
         }
       }

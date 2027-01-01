@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Fix four native item history merge edge cases ([pm-vcs-history-merge-edge-cases](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-history-merge-edge-cases.toon))
+- Stage directory-to-file replacements without losing descendant index entries ([pm-vcs-stage-directory-file](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-stage-directory-file.toon))
+- pm vcs add with a folder stages nothing and reports success ([pm-vcs-add-folder](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-add-folder.toon))
 - Follow up on the history merge coverage inventory ([pm-vcs-history-merge-followups](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-history-merge-followups.toon))
 - A clean native item merge leaves PM history drift ([pm-vcs-merged-history-drift](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-merged-history-drift.toon))
 - Native commits ignore the project author and PM_AUTHOR ([pm-vcs-author-resolution](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-author-resolution.toon))
@@ -12,6 +15,11 @@
 ### Other
 
 - Keep README install commands working ([pm-vcs-tdo9](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/tasks/pm-vcs-tdo9.toon))
+
+### Dependencies
+
+- Bump jscpd ([#335](https://github.com/unbraind/pm-vcs/pull/335))
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#334](https://github.com/unbraind/pm-vcs/pull/334))
 
 ## 2026.12.31 - 2026-12-31
 

@@ -200,21 +200,23 @@ export function readIgnoreRules(root: string, recordPaths: readonly string[] = [
  *
  * @param path - Canonical slash-separated repository-relative path.
  * @param rules - The project's compiled rules.
+ * @param directory - Include patterns that name this directory and its subtree.
  * @returns True when the path must not be tracked.
  */
-export function isIgnored(path: string, rules: IgnoreRules): boolean {
+export function isIgnored(path: string, rules: IgnoreRules, directory = false): boolean {
   if (isControlPath(path)) return true;
-  if (isRuntimeIgnored(path, rules)) return true;
+  if (isRuntimeIgnored(path, rules, directory)) return true;
   for (const prefix of ALWAYS_IGNORED) {
     if (path === prefix || path.startsWith(`${prefix}/`) || path.includes(`/${prefix}/`)) return true;
   }
-  return matchesPatterns(path, rules);
+  return matchesPatterns(path, rules, directory);
 }
 
 /** Match only one fence's patterns and exceptions, without the global ignored names. */
-function matchesPatterns(path: string, rules: IgnoreRules): boolean {
-  return rules.patterns.some((pattern) => matchesGlob(path, pattern))
-    && !rules.negations.some((pattern) => matchesGlob(path, pattern));
+function matchesPatterns(path: string, rules: IgnoreRules, directory: boolean): boolean {
+  const matches = (pattern: string): boolean => matchesGlob(path, pattern)
+    || (directory && pattern.endsWith("/**") && matchesGlob(`${path}/`, pattern));
+  return rules.patterns.some(matches) && !rules.negations.some(matches);
 }
 
 /** Installation runtime is tool-owned state even when the global directory is not a local tracker. */
@@ -224,8 +226,8 @@ export function isInstallationRuntimePath(path: string): boolean {
 }
 
 /** Whether installation or SDK tracker runtime excludes a path, independent of project negations. */
-export function isRuntimeIgnored(path: string, rules: IgnoreRules): boolean {
-  return isInstallationRuntimePath(path) || (rules.runtime?.some((fence) => matchesPatterns(path, fence)) ?? false);
+export function isRuntimeIgnored(path: string, rules: IgnoreRules, directory = false): boolean {
+  return isInstallationRuntimePath(path) || (rules.runtime?.some((fence) => matchesPatterns(path, fence, directory)) ?? false);
 }
 
 /**

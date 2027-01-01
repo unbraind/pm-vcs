@@ -2,11 +2,41 @@ id: pm-vcs-add-folder
 title: pm vcs add with a folder stages nothing and reports success
 description: "Reproduction with pm-vcs 2026.12.31 in a new project: pm vcs init, a file src/a.txt, then 'pm vcs add src --json'. The answer is {ok: true, staged: []} with exit code 0, and nothing is staged. 'pm vcs add src/a.txt' and 'pm vcs add' without a path work. People who know Git expect the content of the folder. In a new repository the following 'pm vcs commit' also succeeds, with an empty first commit, so the reader believes that the files are recorded."
 type: Issue
-status: open
+status: closed
 priority: 1
 tags[2]: data-safety,first-use
 created_at: "2026-12-31T22:37:11.413Z"
-updated_at: "2026-12-31T22:37:11.413Z"
+updated_at: "2027-01-01T01:49:58.584Z"
+closed_at: "2027-01-01T01:49:58.571Z"
+completed_at: "2027-01-01T01:49:58.571Z"
 author: claude-orchestrator
 acceptance_criteria: "A folder stages every changed, new and deleted file below it, with the same rules as 'pm vcs add' without a path. A path that matches nothing is refused with a remedy and a nonzero exit code. A commit with nothing staged is refused in a new repository as well, unless --allow-empty is set."
+resolution: stageTargets expands folders with the rules of the working tree walk.
+expected_result: pm vcs add src stages the files in src.
+actual_result: "pm vcs add src stages changed, new and deleted files in src; pm vcs add nope fails with path_not_found."
+comments[6]{created_at,author,text}:
+  "2027-01-01T00:21:06.710Z",codex-agent,"Trace named paths and bulk staging, then verify the folder, deletion, and initial commit behavior with focused regressions."
+  "2027-01-01T00:28:54.357Z",codex-agent,"Restore uses exact paths against a revision and needs its own expansion and mutation preflight. Filed pm-vcs-restore-folder. Diff accepts revisions, view and split accept globs, and there is no native rm command."
+  "2027-01-01T00:43:39.180Z",codex-agent,"The repository suite passed 50 tests. The linked staging tests and focused coverage passed, including 2,000 files captured once each, atomic path refusal, and both replacement directions. Packed CLI checks confirmed path_not_found and the same exit status as an outside path, plus empty_commit before the first revision. The quick start keeps exact selectors because the folder adds the workspace history entry in the packed demo."
+  "2027-01-01T00:56:28.940Z",codex-agent,"Addressed PR 336 review comments 5113855700, 5113855703, and 5113855709. The three regressions fail on the prior tip and pass with exact direct-folder refusals, directory-only traversal ancestry, and complete indexed descendant removal for a named replacement file. The focused run passed 17 tests with full changed-source coverage. For 5113855685, Windows normalization preserves the requested spelling and index keys remain case-sensitive for files and folders."
+  "2027-01-01T01:13:19.304Z",codex-agent,"Addressed PR 336 comments 5113906866, 5113906871, 5113906876 and 5113906880. Folder staging honors re-included descendants, refuses nested tool folders, and shares sparse, layer and terminal identity eligibility with whole-tree staging and move inference. Replacement preflight preserves protected index entries before any payload write. Seven regressions failed on the prior tip. The 23-test focused run and five-test supplemental run passed with every changed production statement, branch and function covered."
+  "2027-01-01T01:42:59.725Z",codex-agent,"Restored main behavior for PR 336 comments 5113999955 and 5113999959. Add removes control and alias index entries outside the sparse view. A directly named existing file can stage outside the view, while a missing hidden index entry is retained. The complete control-directory test file matches main and passed all ten tests. The 23-test focused staging run and linked checks passed with full changed-source coverage."
+files[9]{path,scope}:
+  engine/ignore.ts,project
+  engine/moves.ts,project
+  engine/repo.ts,project
+  engine/worktree.ts,project
+  test/control-directories.test.ts,project
+  test/repo.test.ts,project
+  test/vcs-commands-edges.test.ts,project
+  test/worktree-races.test.ts,project
+  vcs-commands.ts,project
+tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npx --no-install c8 --reporter=json --reports-dir coverage/folder-paths --temp-directory coverage/folder-paths/tmp node --test --test-concurrency=2 --test-name-pattern='stage|staging|staged|named add|empty commit|normalizeRepoPath|whole.tree|working tree|vcs add|private tracked|untrusted' test/repo.test.ts test/worktree.test.ts test/worktree-races.test.ts test/control-directories.test.ts test/vcs-commands-edges.test.ts test/explicit-moves.test.ts test/move-source-scope.test.ts,project,codex-agent,"2027-01-01T00:30:51.186Z",local_mutation,fix/add-folder
+  node --test --test-name-pattern='directly named ignored|missing indexed folder leaves|commits its ignored deletions' test/repo.test.ts,project,codex-agent,"2027-01-01T00:53:58.503Z",local_mutation,fix/add-folder
+  "node --test --test-name-pattern=\"folder staging preserves|walk's ignore|from a replaced directory|indexed ancestor is outside\" test/repo.test.ts",project,codex-agent,"2027-01-01T01:09:22.058Z",local_mutation,fix/add-folder
+  node --test --test-name-pattern='legacy control entries|symlink aliases cannot|named add stages an existing|stage preserves the index when a directory|stage replaces an indexed file' test/control-directories.test.ts test/repo.test.ts,project,codex-agent,"2027-01-01T01:32:41.935Z",local_mutation,fix/add-folder
+docs[1]{path,scope}:
+  README.md,project
+close_reason: "A folder stages every change below it, an unknown path is refused before anything is staged, and an empty first commit is refused. Checked with the packed build."
 body: ""

@@ -1,15 +1,15 @@
 import "./helpers/isolate-session.ts";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { afterEach, test } from "node:test";
 import { parseItemDocument, serializeItemDocument, type ItemDocument } from "@unbrained/pm-cli/sdk";
 
 import { type ObjectId, ObjectStoreError } from "../engine/objects.ts";
 import { CONTROL_DIRECTORY, type MergeReport, REPOSITORY_FORMAT, Repository } from "../engine/repo.ts";
 import { type RepositoryConfig } from "../engine/config.ts";
-import { type Commit, type Signature, writeCommit } from "../engine/model.ts";
-import { buildTree, readWorkingFile, RACY_WINDOW_NS } from "../engine/worktree.ts";
+import { type Commit, type Signature, readCommit, writeCommit } from "../engine/model.ts";
+import { buildTree, flattenTree, readWorkingFile, RACY_WINDOW_NS } from "../engine/worktree.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
 
 let dir: { root: string; cleanup(): void } | null = null;
@@ -80,7 +80,8 @@ test("commit refuses an empty commit unless allowed, and records the first commi
   const repo = Repository.init(root);
   const now = new Date(0);
 
-  // First commit on an unborn branch has no parent and always succeeds.
+  assert.throws(() => repo.commit({ message: "empty first commit", author }, now), { code: "empty_commit" });
+  assert.equal(repo.refs.resolveHead(), null);
   const first = commitFile(repo, "a.txt", "a", "first", now);
   assert.equal(repo.refs.resolveHead(), first);
 
@@ -299,6 +300,145 @@ test("stage stages all, stages a deletion, and refuses an explicitly-named ignor
   assert.deepEqual(repo.stage(["b.txt"]), ["b.txt"]);
 });
 
+test("stage expands a folder with nested files, indexed deletions, and bulk exclusions", t => {
+  const { root } = freshDir();
+  const outside = makeTempDir();
+  t.after(() => outside.cleanup());
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src", "nested"), { recursive: true });
+  mkdirSync(join(root, "src2"));
+  commitFile(repo, "src/deleted.txt", "base", "track a file", new Date(0));
+  rmSync(join(root, "src", "deleted.txt"));
+  writeFileSync(join(root, ".pmvcsignore"), "src/ignored.txt\n");
+  writeFileSync(join(root, "src", "ignored.txt"), "ignored");
+  writeFileSync(join(root, "src", "nested", "new.txt"), "nested");
+  writeFileSync(join(root, "src2", "file.txt"), "sibling");
+  writeFileSync(join(outside.root, "external.txt"), "outside");
+  symlinkSync(outside.root, join(root, "src", "external"), "junction");
+  repo.addLayer("local", new Map([["src/private.txt", { content: Buffer.from("private"), executable: false }]]));
+  assert.deepEqual(repo.stage(["src"]), ["src/deleted.txt", "src/nested/new.txt"]);
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), ["src/nested/new.txt"]);
+  for (const [path, code] of [["src/ignored.txt", "path_ignored"], ["src/external", "path_ignored"], ["src/external/external.txt", "path_ignored"], ["src/private.txt", "layer_excluded"]]) {
+    assert.throws(() => repo.stage(["src", path]), { code });
+  }
+});
+
+test("stage accepts root, trailing separators, absolute folders and mixed selectors", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src", "nested"), { recursive: true });
+  mkdirSync(join(root, "empty"));
+  writeFileSync(join(root, "src", "nested", "child"), "nested");
+  writeFileSync(join(root, "standalone"), "standalone");
+  assert.deepEqual(repo.stage([join("src", "nested") + sep, "standalone"]), ["src/nested/child", "standalone"]);
+  writeFileSync(join(root, "src", "next"), "next");
+  assert.deepEqual(repo.stage([join(root, "src")]), ["src/next"]);
+  writeFileSync(join(root, "last"), "last");
+  assert.deepEqual(repo.stage(["."]), ["last"]);
+  assert.deepEqual(repo.stage([root, "empty"]), []);
+});
+
+test("stage refuses a directly named ignored or protected folder", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, ".git"));
+  mkdirSync(join(root, "src", "ignored"), { recursive: true });
+  mkdirSync(join(root, "src", "children"));
+  mkdirSync(join(root, ".agents", "pm", "runtime"), { recursive: true });
+  writeFileSync(join(root, ".pmvcsignore"), "src/ignored/\nsrc/children/*\n");
+  writeFileSync(join(root, "src", "ignored", "leaf"), "ignored");
+  writeFileSync(join(root, "src", "children", "leaf"), "ignored child");
+  for (const selector of [".git", ".pmvcs", "src/ignored", ".agents/pm/runtime"]) {
+    assert.throws(() => repo.stage(["src", selector]), { code: "path_ignored" });
+    assert.deepEqual(repo.readIndex(), []);
+  }
+  assert.deepEqual(repo.stage(["src", "src/children"]), []);
+});
+
+test("stage uses the walk's ignore exceptions for a named folder", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src/generated"), { recursive: true });
+  writeFileSync(join(root, ".pmvcsignore"), "src/generated/\n!src/generated/keep.txt\n");
+  writeFileSync(join(root, "src/generated/keep.txt"), "keep");
+  writeFileSync(join(root, "src/generated/drop.txt"), "drop");
+  assert.deepEqual(repo.stage(["src/generated"]), ["src/generated/keep.txt"]);
+});
+
+test("stage refuses named tool folders at any depth", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  for (const path of ["deep/.git", "deep/node_modules"]) {
+    mkdirSync(join(root, path), { recursive: true });
+    assert.throws(() => repo.stage([path]), { code: "path_ignored" });
+  }
+});
+
+test("stage a missing indexed folder leaves its regular file ancestor alone", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "a", "b"), { recursive: true });
+  writeFileSync(join(root, "a", "b", "leaf"), "indexed");
+  repo.stage(["a"]);
+  rmSync(join(root, "a"), { recursive: true });
+  writeFileSync(join(root, "a"), "replacement outside the selector");
+  assert.deepEqual(repo.stage(["a/b"]), ["a/b/leaf"]);
+  assert.deepEqual(repo.readIndex(), []);
+});
+
+test("stage preflights every selector before reading or publishing a working file", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "file"), "not staged");
+  const readUnexpectedly = (): never => { throw new Error("read before path preflight"); };
+  assert.throws(() => repo.stage(["src", "typo"], readUnexpectedly), {
+    code: "path_not_found", message: /"typo".*pm vcs status/,
+  });
+  assert.throws(() => repo.stage(["src", "../outside"], readUnexpectedly), { code: "path_outside_repo" });
+  assert.throws(() => repo.stage([""], readUnexpectedly), { code: "path_outside_repo" });
+  assert.throws(() => repo.stage(["src"], readUnexpectedly, [{ path: "src", fileId: "a".repeat(32) }]), { code: "invalid_move_intent" });
+  assert.deepEqual(repo.readIndex(), []);
+});
+
+test("stage expands a missing indexed folder while preserving unrelated and out-of-view paths", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  for (const folder of ["src", "src2", "removed"]) mkdirSync(join(root, folder));
+  for (const path of ["src/gone", "src/hidden", "src2/gone", "src2/present", "removed/last"]) writeFileSync(join(root, path), path);
+  repo.stage([]);
+  repo.commit({ message: "base", author }, new Date(0));
+  // Give the new files fresh inodes before unlinking the indexed sources.
+  writeFileSync(join(root, "src", "new"), "src2/gone");
+  writeFileSync(join(root, "src", "copy"), "src2/present");
+  repo.setView(["src/gone", "src/new", "src/copy", "src2/**", "removed/**"]);
+  rmSync(join(root, "src", "gone"));
+  rmSync(join(root, "src2", "gone"));
+  rmSync(join(root, "removed"), { recursive: true });
+  writeFileSync(join(root, "src", "hidden"), "private working bytes");
+  assert.deepEqual(repo.stage(["src", "removed"]), ["removed/last", "src/copy", "src/gone", "src/new"]);
+  const index = repo.readIndex();
+  assert.deepEqual(index.map(entry => [entry.path, entry.sparse === true]), [
+    ["src/copy", false], ["src/hidden", true], ["src/new", false], ["src2/gone", false], ["src2/present", false],
+  ]);
+  assert.equal(index[0].copiedFrom, index.at(-1)?.fileId);
+});
+
+test("staging a folder with 2,000 files captures each file once", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  for (let index = 0; index < 2_000; index++) writeFileSync(join(root, "src", String(index)), String(index));
+  const reads = new Set<string>();
+  const staged = repo.stage(["src", "src/0"], (workingRoot, path, now, expected) => {
+    assert.equal(reads.has(path), false, path);
+    reads.add(path);
+    return readWorkingFile(workingRoot, path, now, expected);
+  });
+  assert.equal(reads.size, 2_000);
+  assert.deepEqual(staged, [...reads].sort());
+});
+
 test("stage replaces an indexed file with its directory's child", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
@@ -316,21 +456,199 @@ test("stage replaces an indexed file with its directory's child", () => {
   assert.deepEqual(repo.objects.read(entries[0].id).payload, Buffer.from("new child"));
 });
 
-test("stage preserves the index when a directory is replaced by a file", () => {
+test("stage replaces the children of a directory with the file that took its place", () => {
+  for (const selection of [[], ["."], ["a"]]) {
+    const { root } = freshDir();
+    const repo = Repository.init(root);
+    const path = join(root, "a");
+    mkdirSync(path);
+    writeFileSync(join(path, "b"), "old child");
+    repo.stage([]);
+
+    rmSync(path, { recursive: true });
+    writeFileSync(path, "new file");
+    writeFileSync(join(root, "other"), "unrelated edit");
+
+    assert.deepEqual(repo.stage(selection).sort(), ["a", "a/b", ...(selection[0] === "a" ? [] : ["other"])]);
+    const revision = repo.commit({ message: "Replace the directory", author }, new Date(0));
+    const tree = flattenTree(repo.objects, readCommit(repo.objects, revision).tree);
+    assert.deepEqual([...tree.keys()].sort(), selection[0] === "a" ? ["a"] : ["a", "other"]);
+  }
+});
+
+test("a child that the view hides behind a file is not the source of a move", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "a"));
+  const revision = commitFile(repo, "a/old", "same bytes", "Track child", new Date(0));
+  const entry = flattenTree(repo.objects, readCommit(repo.objects, revision).tree).get("a/old");
+  repo.setView(["a/old"]);
+  rmSync(join(root, "a"), { recursive: true });
+  writeFileSync(join(root, "a"), "file outside the view");
+  writeFileSync(join(root, "copy"), "same bytes");
+
+  assert.deepEqual(repo.stage([".", "copy"]), ["copy"]);
+  const next = repo.commit({ message: "Add a copy", author }, new Date(0));
+  const tree = flattenTree(repo.objects, readCommit(repo.objects, next).tree);
+  assert.deepEqual([...tree.keys()].sort(), ["a/old", "copy"]);
+  assert.deepEqual(tree.get("a/old"), entry);
+  assert.notEqual(tree.get("copy")?.fileId, entry?.fileId);
+});
+
+test("named add replaces an indexed file with its directory's child", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const path = join(root, "a");
+  writeFileSync(path, "old file");
+  repo.stage([]);
+
+  rmSync(path);
+  mkdirSync(path);
+  writeFileSync(join(path, "b"), "new child");
+
+  assert.deepEqual(repo.stage(["a"]), ["a", "a/b"]);
+  const entries = repo.readIndex();
+  assert.deepEqual(entries.map(entry => entry.path), ["a/b"]);
+  assert.deepEqual(repo.objects.read(entries[0].id).payload, Buffer.from("new child"));
+});
+
+test("named add replaces indexed directory descendants with a regular file", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
   const path = join(root, "a");
   mkdirSync(path);
   writeFileSync(join(path, "b"), "old child");
   repo.stage([]);
-  const before = repo.readIndex();
+  const before = repo.readIndex()[0];
 
   rmSync(path, { recursive: true });
-  writeFileSync(path, "new file");
+  writeFileSync(path, "old child");
 
-  // The existing alias preflight cannot traverse a/b through the new file.
-  assert.throws(() => repo.stage([]), { code: "ENOTDIR" });
+  assert.deepEqual(repo.stage(["a"]), ["a", "a/b"]);
+  const entries = repo.readIndex();
+  assert.deepEqual(entries.map(entry => entry.path), ["a"]);
+  assert.equal(entries[0].fileId, before.fileId);
+});
+
+test("named add replaces a legacy tracker directory and commits its ignored deletions", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  const folder = ".agents/pm";
+  const runtime = `${folder}/runtime/context-usage.jsonl`;
+  const item = `${folder}/tasks/old.toon`;
+  mkdirSync(join(root, folder), { recursive: true });
+  const id = repo.objects.write("blob", Buffer.from("legacy bytes"));
+  repo.writeIndex([runtime, item].map(path => ({ path, id, mode: "100644" })));
+  repo.commit({ message: "Legacy tracker directory", author }, new Date(0));
+  rmSync(join(root, folder), { recursive: true });
+  writeFileSync(join(root, folder), "replacement");
+  assert.deepEqual(repo.stage([folder]), [folder, runtime, item]);
+  assert.deepEqual(repo.readIndex().map(entry => entry.path), [folder]);
+  repo.commit({ message: "Replace tracker directory", author }, new Date(1000));
+  assert.equal(repo.verify().verification.status, "verified");
+});
+
+for (const protection of ["sparse", "layer", "denied"] as const) {
+  test(`folder staging preserves a ${protection} descendant even when a file replaces its folder`, () => {
+    const { root } = freshDir();
+    const repo = Repository.init(root);
+    const now = new Date(0);
+    const hidden = "a/hidden";
+    mkdirSync(join(root, "a"));
+    const base = commitFile(repo, hidden, "hidden base", "Track hidden path", now);
+    const expected = flattenTree(repo.objects, readCommit(repo.objects, base).tree).get(hidden);
+    if (protection === "sparse") repo.setView(["a", "a/visible", "source"]);
+    else if (protection === "layer") repo.addLayer("local", new Map([[hidden, { content: Buffer.from("private overlay"), executable: false }]]));
+    else {
+      repo.setAuthority("fixture", "read-fixture", "erase-fixture");
+      repo.obliterate(hidden, "erase-fixture", "fixture-erasure", now);
+      assert.throws(() => repo.stage([hidden]), { code: "file_obliterated" });
+    }
+
+    mkdirSync(join(root, "a"), { recursive: true });
+    writeFileSync(join(root, "a/visible"), "visible change");
+    assert.deepEqual(repo.stage(["a"]), ["a/visible"]);
+    const edited = repo.commit({ message: "Stage visible change", author }, now);
+    assert.deepEqual(flattenTree(repo.objects, readCommit(repo.objects, edited).tree).get(hidden), expected);
+
+    rmSync(join(root, "a"), { recursive: true });
+    writeFileSync(join(root, "a"), "replacement leaf");
+    writeFileSync(join(root, "source"), "independent change");
+    if (protection === "denied") {
+      const id = repo.readIndex().find(entry => entry.path === "a/visible")!.id;
+      repo.writeIndex([...repo.readIndex(), { path: "source", id, mode: "100644" }]);
+    }
+    const before = repo.readIndex();
+    if (protection === "sparse") {
+      writeFileSync(join(root, ".pmvcsignore"), "a\n");
+      assert.throws(() => repo.stage(["a"]), { code: "path_ignored" });
+      assert.deepEqual(repo.readIndex(), before);
+      rmSync(join(root, ".pmvcsignore"));
+    }
+    for (const paths of [["source", "a"], ["."]]) {
+      assert.throws(() => repo.stage(paths, () => { throw new Error("read before replacement preflight"); }), {
+        code: "replacement_blocked", message: /"a\/hidden".*Select a different destination/,
+      });
+      assert.deepEqual(repo.readIndex(), before);
+    }
+    repo.stage(["source"]);
+    const next = repo.commit({ message: "Commit independent change", author }, now);
+    assert.deepEqual(flattenTree(repo.objects, readCommit(repo.objects, next).tree).get(hidden), expected);
+    assert.equal(repo.verify().verification.status, "verified");
+    if (protection === "sparse") {
+      repo.setView(["a/visible", "source"]);
+      writeFileSync(join(root, "a"), "out-of-view replacement");
+      assert.deepEqual(repo.stage(["."]), []);
+    }
+  });
+}
+
+test("stage infers a move into a selected folder from a replaced directory", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "a"));
+  mkdirSync(join(root, "b"));
+  commitFile(repo, "a/old", "move me", "Track source", new Date(0));
+  const original = repo.readIndex()[0];
+  renameSync(join(root, "a/old"), join(root, "b/old"));
+  rmSync(join(root, "a"), { recursive: true });
+  writeFileSync(join(root, "a"), "new file");
+  assert.deepEqual(repo.stage(["a", "b"]), ["a", "a/old", "b/old"]);
+  assert.equal(repo.readIndex().find(entry => entry.path === "b/old")?.fileId, original.fileId);
+});
+
+test("stage refuses nested files when the indexed ancestor is outside the view", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  commitFile(repo, "a", "indexed ancestor", "Track ancestor", new Date(0));
+  repo.setView(["a/visible"]);
+  mkdirSync(join(root, "a"));
+  writeFileSync(join(root, "a/visible"), "visible child");
+  const before = repo.readIndex();
+  assert.throws(() => repo.stage(["a"]), { code: "replacement_blocked", message: /"a\/visible".*"a"/ });
   assert.deepEqual(repo.readIndex(), before);
+});
+
+test("named add stages an existing out-of-view file that folder and whole-tree adds skip", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "visible"));
+  mkdirSync(join(root, "outside"));
+  commitFile(repo, "visible/base", "visible", "Track visible", new Date(0));
+  const base = commitFile(repo, "outside/tracked", "tracked", "Track outside", new Date(0));
+  const outsideEntry = flattenTree(repo.objects, readCommit(repo.objects, base).tree).get("outside/tracked");
+  repo.setView(["visible/**"]);
+
+  mkdirSync(join(root, "outside"));
+  writeFileSync(join(root, "outside/new"), "outside view");
+  assert.deepEqual(repo.stage([]), []);
+  assert.deepEqual(repo.stage(["outside"]), []);
+  assert.deepEqual(repo.stage(["outside/tracked"]), []);
+  assert.deepEqual(repo.stage(["outside/new"]), ["outside/new"]);
+  const revision = repo.commit({ message: "Stage the named outside file", author }, new Date(0));
+  const entries = flattenTree(repo.objects, readCommit(repo.objects, revision).tree);
+  assert.deepEqual(entries.get("outside/tracked"), outsideEntry);
+  assert.ok(entries.has("outside/new"));
 });
 
 test("stage replaces a file with symlink target text and preserves its FileId", () => {
