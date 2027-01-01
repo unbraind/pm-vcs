@@ -260,6 +260,23 @@ test("stage preserves unexpected selector stat errors", () => {
   assert.deepEqual(repo.readIndex(), original);
 });
 
+test("stage refuses a replacement file that appears again after preflight", () => {
+  const { repo } = setup();
+  const branch = join(repo.root, "branch");
+  renameSync(branch, join(fixture!.root, "parked"));
+  writeFileSync(branch, "replacement");
+  const original = repo.readIndex();
+  const lstat = fs.lstatSync;
+  let probes = 0;
+  mock.method(fs, "lstatSync", (...args: Parameters<typeof fs.lstatSync>) => {
+    if (args[0] === branch && args[1]?.throwIfNoEntry === false && ++probes === 3) return undefined;
+    return lstat(...args);
+  });
+  syncBuiltinESMExports();
+  assert.throws(() => repo.stage([]), { code: "worktree_path_changed", message: /after staging preflight/ });
+  assert.deepEqual(repo.readIndex(), original);
+});
+
 test("stage refuses a leaf capture for a path selected as a directory", () => {
   const { repo } = setup();
   const path = join(repo.root, "branch/leaf.txt");

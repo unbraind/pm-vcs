@@ -1,0 +1,11 @@
+id: pm-vcs-folder-staging-followups
+title: Follow up on native folder staging
+description: Remaining folder-staging follow-ups from PR 336.
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2027-01-01T01:10:48.973Z"
+updated_at: "2027-01-01T01:10:48.973Z"
+author: codex-agent
+body: "- Run the folder-selector regressions on native Windows. Cover backslashes, trailing separators, absolute paths and exact index spelling on a case-insensitive filesystem.\n- Coordinate revision-based folder selection with the existing pm-vcs-restore-folder item. Restore needs its own deletion and worktree-write preflight."

@@ -8,8 +8,8 @@ import { parseItemDocument, serializeItemDocument, type ItemDocument } from "@un
 import { type ObjectId, ObjectStoreError } from "../engine/objects.ts";
 import { CONTROL_DIRECTORY, type MergeReport, REPOSITORY_FORMAT, Repository } from "../engine/repo.ts";
 import { type RepositoryConfig } from "../engine/config.ts";
-import { type Commit, type Signature, writeCommit } from "../engine/model.ts";
-import { buildTree, readWorkingFile, RACY_WINDOW_NS } from "../engine/worktree.ts";
+import { type Commit, type Signature, readCommit, writeCommit } from "../engine/model.ts";
+import { buildTree, flattenTree, readWorkingFile, RACY_WINDOW_NS } from "../engine/worktree.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
 
 let dir: { root: string; cleanup(): void } | null = null;
@@ -355,6 +355,25 @@ test("stage refuses a directly named ignored or protected folder", () => {
   assert.deepEqual(repo.stage(["src", "src/children"]), []);
 });
 
+test("stage uses the walk's ignore exceptions for a named folder", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src/generated"), { recursive: true });
+  writeFileSync(join(root, ".pmvcsignore"), "src/generated/\n!src/generated/keep.txt\n");
+  writeFileSync(join(root, "src/generated/keep.txt"), "keep");
+  writeFileSync(join(root, "src/generated/drop.txt"), "drop");
+  assert.deepEqual(repo.stage(["src/generated"]), ["src/generated/keep.txt"]);
+});
+
+test("stage refuses named tool folders at any depth", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  for (const path of ["deep/.git", "deep/node_modules"]) {
+    mkdirSync(join(root, path), { recursive: true });
+    assert.throws(() => repo.stage([path]), { code: "path_ignored" });
+  }
+});
+
 test("stage a missing indexed folder leaves its regular file ancestor alone", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
@@ -471,6 +490,80 @@ test("named add replaces a legacy tracker directory and commits its ignored dele
   assert.deepEqual(repo.readIndex().map(entry => entry.path), [folder]);
   repo.commit({ message: "Replace tracker directory", author }, new Date(1000));
   assert.equal(repo.verify().verification.status, "verified");
+});
+
+for (const protection of ["sparse", "layer", "denied"] as const) {
+  test(`folder staging preserves a ${protection} descendant even when a file replaces its folder`, () => {
+    const { root } = freshDir();
+    const repo = Repository.init(root);
+    const now = new Date(0);
+    const hidden = "a/hidden";
+    mkdirSync(join(root, "a"));
+    const base = commitFile(repo, hidden, "hidden base", "Track hidden path", now);
+    const expected = flattenTree(repo.objects, readCommit(repo.objects, base).tree).get(hidden);
+    if (protection === "sparse") repo.setView(["a", "a/visible", "source"]);
+    else if (protection === "layer") repo.addLayer("local", new Map([[hidden, { content: Buffer.from("private overlay"), executable: false }]]));
+    else {
+      repo.setAuthority("fixture", "read-fixture", "erase-fixture");
+      repo.obliterate(hidden, "erase-fixture", "fixture-erasure", now);
+      assert.throws(() => repo.stage([hidden]), { code: "file_obliterated" });
+    }
+
+    mkdirSync(join(root, "a"), { recursive: true });
+    writeFileSync(join(root, "a/visible"), "visible change");
+    assert.deepEqual(repo.stage(["a"]), ["a/visible"]);
+    const edited = repo.commit({ message: "Stage visible change", author }, now);
+    assert.deepEqual(flattenTree(repo.objects, readCommit(repo.objects, edited).tree).get(hidden), expected);
+
+    rmSync(join(root, "a"), { recursive: true });
+    writeFileSync(join(root, "a"), "replacement leaf");
+    writeFileSync(join(root, "source"), "independent change");
+    if (protection === "denied") {
+      const id = repo.readIndex().find(entry => entry.path === "a/visible")!.id;
+      repo.writeIndex([...repo.readIndex(), { path: "source", id, mode: "100644" }]);
+    }
+    const before = repo.readIndex();
+    for (const paths of [["source", "a"], ["."]]) {
+      assert.throws(() => repo.stage(paths, () => { throw new Error("read before replacement preflight"); }), {
+        code: "replacement_blocked", message: /"a\/hidden".*Select a different destination/,
+      });
+      assert.deepEqual(repo.readIndex(), before);
+    }
+    repo.stage(["source"]);
+    const next = repo.commit({ message: "Commit independent change", author }, now);
+    assert.deepEqual(flattenTree(repo.objects, readCommit(repo.objects, next).tree).get(hidden), expected);
+    assert.equal(repo.verify().verification.status, "verified");
+    if (protection === "sparse") {
+      repo.setView(["a/visible", "source"]);
+      assert.deepEqual(repo.stage(["."]), []);
+    }
+  });
+}
+
+test("stage infers a move into a selected folder from a replaced directory", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "a"));
+  mkdirSync(join(root, "b"));
+  commitFile(repo, "a/old", "move me", "Track source", new Date(0));
+  const original = repo.readIndex()[0];
+  renameSync(join(root, "a/old"), join(root, "b/old"));
+  rmSync(join(root, "a"), { recursive: true });
+  writeFileSync(join(root, "a"), "new file");
+  assert.deepEqual(repo.stage(["a", "b"]), ["a", "a/old", "b/old"]);
+  assert.equal(repo.readIndex().find(entry => entry.path === "b/old")?.fileId, original.fileId);
+});
+
+test("stage refuses nested files when the indexed ancestor is outside the view", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  commitFile(repo, "a", "indexed ancestor", "Track ancestor", new Date(0));
+  repo.setView(["a/visible"]);
+  mkdirSync(join(root, "a"));
+  writeFileSync(join(root, "a/visible"), "visible child");
+  const before = repo.readIndex();
+  assert.throws(() => repo.stage(["a"]), { code: "replacement_blocked", message: /"a\/visible".*"a"/ });
+  assert.deepEqual(repo.readIndex(), before);
 });
 
 test("stage replaces a file with symlink target text and preserves its FileId", () => {
