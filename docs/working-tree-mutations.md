@@ -16,8 +16,10 @@ Folder restore expands selectors against the source revision and index. Files na
 individually can also be removed when only HEAD tracks them. A revision without
 selectors restores exactly its own files. Before the first write, restore checks
 for overlapping paths, retained children and untracked files with different bytes.
+A file that was created again after its deletion was staged counts as untracked.
 Restore validates replacement content before removing working files. An untracked
-file with matching bytes keeps its inode when the owner-execute bit also matches.
+file with matching bytes that was found through a folder keeps its inode when the
+owner-execute bit also matches; a file named individually is always replaced.
 A mode change uses a private replacement inode to preserve hardlink peers.
 A retained child or an ignored empty directory blocks a directory-to-file change.
 A file-to-directory change requires at least one selected replacement file.

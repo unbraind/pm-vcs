@@ -1282,8 +1282,8 @@ export function registerVcsCommands(api: ExtensionApi): void {
     run(context: CommandHandlerContext): VcsEnvelope & { restored: readonly string[] } {
       const repository = openRepository(context);
       const [revision, ...explicit] = context.args;
-      if (revision === undefined) throw new VcsError("missing_argument", "vcs restore requires a revision.", "Pass the revision to restore from.");
-      if (explicit.length > 0) return { ok: true, restored: repository.restore(explicit, revision) };
+      if (revision === undefined || revision.trim() === "") throw new VcsError("missing_argument", "vcs restore requires a revision.", "Pass the revision to restore from.");
+      if (explicit.length > 0) return { ok: true, restored: repository.restore(explicit, revision.trim()) };
       let commit: ObjectId;
       try {
         commit = repository.resolve(revision);

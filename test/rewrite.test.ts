@@ -1149,6 +1149,25 @@ test("restore preflights all implicit untracked collisions and permits identical
   for (const path of ["src/anchor", ...names]) assert.equal(readFileSync(join(root, path), "utf8"), "original");
 });
 
+test("a folder restore keeps a file that was created again after its deletion was staged", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/edited"), "original");
+  commitFile(repo, "src/again", "original", "base", new Date(0));
+  repo.stage(["src"]);
+  repo.commit({ message: "both", author }, new Date(1));
+  rmSync(join(root, "src/again"));
+  repo.stage(["src/again"]);
+  writeFileSync(join(root, "src/again"), "new work");
+  writeFileSync(join(root, "src/edited"), "edit");
+
+  assert.throws(() => repo.restore(["src"]), { code: "restore_would_overwrite_untracked", message: /1 untracked file: src\/again/ });
+  assert.deepEqual(["again", "edited"].map(name => readFileSync(join(root, "src", name), "utf8")), ["new work", "edit"]);
+  assert.deepEqual(repo.restore(["src/again", "src"]), ["src/again", "src/edited"]);
+  assert.deepEqual(["again", "edited"].map(name => readFileSync(join(root, "src", name), "utf8")), ["original", "original"]);
+});
+
 test("restore removes an exact HEAD-only or index-only file absent from the source", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);

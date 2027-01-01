@@ -136,6 +136,7 @@ test("vcs restore accepts a folder alone or after a revision and refuses unmatch
   writeFileSync(join(root, "src/file"), "edited");
   writeFileSync(join(root, "src/keep"), "untracked");
   assert.match((await run("vcs restore", ["HEAD", "src", "missing"])).errorMessage ?? "", /"missing" matches no/);
+  for (const blank of ["", " "]) assert.match((await run("vcs restore", [blank])).errorMessage ?? "", /requires a revision/);
   assert.equal(readFileSync(join(root, "src/file"), "utf8"), "edited");
   for (const args of [["src"], ["HEAD", join(root, "src"), "src/file"], ["src/file"]]) {
     assert.deepEqual((await run("vcs restore", args)).result, { ok: true, restored: ["src/file"] });
@@ -145,6 +146,7 @@ test("vcs restore accepts a folder alone or after a revision and refuses unmatch
   assert.equal(readFileSync(join(root, "src/keep"), "utf8"), "untracked");
   assert.match((await run("vcs restore", ["src/keep"])).errorMessage ?? "", /matches no restorable/);
   assert.equal(readFileSync(join(root, "src/keep"), "utf8"), "untracked");
+  assert.deepEqual((await run("vcs restore", [" HEAD ", "src/file"])).result, { ok: true, restored: ["src/file"] });
 });
 
 test("vcs restore keeps the unborn HEAD refusal for a named revision", async () => {
