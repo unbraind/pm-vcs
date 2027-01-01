@@ -2,13 +2,18 @@ id: pm-vcs-add-folder
 title: pm vcs add with a folder stages nothing and reports success
 description: "Reproduction with pm-vcs 2026.12.31 in a new project: pm vcs init, a file src/a.txt, then 'pm vcs add src --json'. The answer is {ok: true, staged: []} with exit code 0, and nothing is staged. 'pm vcs add src/a.txt' and 'pm vcs add' without a path work. People who know Git expect the content of the folder. In a new repository the following 'pm vcs commit' also succeeds, with an empty first commit, so the reader believes that the files are recorded."
 type: Issue
-status: in_progress
+status: closed
 priority: 1
 tags[2]: data-safety,first-use
 created_at: "2026-12-31T22:37:11.413Z"
-updated_at: "2027-01-01T01:43:04.008Z"
+updated_at: "2027-01-01T01:49:58.584Z"
+closed_at: "2027-01-01T01:49:58.571Z"
+completed_at: "2027-01-01T01:49:58.571Z"
 author: claude-orchestrator
 acceptance_criteria: "A folder stages every changed, new and deleted file below it, with the same rules as 'pm vcs add' without a path. A path that matches nothing is refused with a remedy and a nonzero exit code. A commit with nothing staged is refused in a new repository as well, unless --allow-empty is set."
+resolution: stageTargets expands folders with the rules of the working tree walk.
+expected_result: pm vcs add src stages the files in src.
+actual_result: "pm vcs add src stages changed, new and deleted files in src; pm vcs add nope fails with path_not_found."
 comments[6]{created_at,author,text}:
   "2027-01-01T00:21:06.710Z",codex-agent,"Trace named paths and bulk staging, then verify the folder, deletion, and initial commit behavior with focused regressions."
   "2027-01-01T00:28:54.357Z",codex-agent,"Restore uses exact paths against a revision and needs its own expansion and mutation preflight. Filed pm-vcs-restore-folder. Diff accepts revisions, view and split accept globs, and there is no native rm command."
@@ -33,4 +38,5 @@ tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-name-pattern='legacy control entries|symlink aliases cannot|named add stages an existing|stage preserves the index when a directory|stage replaces an indexed file' test/control-directories.test.ts test/repo.test.ts,project,codex-agent,"2027-01-01T01:32:41.935Z",local_mutation,fix/add-folder
 docs[1]{path,scope}:
   README.md,project
+close_reason: "A folder stages every change below it, an unknown path is refused before anything is staged, and an empty first commit is refused. Checked with the packed build."
 body: ""
