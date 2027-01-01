@@ -471,7 +471,8 @@ test("nested tracker records verify beside same-name documents and refuse mismat
     { folder: "research/cards", schema: definitions, settings: { ...fileSettings, item_types: { definitions: [{ name: "Task", folder: "old" }] } } },
     { folder: "research/cards", settings: { item_types: { definitions } } },
     { folder: "decisions", fallback: true }, { folder: "tasks" },
-    { folder: "research/cards", schema: { definitions }, duplicate: true, fallback: true },
+    { folder: "research/cards", schema: { definitions }, duplicate: "Decision", fallback: true },
+    { folder: "tasks", duplicate: "Task", fallback: true },
     { folder: "tasks", settings: { schema: { files: { types: "/external-schema" } } }, fallback: true },
     { folder: "tasks", conflict: true, fallback: true },
   ];
@@ -498,7 +499,7 @@ test("nested tracker records verify beside same-name documents and refuse mismat
       files.set(`.agents/pm/references/${id}.toon`, { id: files.get(recordPath(otherId))!.id, mode: "100644" });
       files.set(`.agents/pm/docs/${id}.md`, { id: doc, mode: "100644" });
       if (variant.duplicate) {
-        const duplicate = { ...decodeRecord(store.read(record.id).payload), type: "Decision" };
+        const duplicate = { ...decodeRecord(store.read(record.id).payload), type: variant.duplicate };
         files.set(`.agents/pm/decisions/${id}.toon`, { id: store.write("record", encodeRecord(duplicate)), mode: "100644", fileId: "e".repeat(32) });
       }
       return buildTree(store, files);

@@ -333,8 +333,11 @@ function historyItem(store: ObjectStore, path: string, id: ObjectId, types: Retu
   try {
     const record = decodeRecord(source.object.payload);
     const item = itemFromRecord(path, record);
-    if (item?.metadata.id === match[2] && Object.hasOwn(types.type_to_folder, item.metadata.type)
-      && types.type_to_folder[item.metadata.type] === match[1]) return { path, item };
+    if (item?.metadata.id === match[2]) {
+      const eligible = Object.hasOwn(types.type_to_folder, item.metadata.type)
+        && types.type_to_folder[item.metadata.type] === match[1];
+      return { path, item, eligible };
+    }
   } catch { /* Leave this record in the selected tree. */ }
 }
 
@@ -353,7 +356,8 @@ function settleItemHistories(
     const candidate = historyItem(ctx.store, path, entry.id, types, histories);
     if (candidate === undefined) continue;
     const id = candidate.item.metadata.id;
-    items.set(id, items.has(id) ? null : candidate);
+    // Admission also detects copies in other registered folders for the same ID.
+    items.set(id, items.has(id) || !candidate.eligible ? null : candidate);
   }
   const warnings: HistoryMergeWarning[] = [];
   for (const [historyPath, input] of histories) {

@@ -314,6 +314,7 @@ merged tree. Tracker admission also uses active
 extensions. History unions retain their original events and report the affected
 IDs when the merged settings or types cannot be read, when either has a
 conflict, or when the history has no eligible item in its registered folder.
+Duplicate IDs in registered folders also retain the original union, even if a copy is misplaced.
 It sorts the two streams by bytes before calling the public SDK's
 `mergeHistoryStreams`, so timestamp ties give the same result in either merge
 direction. Each legacy union occurrence must match a separate SDK event by its
