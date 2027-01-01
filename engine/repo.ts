@@ -100,6 +100,8 @@ import {
   isCanonicalRepoPath,
   isProtectedWorktreePath,
   listWorkingTree,
+  lstatIfPresent,
+  lstatWorkingPath,
   materializeTree,
   normalizeRepoPath,
   readWorkingFile,
@@ -704,15 +706,44 @@ export class Repository {
     return this.objects.withWriteLock(/** Hold layer masking and payload publication in one transaction. */ () => this.stageLocked(paths, read, moves));
   }
 
+  /** Expand folders into bulk targets while retaining the refusal rules for named files. */
+  private stageTargets(paths: readonly string[], index: ReadonlyMap<string, IndexEntry>, rules: IgnoreRules, moves: readonly MoveIntent[], layers: ReadonlySet<string>): { targets: Map<string, boolean>; sanitizeIndex: boolean } {
+    const targets = new Map<string, boolean>();
+    const folders = new Set<string>(paths.length === 0 ? [""] : []);
+    const indexedPaths = [...index.keys()];
+    for (const candidate of paths) {
+      const path = normalizeRepoPath(this.root, candidate, true);
+      const stat = path === "" ? undefined : lstatWorkingPath(this.root, path);
+      const indexedFolder = indexedPaths.some(entry => entry.startsWith(`${path}/`));
+      const folder = path === "" || stat?.isDirectory() === true || (stat === undefined && indexedFolder);
+      if (folder && moves.length > 0) throw new ObjectStoreError("invalid_move_intent", "--file-id requires one existing destination file.");
+      if (folder || indexedFolder) folders.add(path);
+      if (folder) continue;
+      if (moves.length === 0 && stat === undefined && !index.has(path) && !layers.has(path) && !isIgnored(path, rules) && !isProtectedWorktreePath(this.root, path, true)) {
+        throw new ObjectStoreError("path_not_found", `"${candidate}" matches no working file, folder or indexed path. Check the path, or run pm vcs status to list available paths.`);
+      }
+      targets.set(path, true);
+    }
+    const wholeTree = folders.has("");
+    if (folders.size > 0) {
+      const prefixes = [...folders].map(folder => `${folder}/`);
+      for (const path of listWorkingTree(this.root, CONTROL_DIRECTORY, rules, false, undefined, folders)) {
+        if (!targets.has(path)) targets.set(path, false);
+      }
+      for (const path of indexedPaths) {
+        if ((wholeTree || folders.has(path) || prefixes.some(prefix => path.startsWith(prefix))) && !targets.has(path)) targets.set(path, false);
+      }
+    }
+    return { targets, sanitizeIndex: wholeTree || folders.size === 0 };
+  }
+
   /** Stage selected working paths with private layers excluded before any byte is read. */
   private stageLocked(paths: readonly string[], read: typeof readWorkingFile, moves: readonly MoveIntent[]): string[] {
     const originalEntries = this.readIndex();
     const index = new Map(originalEntries.map((entry) => [entry.path, entry]));
     const rules = this.ignoreRules();
-    const targets = paths.length === 0
-      ? [...new Set([...listWorkingTree(this.root, CONTROL_DIRECTORY, rules), ...index.keys()])]
-      : [...new Set(paths.map((path) => normalizeRepoPath(this.root, path)))];
     const layers = this.layerPaths();
+    const { targets, sanitizeIndex } = this.stageTargets(paths, index, rules, moves, layers);
     const outputs = new Map(nativeOutputs(this.controlDirectory).map(output => [output.path, output]));
     const denied = this.objects.denials();
     const view = this.view();
@@ -721,7 +752,7 @@ export class Repository {
       && (view === null || viewIncludes(view, source.path))
       && !layers.has(source.path) && !isIgnored(source.path, rules) && !isProtectedWorktreePath(this.root, source.path, true)
       && !denied.some(denial => denial.tombstone.fileId === (source.fileId ?? migratedFileId(source)));
-    const declared = resolveMoveIntents(this.root, originalEntries, targets, moves, (source, path) => sourceAllowed(source)
+    const declared = resolveMoveIntents(this.root, originalEntries, [...targets.keys()], moves, (source, path) => sourceAllowed(source)
       && (view === null || viewIncludes(view, path))
       && !layers.has(path) && !isIgnored(path, rules) && !isProtectedWorktreePath(this.root, path, true));
     const reserved = new Set([...declared.values()]);
@@ -734,29 +765,27 @@ export class Repository {
     let snapshotBytes = 0;
     let bufferedBytes = 0;
     const changed: string[] = [];
-    for (const path of targets) {
-      if (layers.has(path) && paths.length > 0) throw new ObjectStoreError("layer_excluded", "Private overlay paths cannot be staged; remove the layer first.");
+    for (const [path, explicit] of targets) {
+      if (!explicit) continue;
+      if (layers.has(path)) throw new ObjectStoreError("layer_excluded", "Private overlay paths cannot be staged; remove the layer first.");
       const entry = index.get(path);
-      if (entry?.fileId !== undefined && denied.some(/** A denied identity cannot receive replacement bytes. */ (denial) => denial.tombstone.fileId === entry.fileId) && paths.length > 0) {
+      if (entry?.fileId !== undefined && denied.some(/** A denied identity cannot receive replacement bytes. */ (denial) => denial.tombstone.fileId === entry.fileId)) {
         throw new ObjectStoreError("file_obliterated", "An obliterated FileId cannot be staged again.");
       }
     }
-    // Control and alias entries are dropped even outside the sparse view.
-    // Drop runtime entries inherited from an older index on the next add. A
-    // sparse runtime entry is kept: its path is outside this working tree's view, and
-    // dropping it would let the next commit delete a path the committer cannot
-    // see. A working tree whose view includes it drops it on its next add.
-    for (const [path, entry] of index) {
-      if (isProtectedWorktreePath(this.root, path, true)
-        || (entry.sparse !== true && isRuntimeIgnored(path, rules))) { index.delete(path); changed.push(path); }
+    // Keep legacy cleanup for whole-tree and file-only calls. A scoped folder
+    // add leaves ignored and protected descendants alone.
+    if (sanitizeIndex) {
+      for (const [path, entry] of index) {
+        if (isProtectedWorktreePath(this.root, path, true)
+          || (entry.sparse !== true && isRuntimeIgnored(path, rules))) { index.delete(path); changed.push(path); }
+      }
     }
-    for (const path of targets) {
-      if (layers.has(path) || denied.some(/** Bulk staging preserves terminal identity references. */ (denial) => denial.tombstone.fileId === index.get(path)?.fileId)) continue;
-      // An explicitly named ignored path is refused rather than silently
-      // skipped: the caller asked for something specific, and staging nothing
-      // while reporting success is how a commit ends up missing a file.
+    for (const [path, named] of targets) {
+      if (!named && (layers.has(path) || (view !== null && !viewIncludes(view, path))
+        || denied.some(denial => denial.tombstone.fileId === index.get(path)?.fileId))) continue;
       if (isIgnored(path, rules) || isProtectedWorktreePath(this.root, path, true)) {
-        if (paths.length === 0) continue;
+        if (!named) continue;
         throw new ObjectStoreError(
           "path_ignored",
           `"${path}" is ignored, so it cannot be staged. `
@@ -824,12 +853,13 @@ export class Repository {
         const identityMatches = identityStat === undefined ? [] : inferenceEntries.filter(entry => entry.path !== path
           && entry.stat?.dev === identityStat.dev && entry.stat.ino === identityStat.ino);
         const contentMatches = inferenceEntries.filter(entry => entry.path !== path && entry.id === id && entry.mode === mode);
-        const matches = identityMatches.length > 0 ? identityMatches : contentMatches;
+        const matches = (identityMatches.length > 0 ? identityMatches : contentMatches).filter(entry =>
+          named || targets.has(entry.path) || lstatIfPresent(join(this.root, entry.path)) !== undefined);
         const source = inferMoveSource(this.root, path, matches, inferred);
         if (source !== undefined) {
           conflictSource = source;
           const sourceFileId = source.fileId ?? migratedFileId(source);
-          if (lstatSync(join(this.root, source.path), { throwIfNoEntry: false }) === undefined) {
+          if (lstatIfPresent(join(this.root, source.path)) === undefined) {
             fileId = sourceFileId;
             copiedFrom = source.copiedFrom;
             if (index.delete(source.path)) changed.push(source.path);
@@ -1804,7 +1834,7 @@ export class Repository {
    * @param now - Timestamp for the operation log entry.
    * @returns The new commit's id.
    * @throws ObjectStoreError When a merge is in progress, or nothing is staged
-   *   and `allowEmpty` is not set.
+   *   or the initial index is empty, and `allowEmpty` is not set.
    */
   commit(options: CommitOptions, now: Date): ObjectId {
     return this.objects.withWriteLock(/** Keep the complete supported mutation inside the shared store transaction. */ () => {
@@ -1842,7 +1872,7 @@ export class Repository {
       );
     }
     const tree = this.indexTree(index, false);
-    if (!options.allowEmpty && parent !== null && readCommit(this.objects, parent).tree === tree) {
+    if (!options.allowEmpty && (parent === null ? index.length === 0 : readCommit(this.objects, parent).tree === tree)) {
       throw new ObjectStoreError(
         "empty_commit",
         "Nothing staged differs from HEAD. Stage a change, or pass allowEmpty to record one anyway.",

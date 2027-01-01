@@ -1,9 +1,8 @@
 /** Explicit staging identity and deterministic refusal of ambiguous move inference. */
-import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { type FileId, compareByteOrder, isFileId, migratedFileId } from "./model.ts";
 import { ObjectStoreError } from "./objects.ts";
-import { type IndexEntry, normalizeRepoPath } from "./worktree.ts";
+import { type IndexEntry, lstatIfPresent, normalizeRepoPath } from "./worktree.ts";
 
 /** Bind an already moved working path to its recorded logical identity. */
 export interface MoveIntent { readonly fileId: FileId; readonly path: string }
@@ -39,10 +38,10 @@ export function resolveMoveIntents(root: string, entries: readonly IndexEntry[],
     if (!isFileId(intent.fileId) || sources.length !== 1 || identities.has(intent.fileId) || resolved.has(path)
       || !targets.includes(path) || !allowed(source, path) || !isMoveSource(source)
       || (destination !== undefined && destination !== source)
-      || (source.path !== path && lstatSync(join(root, source.path), { throwIfNoEntry: false }) !== undefined)) {
+      || (source.path !== path && lstatIfPresent(join(root, source.path)) !== undefined)) {
       throw new ObjectStoreError("invalid_move_intent", "A move requires one live indexed FileId, an absent source and an allowed unoccupied destination; retry the already staged destination with the same FileId.");
     }
-    const stat = lstatSync(join(root, path), { throwIfNoEntry: false });
+    const stat = lstatIfPresent(join(root, path));
     if (stat === undefined || (!stat.isFile() && !stat.isSymbolicLink())) throw new ObjectStoreError("invalid_move_intent", "The declared move destination must be an existing working file.");
     identities.add(intent.fileId); resolved.set(path, source);
   }
@@ -52,7 +51,7 @@ export function resolveMoveIntents(root: string, entries: readonly IndexEntry[],
 /** Select inference only when it does not compete with a declaration or another move. */
 export function inferMoveSource(root: string, path: string, matches: readonly IndexEntry[], inferred: Map<FileId, MoveCandidate>): IndexEntry | undefined {
   matches = matches.filter(isMoveSource);
-  const absent = matches.filter(entry => lstatSync(join(root, entry.path), { throwIfNoEntry: false }) === undefined);
+  const absent = matches.filter(entry => lstatIfPresent(join(root, entry.path)) === undefined);
   if (matches.length > 1 && absent.length > 0) throw new AmbiguousMoveError(matches.map(entry => ({ path, source: entry.path, fileId: entry.fileId ?? migratedFileId(entry) })));
   if (matches.length !== 1) return undefined;
   const source = matches[0];

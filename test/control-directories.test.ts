@@ -71,9 +71,10 @@ test("staging and commit retain real PM records and nested source while excludin
   assert.equal(changed.some(isControlPath), false);
   assert.equal(repo.readIndex().some((entry) => entry.path === "agent-a/.pmvcs/credentials.json"), false);
   assert.equal(repo.readIndex().some((entry) => isControlPath(entry.path)), false);
-  for (const path of [".pmvcs/config.json", "agent-a/.pmvcs/credentials.json", "deep/team/.PMVCS/credentials.json", "deep/team/.PMVCS", "missing/.PmVcS/file"]) {
+  for (const path of [".pmvcs/config.json", "agent-a/.pmvcs/credentials.json", "deep/team/.PMVCS/credentials.json", "missing/.PmVcS/file"]) {
     assert.throws(() => repo.stage([path]), { code: "path_ignored" }, path);
   }
+  assert.deepEqual(repo.stage(["deep/team/.PMVCS"]), []);
   repo.commit({ message: "public source and tracker\n", author }, now);
   const committed = [...flattenTree(repo.objects, repo.headTree()).keys()];
   assert.equal(committed.some(isControlPath), false);

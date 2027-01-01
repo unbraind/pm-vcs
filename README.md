@@ -188,7 +188,7 @@ pm vcs init --record-path '.agents/pm/**/*.toon' --set-field 'tags:set,notes:seq
 | --- | --- |
 | `pm vcs init` | Create a repository. `--record-path` declares which paths hold structured records; `--set-field` declares how their fields merge. |
 | `pm vcs status` | The three-way difference between HEAD, the index and the working tree. Stable indexed paths are checked from stat metadata without re-reading content; racy timestamp-window entries are always hashed. |
-| `pm vcs add [paths…]` | Stage paths, or everything. A path that no longer exists stages as a deletion. Use `pm vcs add DEST --file-id ID` to record an edited move explicitly. |
+| `pm vcs add [paths…]` | Stage files and folders, or everything when paths are omitted. Folders include indexed deletions below them. An unmatched path is refused. Use `pm vcs add DEST --file-id ID` to record an edited move explicitly. |
 | `pm vcs commit --message` | Record the index. `--item id[,id...]` stores validated PM work associations. Refuses an empty commit unless `--allow-empty`. |
 | `pm vcs log [rev]` | First-parent history, newest first. |
 | `pm vcs diff [from] [to]` | Unified diff between two revisions' trees. |
@@ -574,7 +574,7 @@ still fail. The walk is a filesystem observation, not a snapshot of concurrent e
 The `.pmvcs` name is reserved at **every depth**, including a leaf entry, and in every
 case spelling (`.PMVCS`, `.PmVcS`). A parent repository tracks a child repository's source
 and PM records, while keeping the child's credentials, objects, refs and private state
-out of staging, commits and status. Add removes legacy control entries from the index,
+out of staging, commits and status. A whole-tree add removes legacy control entries from the index,
 including sparse entries; ordinary commits and merge continuation refuse such entries
 until they are removed. Stored trees cannot write or remove control paths through
 checkout, restore or sparse-view changes, and empty control directories survive pruning.
@@ -582,8 +582,8 @@ checkout, restore or sparse-view changes, and empty control directories survive 
 Filesystem aliases are fenced before content access: ancestor symlinks are never
 traversed, and materialization and restore never overwrite a leaf symlink. Staging can
 record an ordinary direct leaf link as target text; control targets, dangling control
-aliases and link chains are excluded. These protections cannot be negated. For a
-protected explicit add or restore, the command refuses with `path_ignored`.
+aliases and link chains are excluded. These protections cannot be negated. Naming a
+protected file explicitly with add or restore produces a `path_ignored` refusal.
 
 On Linux with available procfs descriptor paths, materialization, restore and pruning
 pin directories across concurrent ancestor replacement. Other platforms, and Linux

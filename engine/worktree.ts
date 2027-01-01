@@ -147,14 +147,16 @@ export interface StatusReport {
  * @param root - Absolute repository root.
  * @param candidate - A path, absolute or relative to the root.
  * @returns The canonical slash-separated repository-relative path.
- * @throws ObjectStoreError When the path resolves outside the repository, or is
- *   the root itself.
+ * @param allowRoot - Represent the repository root as an empty folder prefix.
+ * @throws ObjectStoreError When the path resolves outside the repository, or
+ *   names the root when a file path is required.
  */
-export function normalizeRepoPath(root: string, candidate: string): string {
+export function normalizeRepoPath(root: string, candidate: string, allowRoot = false): string {
   const portableCandidate = candidate.split(sep).join("/");
   const absolute = resolve(root, portableCandidate);
   const rooted = relative(root, absolute);
   if (rooted.length === 0) {
+    if (allowRoot && candidate.length > 0) return "";
     throw new ObjectStoreError("path_outside_repo", `"${candidate}" is the repository root, not a path inside it.`);
   }
   if (rooted === ".." || rooted.startsWith(`..${sep}`)) {
@@ -165,6 +167,27 @@ export function normalizeRepoPath(root: string, candidate: string): string {
     throw new ObjectStoreError("path_outside_repo", `"${candidate}" cannot be represented as a canonical path.`);
   }
   return normalized;
+}
+
+/** An indexed leaf beneath a replacement file has no working stat. */
+export function lstatIfPresent(path: string): ReturnType<typeof lstatSync> | undefined {
+  try { return lstatSync(path, { throwIfNoEntry: false }); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOTDIR") throw error;
+    return undefined;
+  }
+}
+
+/** Classify a named path without traversing any ancestor symlink. */
+export function lstatWorkingPath(root: string, path: string): ReturnType<typeof lstatSync> | undefined {
+  const segments = path.split("/");
+  const leaf = segments.pop()!;
+  let directory = root;
+  for (const segment of segments) {
+    directory = join(directory, segment);
+    if (!lstatIfPresent(directory)?.isDirectory()) return undefined;
+  }
+  return lstatIfPresent(join(directory, leaf));
 }
 
 /**
@@ -188,7 +211,7 @@ export function isProtectedWorktreePath(root: string, path: string, allowLeafLin
   let absolute = root;
   for (const [index, segment] of segments.entries()) {
     absolute = join(absolute, segment);
-    const stat = lstatSync(absolute, { throwIfNoEntry: false });
+    const stat = lstatIfPresent(absolute);
     if (stat === undefined) return false;
     if (!stat.isSymbolicLink()) continue;
     if (!allowLeafLink || index !== segments.length - 1) return true;
@@ -354,17 +377,21 @@ export function decodeIndex(contents: string): IndexEntry[] {
  * @param rules - Ignore rules excluding further paths.
  * @param inspectLeafLinks - Include ordinary leaf links for no-follow erasure inspection, regardless of their target.
  * @param readDirectory - Directory-entry reader; injectable for deterministic child-disappearance regressions.
+ * @param folders - Optional folder prefixes to visit, with an empty prefix selecting the whole tree.
  * @returns Canonical repository-relative paths, sorted; vanished children are omitted, while root and unexpected errors propagate.
  */
 export function listWorkingTree(root: string, controlDirectory: string, rules: IgnoreRules, inspectLeafLinks = false,
-  readDirectory: (directory: string) => Dirent[] = directory => readdirSync(directory, { withFileTypes: true })): string[] {
+  readDirectory: (directory: string) => Dirent[] = directory => readdirSync(directory, { withFileTypes: true }),
+  folders: ReadonlySet<string> = new Set([""])): string[] {
   const found: string[] = [];
+  const scopes = folders.has("") ? undefined : [...folders];
   /** Root reads remain outside child guards, so an unavailable root never looks like an empty working tree. */
   const walk = (directory: string): void => {
     for (const entry of readDirectory(directory)) {
       if (entry.name.toLowerCase() === controlDirectory.toLowerCase()) continue;
       const absolute = join(directory, entry.name);
       const path = relative(root, absolute).split(sep).join("/");
+      if (scopes !== undefined && !scopes.some(folder => path === folder || path.startsWith(`${folder}/`) || folder.startsWith(`${path}/`))) continue;
       // Only immutable tool-owned fences can prune a directory: project patterns can be negated.
       if (entry.isDirectory() && (isPrunableDirectory(entry.name) || isInstallationRuntimePath(path))) continue;
       try {

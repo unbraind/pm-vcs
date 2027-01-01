@@ -246,6 +246,20 @@ test("stage refuses a selected file disappearing at open without dropping its in
   assert.deepEqual(repo.readIndex(), original);
 });
 
+test("stage preserves unexpected selector stat errors", () => {
+  const { repo } = setup();
+  const path = join(repo.root, "branch/leaf.txt");
+  const original = repo.readIndex();
+  const lstat = fs.lstatSync;
+  mock.method(fs, "lstatSync", (...args: Parameters<typeof fs.lstatSync>) => {
+    if (args[0] === path) throw Object.assign(new Error("Permission denied"), { code: "EACCES" });
+    return lstat(...args);
+  });
+  syncBuiltinESMExports();
+  assert.throws(() => repo.stage(["branch/leaf.txt"]), { code: "EACCES" });
+  assert.deepEqual(repo.readIndex(), original);
+});
+
 test("stage refuses a leaf capture for a path selected as a directory", () => {
   const { repo } = setup();
   const path = join(repo.root, "branch/leaf.txt");
@@ -405,7 +419,7 @@ for (const strategy of ["pinned", "portable", "portable-no-follow"] as const) {
               if (action === "layer-delete") {
                 const empty = buildTree(repo.objects, new Map());
                 repo.materialize(empty);
-                repo.commit({ message: "empty underlying tree", author }, new Date(1000));
+                repo.commit({ message: "empty underlying tree", author, allowEmpty: true }, new Date(1000));
               }
               if (action === "layer-restore" || action === "layer-delete") {
                 repo.addLayer("fixture", new Map([[path, { content: Buffer.from("private replacement\n"), executable: false }]]));

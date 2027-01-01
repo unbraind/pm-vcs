@@ -1,0 +1,14 @@
+id: pm-vcs-restore-folder
+title: Expand folder selectors in native restore
+description: "Native restore treats a folder selector as one exact file. Add folder expansion against the selected revision and current index, with sparse and protected path handling. Cover the consequences of recursively restoring or deleting tracked content before applying mutations."
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2027-01-01T00:28:52.950Z"
+updated_at: "2027-01-01T00:31:04.229Z"
+author: codex-agent
+files[2]{path,scope}:
+  engine/repo.ts,project
+  vcs-commands.ts,project
+body: ""

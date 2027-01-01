@@ -81,6 +81,17 @@ test("a non-numeric --limit is refused, with the flag named as the caller typed 
   assert.match(String(result.errorMessage), /--limit must be a positive integer, not "not-a-number"/);
 });
 
+test("vcs add reports expanded folder paths and refuses an unmatched selector", async () => {
+  const { root, run } = await repoWithCommit();
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "file"), "folder staging");
+  const refusal = await run("vcs add", ["src", "typo"]);
+  assert.equal(refusal.handled, false);
+  assert.match(refusal.errorMessage ?? "", /"typo".*pm vcs status/);
+  assert.deepEqual((await run("vcs add", ["src"])).result, { ok: true, staged: ["src/file"] });
+  assert.deepEqual((await run("vcs add", ["src"])).result, { ok: true, staged: [] });
+});
+
 test("a --set-field entry with no strategy separator is refused", async () => {
   const handle = makeTempDir();
   sandboxes.push(handle);
