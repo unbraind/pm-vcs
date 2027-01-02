@@ -28,6 +28,43 @@ bytes alone decide. A file named individually is always replaced.
 A retained child or an ignored empty directory blocks a directory-to-file change.
 A file-to-directory change requires at least one selected replacement file.
 
+## Publishing a group of working files
+
+Switch, merge, restore, view changes and private layers share the working-file
+writer. It holds up to 64 exclusive file descriptors and 8 MiB of pending
+content. A larger file occupies a group by itself. Each nonempty group with
+native sources replaces `outputs.json` twice. Completed groups keep the existing
+row format. The shared store writer lease covers both replacements.
+
+When a group has multiple native outputs, each in-flight row carries one additional decimal digit. Zero
+identifies an untouched empty inode. Before writing any bytes the writer changes
+that digit to one and flushes the registry descriptor. After flushing the file and
+its execute mode it changes the digit to two and flushes the registry again.
+Only the active file can be partial. Obliterate checks that an untouched file is
+still empty and that a finished file still has its registered content hash. The
+registry descriptor remains open from exclusive creation through these updates.
+The writer checks its named inode, link count, content stamp and previous digit
+around each update. If the post-activation check refuses an edit before writing, the writer restores zero before returning the refusal. A group with one native output uses its original two publications.
+
+| Guarantee | How to check it |
+| --- | --- |
+| Before unlinking an old file, the retirement plan durably identifies its original inode, parent and digest. Recovery uses that authority and refuses a replacement. | `test/destruction.test.ts` interrupts intent, deletion, progress and receipt publication and retries with a foreign arrival. |
+| After creating empty native outputs, the writer flushes each of their distinct parents and its full ancestry on POSIX. Only then can the registry refer to the new names. Windows uses synchronous namespace acknowledgment. | The mixed restore in `test/worktree-group.test.ts` observes actual directory syncs after creation and checks the empty leaves at the first registry rename. |
+| Every native output has an inode-bound source record before its first payload byte. All rows start incomplete. Data and execute mode are flushed before a second publication marks the group complete. | The mixed restore cuts both sides of both registry publications and every member progress flush, plus a partial descriptor write, with an injected error and with real SIGKILL. It compares recovery with an uninterrupted restore. |
+| Replacing a file retains the exclusive open and ancestor and leaf checks around unlink, write and chmod. A newly edited or hardlinked empty inode causes refusal. Folder restore still checks the entire index entry, content and execute bit before skipping a tracked file. | `test/worktree-races.test.ts` covers the pinned and portable backends, `test/worktree-group.test.ts` changes the empty inode, and `test/rewrite.test.ts` exercises folder restore. |
+| Obliterate follows the same source, FileId and birth identity for a complete or partial output. Unrelated files retain their own ownership. | The grouped obliterate case in `test/worktree-group.test.ts` includes written, partial, empty and unrelated files and independently edits both a finished and an untouched member before erasure. `test/erasure-provenance.test.ts` also exercises an independently replaced inode. |
+
+Parent flushes for registered outputs are grouped at the publication boundary. All creates in that
+group precede the flush. Every group starts with a fresh set of parents and
+walks each one's full ancestry, including directories created by another
+process. This ordering requires no cached timestamps or assumption about a
+filesystem clock tick.
+
+An interrupted explicit restore can be retried with the same revision and
+paths. After a killed writer, run `pm vcs recover-lock` first. The index is
+published after the working files. The mixed restore test checks recovered
+content, modes, index and registered identities across six writes and a removal.
+
 ## Strategy selection
 
 On Linux, when procfs exists and the root descriptor path resolves to the captured

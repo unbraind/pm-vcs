@@ -1299,9 +1299,11 @@ export class Repository {
       writePrivateJson(join(this.controlDirectory, "layers.json"), [...layers, layer]);
       const mutation = new WorktreeMutation(this.root, CONTROL_DIRECTORY, this.objects);
       try {
-        for (const file of layer.files) {
-          mutation.write(file.path, Buffer.from(file.content, "base64"), file.executable ? 0o755 : 0o644, file.source === undefined ? undefined : { objects: [file.source] });
-        }
+        mutation.writeGroup(write => {
+          for (const file of layer.files) {
+            write(file.path, Buffer.from(file.content, "base64"), file.executable ? 0o755 : 0o644, file.source === undefined ? undefined : { objects: [file.source] });
+          }
+        });
       } finally {
         mutation.close();
       }
@@ -1327,11 +1329,13 @@ export class Repository {
       }
       const mutation = new WorktreeMutation(this.root, CONTROL_DIRECTORY, this.objects);
       try {
-        for (const file of layer.files) {
-          const content = restore.get(file.path);
-          if (content === undefined) mutation.remove(file.path);
-          else mutation.write(file.path, content, index.get(file.path)!.mode === "100755" ? 0o755 : 0o644, { objects: [index.get(file.path)!.id], fileId: index.get(file.path)!.fileId });
-        }
+        mutation.writeGroup(write => {
+          for (const file of layer.files) {
+            const content = restore.get(file.path);
+            if (content === undefined) mutation.remove(file.path);
+            else write(file.path, content, index.get(file.path)!.mode === "100755" ? 0o755 : 0o644, { objects: [index.get(file.path)!.id], fileId: index.get(file.path)!.fileId });
+          }
+        });
       } finally {
         mutation.close();
       }
@@ -1795,29 +1799,31 @@ export class Repository {
       }
       const mutation = new WorktreeMutation(this.root, CONTROL_DIRECTORY, this.objects);
       try {
-        for (const entry of index) {
-          const wasVisible = entry.sparse !== true;
-          const nowVisible = entryVisible(entry.path);
-          if (wasVisible && !nowVisible) {
-            narrowed.push(entry.path);
-            mutation.remove(entry.path);
-            // The filesystem stat stops describing anything once the file is gone;
-            // dropping it here keeps the sparse entry pure tree content.
-            const { stat: _stat, ...rest } = entry;
-            next.push({ ...rest, sparse: true });
-            continue;
+        mutation.writeGroup(write => {
+          for (const entry of index) {
+            const wasVisible = entry.sparse !== true;
+            const nowVisible = entryVisible(entry.path);
+            if (wasVisible && !nowVisible) {
+              narrowed.push(entry.path);
+              mutation.remove(entry.path);
+              // The filesystem stat stops describing anything once the file is gone;
+              // dropping it here keeps the sparse entry pure tree content.
+              const { stat: _stat, ...rest } = entry;
+              next.push({ ...rest, sparse: true });
+              continue;
+            }
+            if (!wasVisible && nowVisible) {
+              widened.push(entry.path);
+              write(entry.path, materialized.get(entry.path) as Buffer, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId });
+              // Materialized afresh from the object, so the staged identity carries
+              // over but the sparse flag goes and no cached stat exists yet.
+              const { sparse: _sparse, stat: _stat, ...rest } = entry;
+              next.push(rest);
+              continue;
+            }
+            next.push(entry);
           }
-          if (!wasVisible && nowVisible) {
-            widened.push(entry.path);
-            mutation.write(entry.path, materialized.get(entry.path) as Buffer, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId });
-            // Materialized afresh from the object, so the staged identity carries
-            // over but the sparse flag goes and no cached stat exists yet.
-            const { sparse: _sparse, stat: _stat, ...rest } = entry;
-            next.push(rest);
-            continue;
-          }
-          next.push(entry);
-        }
+        });
         // Pruning can also refuse a concurrent ancestor replacement. Complete
         // every working-tree mutation before publishing the view or sparse index.
         mutation.prune();
@@ -3226,12 +3232,14 @@ export class Repository {
         for (const path of removeLeaves) mutation.remove(path);
         for (const path of removals) index.delete(path);
         for (const remove of removeDirectories) remove();
-        for (const path of writes) {
-          const entry = source.get(path)!;
-          const content = this.workingContent(path, this.objects.read(entry.id));
-          mutation.write(path, content, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId }, createOnly.has(path));
-          index.set(path, restoredEntry(path, entry));
-        }
+        mutation.writeGroup(write => {
+          for (const path of writes) {
+            const entry = source.get(path)!;
+            const content = this.workingContent(path, this.objects.read(entry.id));
+            write(path, content, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId }, createOnly.has(path));
+            index.set(path, restoredEntry(path, entry));
+          }
+        });
         this.writeIndex([...index.values()]);
         return targets.sort();
       } finally {
