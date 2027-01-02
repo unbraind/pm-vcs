@@ -1,15 +1,19 @@
 id: pm-vcs-flush-ancestry-once
-title: Each written file syncs the path up to the root about 530 times
-description: "Measured on Linux with strace: a restore of 10 changed files makes 5,580 fsync calls, 1,026 of them on / and 1,026 on /tmp, and 200 files make 99,616. A switch between two revisions that differ in 200 small files takes 15 seconds. Every step of the output registry and of the namespace destruction plan flushes the complete ancestry again, and the registry is written as a whole several times per file, so the time grows faster than the number of files."
+title: Publish many working files with a bounded number of disk syncs
+description: "Linux ext4, 1 January 2027. Switching revisions with 200 changed 15-byte files took 15 s (Git 0.02 s). Restoring 20 changed files traced 6,988 calls and 1.44 s waiting, 72 ms/file. Recovery-directory fsyncs: 3,322 (715 ms); recovery files: 893 (379 ms); control directory: 235 (91 ms); ancestors: 1,100 (86 ms); repository root: 275 (52 ms); restored files: 20 (2 ms). About 14 renames, 20 unlinks and 10 links per file. Whole-registry rewrites and their destruction plans dominate. Group empty-file identities before content and group completion; preserve exact identities, durable namespace ordering and obliteration provenance."
 type: Issue
-status: open
+status: in_progress
 priority: 1
 tags: []
 created_at: "2027-01-01T15:13:44.918Z"
-updated_at: "2027-01-01T15:13:44.918Z"
+updated_at: "2027-01-02T01:02:59.414Z"
+assignee: codex-agent
+claim_principal: codex-agent
 author: claude-orchestrator
 acceptance_criteria: "A switch and a restore of 200 changed small files need at most 10 sync calls per file, and the time per file does not grow with the number of files. The crash tests for publication, destruction and erasure provenance pass unchanged, and a directory entry is durable before a record refers to it."
 repro_steps: "Commit 200 files in two versions, run strace -f -c -e trace=fsync pm vcs switch REV."
 expected_result: Syncs in proportion to the changed files.
-actual_result: About 500 syncs per file.
+actual_result: "About 349 traced calls per changed file at 20 files, including 5,845 fsyncs in the listed categories."
+comments[1]{created_at,author,text}:
+  "2027-01-02T01:02:59.414Z",codex-agent,"Source trace: the first recordNativeOutput call preflights without a registry write. The identity and completion calls each replace the whole registry and create independent destruction receipts. First review boundary: group these two publications under the existing writer lease, retain per-leaf retirement/replay and both topology backends, flush new names before publishing identities, and measure the remaining retirement cost separately."
 body: ""

@@ -33,17 +33,40 @@ export function nativeOutputs(control: string, name = "outputs.json"): NativeOut
   return raw as NativeOutput[];
 }
 
-/** Denial checks precede creation; provenance is flushed before the first recoverable output byte. */
-export function recordNativeOutput(control: string, store: ObjectStore, path: string, content: Buffer, source: NativeOutputSource, stat?: BigIntStats, complete = false): void {
+/** Validate source and FileId denials before any destructive step or provenance publication. */
+function checkSource(store: ObjectStore, path: string, source: NativeOutputSource): void {
   assertCompositionPath(path);
   if (source.fileId !== undefined && (typeof source.fileId !== "string" || !/^[0-9a-f]{32}$/.test(source.fileId))) throw new ObjectStoreError("invalid_file_id", "Native output requires a canonical FileId.");
   if (!Array.isArray(source.objects) || source.objects.length === 0 || !source.objects.every(id => typeof id === "string" && isObjectId(id))) throw new ObjectStoreError("unsupported_erasure_storage", "Native outputs require canonical source identities.");
   for (const id of source.objects) if (store.denial(id) !== undefined) throw new ObjectStoreError("object_obliterated", "Native output source is permanently denied.");
   if (source.fileId !== undefined && store.denials().some(denial => denial.tombstone.fileId === source.fileId)) throw new ObjectStoreError("file_obliterated", "This native output FileId is permanently denied.");
+}
+
+/** Check the proposed bytes before replacing an existing working file. */
+export function preflightNativeOutput(store: ObjectStore, path: string, content: Buffer, source: NativeOutputSource): void {
+  checkSource(store, path, source);
+  store.preflight([{ id: hashObject("blob", content), type: "blob", payload: content }], true);
+}
+
+/** Persist the individual ownership edges and bind the proposed content to the opened inode. */
+export function bindNativeOutput(store: ObjectStore, path: string, content: Buffer, source: NativeOutputSource, stat: BigIntStats): NativeOutput {
+  checkSource(store, path, source);
   const id = hashObject("blob", content);
-  if (stat === undefined) { store.preflight([{ id, type: "blob", payload: content }], true); return; }
   if (source.fileId !== undefined) for (const object of source.objects) recordPayloadOwner(join(store.storageRoot(), ".."), object, source.fileId);
   store.withWriteLock(() => recordDerivation(join(store.storageRoot(), ".."), id, source.objects, source.fileId, store.has(id), false, input => store.has(input) ? store.read(input) : undefined, () => store.assertWriteLease()));
-  const records = nativeOutputs(control);
-  writePrivateJson(join(control, "outputs.json"), [...records.filter(record => record.path !== path), { path, id, birth: outputBirth(stat), complete, objects: [...source.objects], ...(source.fileId === undefined ? {} : { fileId: source.fileId }) }]);
+  return { path, id, birth: outputBirth(stat), complete: false, objects: [...source.objects], ...(source.fileId === undefined ? {} : { fileId: source.fileId }) };
+}
+
+/** Atomically replace just the selected rows, retaining unrelated native outputs in their original order. */
+export function publishNativeOutputs(control: string, outputs: readonly NativeOutput[], complete: boolean): void {
+  if (outputs.length === 0) return;
+  const paths = new Set(outputs.map(output => output.path));
+  const records = nativeOutputs(control).filter(record => !paths.has(record.path));
+  writePrivateJson(join(control, "outputs.json"), [...records, ...outputs.map(output => ({ ...output, complete }))]);
+}
+
+/** Record one native output for callers publishing an already identified inode. */
+export function recordNativeOutput(control: string, store: ObjectStore, path: string, content: Buffer, source: NativeOutputSource, stat?: BigIntStats, complete = false): void {
+  if (stat === undefined) preflightNativeOutput(store, path, content, source);
+  else publishNativeOutputs(control, [bindNativeOutput(store, path, content, source, stat)], complete);
 }
