@@ -7,7 +7,8 @@ import { ObjectStoreError } from "./objects.ts";
 
 /** Remove URL userinfo even from malformed URLs and embedded diagnostic text. */
 export function redactUserinfo(text: string): string {
-  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, "$1");
+  // Starting at the separator and not at the scheme keeps the time in proportion to the text, which a server can choose.
+  return text.replace(/:\/\/[^\s/?#]*@/g, "://");
 }
 
 /** Strip an entire input URL authority, including userinfo containing control whitespace. */

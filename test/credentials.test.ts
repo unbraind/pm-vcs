@@ -76,6 +76,13 @@ test("permission repair and credential bytes use the same open regular file", (c
   }
 });
 
+test("a long text from a server is cleaned in time that grows with its length", () => {
+  const long = "a".repeat(200_000), started = performance.now();
+  assert.equal(redactUserinfo(`${long} 1://${token}@host https://${token}@host`), `${long} 1://host https://host`);
+  // The former pattern needed a minute for this text.
+  assert.ok(performance.now() - started < 5_000);
+});
+
 test("userinfo is stripped from valid, malformed, unsupported and embedded URLs", () => {
   assert.equal(redactUserinfo(`failed http://${token}:password@host/a https://second@host/b`), "failed http://host/a https://host/b");
   assert.equal(redactRemoteUrl("http://secret with\twhitespace:password@host"), "http://host");
