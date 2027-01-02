@@ -71,7 +71,7 @@ export function bindNativeOutput(store: ObjectStore, path: string, content: Buff
 }
 
 /** Only a multi-file group needs to distinguish untouched, actively written and completed members during recovery. */
-export type WriteOutputGroup = (advance?: (row: NativeOutput, phase: 1 | 2) => void) => void;
+export type WriteOutputGroup = (advance?: (row: NativeOutput, phase: 0 | 1 | 2) => void) => void;
 
 /** Atomically replace just the selected rows, retaining unrelated native outputs in their original order. */
 export function publishNativeOutputs(control: string, store: ObjectStore, outputs: readonly NativeOutput[], complete: boolean, write?: WriteOutputGroup): void {
@@ -112,8 +112,10 @@ function withOutputProgress(path: string, fd: number, records: NativeOutput[], b
     check();
     const position = offsets.get(row.path)!;
     const byte = Buffer.alloc(1);
-    if (fs.readSync(fd, byte, 0, 1, position) !== 1 || byte[0] !== 48 + phase - 1) changed();
-    byte[0]++;
+    const zero = "0".charCodeAt(0);
+    const previous = phase === 1 ? 0 : 1;
+    if (fs.readSync(fd, byte, 0, 1, position) !== 1 || byte[0] !== zero + previous) changed();
+    byte[0] = zero + phase;
     if (fs.writeSync(fd, byte, 0, 1, position) !== 1) changed();
     durability.file(fd);
     stamp = fs.fstatSync(fd, { bigint: true });

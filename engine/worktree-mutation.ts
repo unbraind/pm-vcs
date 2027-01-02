@@ -211,6 +211,7 @@ export class WorktreeMutation {
   /** Flush before the next input would exceed the working set of open descriptors or buffered bytes. */
   private collectWrites(collect: (write: WorktreeMutation["write"]) => void): void {
     const group: OpenWrite[] = [];
+    const paths = new Set<string>();
     let bytes = 0;
     const close = (): void => {
       let failure: unknown;
@@ -219,22 +220,27 @@ export class WorktreeMutation {
         catch (error) { failure = error; }
       }
       bytes = 0;
+      paths.clear();
       if (failure !== undefined) throw failure;
+    };
+    const flush = (): void => {
+      if (group.length === 0) return;
+      try { this.publish(group); } finally { close(); }
     };
     try {
       collect((path, content, mode, source, createOnly = false) => {
-        if (group.length > 0 && (group.length >= 64 || bytes + content.length > 8 * 1024 * 1024)) {
-          this.publish(group);
-          close();
-        }
+        if (paths.has(path) || group.length >= 64 || bytes + content.length > 8 * 1024 * 1024) flush();
         const file = this.openWrite(path, Buffer.from(content), mode, source, createOnly);
         if (file !== undefined) {
+          paths.add(path);
           group.push(file);
           bytes += file.content.length;
         }
       });
-      this.publish(group);
-    } finally { close(); }
+    } finally {
+      // A failure collecting the next leaf still completes previously accepted writes.
+      flush();
+    }
   }
 
   /** Create and identify a fresh inode without writing through any existing leaf. */
@@ -290,13 +296,20 @@ export class WorktreeMutation {
     }
     for (const entry of group) this.verifyEmpty(entry);
     this.store?.assertWriteLease();
-    const write = (advance?: (row: NativeOutput, phase: 1 | 2) => void): void => {
+    const write = (advance?: (row: NativeOutput, phase: 0 | 1 | 2) => void): void => {
       for (const entry of group) {
         const { parent, stat, fd, content, mode, output } = entry;
         if (output !== undefined) preflightNativeOutput(this.store!, output.path, content, output);
         this.verifyEmpty(entry);
-        if (output !== undefined) advance?.(output, 1);
-        this.verifyEmpty(entry);
+        if (advance !== undefined && output !== undefined) {
+          advance(output, 1);
+          try { this.verifyEmpty(entry); }
+          catch (error) {
+            // No payload syscall started. Revoke partial-write authority before reporting the refusal.
+            advance(output, 0);
+            throw error;
+          }
+        }
         fs.writeFileSync(fd, content);
         this.verifyLeaf(parent, stat);
         fs.fchmodSync(fd, mode);

@@ -79,7 +79,11 @@ test("mixed restore publishes the group's durable identities and completions onc
       const result = run(root, cut, failure);
       const recovered = Repository.open(root);
       if (failure === "kill") {
-        assert.equal(result.signal, "SIGKILL", result.stderr);
+        assert.deepEqual(JSON.parse(result.stdout), phases.slice(0, phases.indexOf(cut) + 1));
+        if (process.platform === "win32") {
+          assert.ok(result.status !== null && result.status !== 0, result.stderr);
+          assert.doesNotMatch(result.stderr, /(?:Error|AssertionError)(?: \[.*\])?:/);
+        } else assert.equal(result.signal, "SIGKILL", result.stderr);
         recovered.objects.recoverWriterLock();
       } else {
         assert.equal(result.status, 0, result.stderr);
@@ -376,5 +380,59 @@ test("guards existing refusal of unknown native output metadata, including confl
       fs.writeFileSync(join(repo.controlDirectory, "outputs.json"), JSON.stringify([{ ...row, ...fields }]));
       assert.throws(() => nativeOutputs(repo.controlDirectory), { code: "unsupported_erasure_storage" });
     }
+  } finally { dir.cleanup(); }
+});
+
+test("an unsuccessful later open completes the accepted prefix and a repeated path publishes its last write", async () => {
+  const dir = makeTempDir();
+  try {
+    const repo = await erasureFixtureBase(dir.root, "group-prefix");
+    const id = repo.objects.write("blob", Buffer.from("source"));
+    const mutation = new WorktreeMutation(dir.root, ".pmvcs", repo.objects);
+    try {
+      fs.mkdirSync(join(dir.root, "directory"));
+      assert.throws(() => mutation.writeGroup(add => {
+        add("member", Buffer.from("first"), 0o644, { objects: [id] });
+        add("member", Buffer.from("second"), 0o644, { objects: [id] });
+        add("local", Buffer.from("private overlay"), 0o644);
+        add("another", Buffer.from("third"), 0o755, { objects: [id] });
+        add("directory", Buffer.from("refused"), 0o644, { objects: [id] });
+      }), { code: "worktree_path_changed" });
+      assert.equal(fs.readFileSync(join(dir.root, "member"), "utf8"), "second");
+      assert.equal(fs.readFileSync(join(dir.root, "local"), "utf8"), "private overlay");
+      assert.deepEqual(nativeOutputs(repo.controlDirectory).map(row => [row.path, row.complete]), [["member", true], ["another", true]]);
+    } finally { mutation.close(); }
+  } finally { dir.cleanup(); }
+});
+
+test("obliterate preserves an in-place edit refused during activation", async t => {
+  const dir = makeTempDir();
+  try {
+    const repo = await erasureFixtureBase(dir.root, "activation-refusal");
+    fs.writeFileSync(join(dir.root, "source"), "selected private source bytes 123456");
+    repo.stage(["source"]);
+    repo.commit({ message: "source", author }, new Date(0));
+    const [entry] = repo.readIndex();
+    const registry = join(repo.controlDirectory, "outputs.json");
+    const leaf = join(dir.root, "first");
+    let edited = false;
+    const sync = durability.file;
+    t.mock.method(durability, "file", (fd: number) => {
+      sync(fd);
+      if (edited || !fs.existsSync(registry) || fs.fstatSync(fd).ino !== fs.statSync(registry).ino) return;
+      if (JSON.parse(fs.readFileSync(registry, "utf8"))[0].phase === 1) {
+        edited = true;
+        fs.writeFileSync(leaf, "independent user edit");
+      }
+    });
+    const mutation = new WorktreeMutation(dir.root, ".pmvcs", repo.objects);
+    try {
+      assert.throws(() => mutation.writeGroup(add => {
+        for (const name of ["first", "second"]) add(name, Buffer.from(name), 0o644, { objects: [entry.id], fileId: entry.fileId });
+      }), { code: "worktree_path_changed" });
+    } finally { mutation.close(); }
+    assert.equal(nativeOutputs(repo.controlDirectory)[0].phase, 0);
+    assert.throws(() => repo.obliterate(entry.fileId!, "erase-fixture", "group-refusal", new Date(1)), { code: "worktree_path_changed" });
+    assert.equal(fs.readFileSync(leaf, "utf8"), "independent user edit");
   } finally { dir.cleanup(); }
 });

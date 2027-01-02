@@ -20,7 +20,10 @@ const key = (path: string): string => identity(fs.statSync(path, { bigint: true 
 function boundary(name: string): void {
   phases.push(name);
   if (name !== cut) return;
-  if (failure === "kill") process.kill(process.pid, "SIGKILL");
+  if (failure === "kill") {
+    fs.writeSync(1, JSON.stringify(phases));
+    process.kill(process.pid, "SIGKILL");
+  }
   throw new Error("injected group interruption");
 }
 let registryIdentity: string | undefined;
