@@ -1789,23 +1789,6 @@ export class Repository {
       // be overwritten by the materialization below, and untracked content is the
       // one thing this engine never destroys silently.
       const present = new Set(listWorkingTree(this.root, CONTROL_DIRECTORY, this.ignoreRules()));
-      for (const entry of index) {
-        if (entry.sparse === true && entryVisible(entry.path) && present.has(entry.path)) {
-          throw new ObjectStoreError(
-            "view_would_overwrite_untracked",
-            `Widening the view would overwrite ${entry.path}, which holds an untracked file. Move it aside, stage it, or widen around it.`,
-          );
-        }
-      }
-      // Plan first, mutate second. Everything that can be decided or fetched
-      // without touching the working tree happens before the first byte moves:
-      // widened content is read from the store here (the dominant failure is a
-      // missing fragment, and failing there must leave the tree untouched), and
-      // narrowed paths are checked to hold a file rather than a directory (a
-      // directory cannot be removed as if it were this view's file). Only then
-      // does the apply loop run. Preflight refusals leave the working tree
-      // untouched; mutation refusals retain the index and old view but may
-      // leave earlier filesystem steps applied.
       const materialized = new Map<string, Buffer>();
       for (const entry of index) {
         const wasVisible = entry.sparse !== true;
@@ -1824,6 +1807,18 @@ export class Repository {
       }
       const mutation = new WorktreeMutation(this.root, CONTROL_DIRECTORY, this.objects);
       try {
+        for (const entry of index) {
+          const content = materialized.get(entry.path);
+          if (content === undefined || !present.has(entry.path)) continue;
+          const working = readWorkingFile(this.root, entry.path);
+          // A widening that was killed left its own files: complete ones, and some that it did not finish.
+          if (sameUntracked(working.content, working.executable, content, entry.mode === "100755")
+            || mutation.unfinished(entry.path, lstatSync(join(this.root, entry.path), { bigint: true }), working.content, content)) continue;
+          throw new ObjectStoreError(
+            "view_would_overwrite_untracked",
+            `Widening the view would overwrite ${entry.path}, which holds an untracked file. Move it aside, stage it, or widen around it.`,
+          );
+        }
         mutation.writeGroup(write => {
           for (const entry of index) {
             const wasVisible = entry.sparse !== true;
@@ -1839,7 +1834,7 @@ export class Repository {
             }
             if (!wasVisible && nowVisible) {
               widened.push(entry.path);
-              write(entry.path, materialized.get(entry.path) as Buffer, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId });
+              write(entry.path, materialized.get(entry.path) as Buffer, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId }, true);
               // Materialized afresh from the object, so the staged identity carries
               // over but the sparse flag goes and no cached stat exists yet.
               const { sparse: _sparse, stat: _stat, ...rest } = entry;

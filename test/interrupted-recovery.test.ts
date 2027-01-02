@@ -225,3 +225,17 @@ test("obliterate says what to do about an interrupted command, also for the shar
   fs.rmSync(session);
   assert.equal(erase().storage.accountable, true);
 });
+
+test("a view that was killed while it widened can be widened again", t => {
+  const repo = branches(t), target = join(repo.controlDirectory, "view.json");
+  repo.setView(["src/file"]);
+  for (const moment of [BEFORE, MOVING]) {
+    killed(repo, `${moment} repo.setView(["src/file", "src/new"]);`, target);
+    repo.recoverLocks();
+    assert.deepEqual(unfinished(target), []);
+    repo.setView(["src/file", "src/new"]);
+    assert.equal(fs.readFileSync(join(repo.root, "src/new"), "utf8"), "new of two");
+    assert.deepEqual([repo.status().staged, repo.status().unstaged, repo.status().untracked], [[], [], []]);
+    repo.setView(["src/file"]);
+  }
+});
