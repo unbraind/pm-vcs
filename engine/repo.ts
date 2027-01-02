@@ -26,7 +26,7 @@ import type { HistoryMergeWarning } from "./item-history-merge.ts";
 
 import { closeSync, fstatSync, existsSync, mkdirSync, readSync, openSync, readdirSync, realpathSync, lstatSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes, type KeyObject } from "node:crypto";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -49,7 +49,7 @@ import {
 import { type ObjectId, type PayloadState, ObjectStore, ObjectStoreError, recoverOwnerLock, hashObject, isObjectId, assertRegistryName, readControlJson } from "./objects.ts";
 
 import { assertCompositionPath, assertSafeFilePath, authorize, configureAuthority, decodeLink, encodeLink, pathsOverlap, readLayers, writePrivateJson, type AuthorityChangeAuthorization, type LocalLayer, type RepositoryLink } from "./composition.ts";
-import { eraseFile, validateErasureRequest, assertErasureOptions, type ErasureReceipt, type ErasureOptions } from "./erasure.ts";
+import { UNFINISHED_CONTROL_FILE, eraseFile, validateErasureRequest, assertErasureOptions, type ErasureReceipt, type ErasureOptions } from "./erasure.ts";
 import { CDC_STAGING_THRESHOLD, STAGING_CDC_PARAMS, blobFileContentId, cdcFragmentedFileContentId, matchesFragmentedFile, readFragmented, writeCdcFragmentedFile } from "./fragments.ts";
 
 
@@ -141,7 +141,7 @@ function prefixesOf(path: string): string[] {
 }
 
 import { splitLines, unifiedDiff } from "./diff.ts";
-import { type IgnoreRules, isIgnored, isRuntimeIgnored, readIgnoreRules } from "./ignore.ts";
+import { isControlPath, type IgnoreRules, isIgnored, isRuntimeIgnored, readIgnoreRules } from "./ignore.ts";
 import { readConflict, carryConflicts, summarizeConflicts, resolvePayload, type ResolutionOptions } from "./conflicts.ts";
 import { parseWorkingRecord, renderWorkingRecord } from "./record-format.ts";
 import {
@@ -627,17 +627,28 @@ export class Repository {
     }])), publish);
   }
 
-  /** Release the locks of the store and of the index that an interrupted writer left behind, and its unfinished index. A running writer keeps both locks. */
+  /** Release the locks of the store and of the index that an interrupted writer left behind, and its unfinished control files. A running writer keeps both. */
   recoverLocks(): void {
     this.objects.recoverWriterLock();
     recoverOwnerLock(`${this.indexPath}.lock`, "index_locked");
-    /** The files of index writers. Each one writes under the lock of the store, so that none is in use while it is held here. */
-    const unfinished = (): string[] => readdirSync(this.controlDirectory).filter(name => /^index\.[0-9]+\.[0-9a-f]{12}\.tmp$/.test(name));
-    if (unfinished().length === 0) return;
-    this.objects.withWriteLock(/** A publication that was already planned is completed first. */ () => {
-      durability.recoverPublication(this.indexPath);
-      for (const name of unfinished()) durability.unlink(join(this.controlDirectory, name));
+    if (this.unfinishedFiles().length === 0) return;
+    this.objects.withWriteLock(() => {
+      // A planned move is completed: a merge, a remote and a link save their file last, or the rest comes back from
+      // HEAD. A view and a bisect session are saved before the rest of their work, so they count as never changed.
+      for (const { target } of this.unfinishedFiles()) if (![VIEW_FILE, "BISECT_STATE"].includes(basename(target))) durability.recoverPublication(target);
+      // A file without a plan never had its place. Its command can be run again.
+      for (const { path } of this.unfinishedFiles()) durability.unlink(path);
     });
+  }
+
+  /** The control files of this working tree and of its hub that a writer began, and could not finish because its process is gone. */
+  private unfinishedFiles(): { path: string; target: string }[] {
+    return [...new Set([this.controlDirectory, this.sharedControlDirectory])].flatMap(control => readdirSync(control).flatMap(name => {
+      const match = UNFINISHED_CONTROL_FILE.exec(name);
+      // The index of the hub is recovered there, together with its lock.
+      if (match === null || match[1] === "index" && control !== this.controlDirectory || !processGone(Number(match[2]))) return [];
+      return [{ path: join(control, name), target: join(control, match[1]!) }];
+    }));
   }
 
   /**
@@ -1745,6 +1756,14 @@ export class Repository {
     });
   }
 
+  /** Whether a killed widening left this file: a complete one, or one that it did not finish. A larger file is never read. */
+  private leftByWidening(mutation: WorktreeMutation, entry: IndexEntry, content: Buffer, stat: NonNullable<ReturnType<typeof lstatWorkingPath>>): boolean {
+    if (!stat.isFile() || Number(stat.size) > content.length) return false;
+    const working = readWorkingFile(this.root, entry.path);
+    return sameUntracked(working.content, working.executable, content, entry.mode === "100755")
+      || mutation.unfinished(entry.path, lstatSync(join(this.root, entry.path), { bigint: true }), working.content, content);
+  }
+
   /**
    * Sets this working tree's sparse view, materializing and un-materializing
    * what the change implies.
@@ -1770,31 +1789,20 @@ export class Repository {
       this.assertNoMergeInProgress();
       const view = include === null || include.length === 0 ? null : parseView({ include: [...include] });
       const entryVisible = (path: string): boolean => view === null || viewIncludes(view, path);
-      const index = this.readIndex().filter((entry) => !isProtectedWorktreePath(this.root, entry.path));
+      const entries = this.readIndex().filter((entry) => !isControlPath(entry.path));
+      const index = entries.filter((entry) => !isProtectedWorktreePath(this.root, entry.path));
+      // A view never writes through a symbolic link. Such an entry keeps its place in the index, and a view that
+      // would have to add or remove its file is refused.
+      const linked = entries.filter((entry) => !index.includes(entry));
+      for (const { path, sparse } of linked) {
+        if (sparse === true && entryVisible(path)) throw new ObjectStoreError("view_would_overwrite_untracked",
+          `Widening the view would overwrite ${path}, which is a symbolic link or lies behind one. Move it aside, or widen around it.`);
+        if (sparse !== true && !entryVisible(path)) throw new ObjectStoreError("narrow_path_is_link",
+          `Narrowing the view would remove ${path}, which is a symbolic link or lies behind one. Move it aside, or keep it in the view.`);
+      }
       const widened: string[] = [];
       const narrowed: string[] = [];
-      const next: IndexEntry[] = [];
-      // Refused before any write: a file no object holds at a widened path would
-      // be overwritten by the materialization below, and untracked content is the
-      // one thing this engine never destroys silently.
-      const present = new Set(listWorkingTree(this.root, CONTROL_DIRECTORY, this.ignoreRules()));
-      for (const entry of index) {
-        if (entry.sparse === true && entryVisible(entry.path) && present.has(entry.path)) {
-          throw new ObjectStoreError(
-            "view_would_overwrite_untracked",
-            `Widening the view would overwrite ${entry.path}, which holds an untracked file. Move it aside, stage it, or widen around it.`,
-          );
-        }
-      }
-      // Plan first, mutate second. Everything that can be decided or fetched
-      // without touching the working tree happens before the first byte moves:
-      // widened content is read from the store here (the dominant failure is a
-      // missing fragment, and failing there must leave the tree untouched), and
-      // narrowed paths are checked to hold a file rather than a directory (a
-      // directory cannot be removed as if it were this view's file). Only then
-      // does the apply loop run. Preflight refusals leave the working tree
-      // untouched; mutation refusals retain the index and old view but may
-      // leave earlier filesystem steps applied.
+      const next: IndexEntry[] = [...linked];
       const materialized = new Map<string, Buffer>();
       for (const entry of index) {
         const wasVisible = entry.sparse !== true;
@@ -1813,6 +1821,18 @@ export class Repository {
       }
       const mutation = new WorktreeMutation(this.root, CONTROL_DIRECTORY, this.objects);
       try {
+        // Refused before any write: a file no object holds at a widened path would
+        // be overwritten by the materialization below, and untracked content is the
+        // one thing this engine never destroys silently. Ignored files count too.
+        for (const entry of index) {
+          const content = materialized.get(entry.path);
+          const stat = content && lstatWorkingPath(this.root, entry.path);
+          if (content === undefined || stat === undefined || this.leftByWidening(mutation, entry, content, stat)) continue;
+          throw new ObjectStoreError(
+            "view_would_overwrite_untracked",
+            `Widening the view would overwrite ${entry.path}, which holds an untracked file. Move it aside, stage it, or widen around it.`,
+          );
+        }
         mutation.writeGroup(write => {
           for (const entry of index) {
             const wasVisible = entry.sparse !== true;
@@ -1828,7 +1848,7 @@ export class Repository {
             }
             if (!wasVisible && nowVisible) {
               widened.push(entry.path);
-              write(entry.path, materialized.get(entry.path) as Buffer, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId });
+              write(entry.path, materialized.get(entry.path) as Buffer, entry.mode === "100755" ? 0o755 : 0o644, { objects: [entry.id], fileId: entry.fileId }, true);
               // Materialized afresh from the object, so the staged identity carries
               // over but the sparse flag goes and no cached stat exists yet.
               const { sparse: _sparse, stat: _stat, ...rest } = entry;
@@ -3262,6 +3282,11 @@ export class Repository {
     });
   }
 
+}
+
+/** Whether no process has this number any more. One that belongs to another user still runs. */
+function processGone(pid: number): boolean {
+  try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
 }
 
 /** The index entry that a restore gives a path, without the stat that writing the index adds. */

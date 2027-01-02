@@ -275,7 +275,7 @@ pins or recursively follow nested descriptors.
 | `pm vcs layer local --remove` | Restore the current underlying index; edited or missing overlays require `--discard-edits`. |
 | `pm vcs gc [--apply]` | Report unreachable objects by default; apply retains refs, oplog, leases, uploads and sparse instances. |
 | `pm vcs obliterate <FileId-or-indexed-path> --erase-token-file erase.token --reason incident` | Erase every historical payload and fragment of the stable identity, with a durable typed audit. Authorized retry resumes pending cleanup. |
-| `pm vcs recover-lock` | Release the locks of the store and of the index after a confirmed dead writer, or an aged empty legacy lock, without erase authority. Pending erasure remains denied until authorized cleanup. |
+| `pm vcs recover-lock` | Release the locks of the store and of the index after a confirmed dead writer, or an aged empty legacy lock, and settle the unfinished control files of dead writers, without erase authority. Pending erasure remains denied until authorized cleanup. |
 
 One-sided link changes retain their typed descriptor during merge. Competing pins
 raise `link_merge_conflict`; explicitly stage and commit an agreed descriptor, then

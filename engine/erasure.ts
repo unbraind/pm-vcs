@@ -76,6 +76,9 @@ function payloadClosure(ids: readonly ObjectId[], inventory: ReadonlyMap<ObjectI
   return selected;
 }
 
+/** A control file that a writer creates beside its target: the target, the number of the process, and a nonce. Those of the store lock have a recovery of their own. */
+export const UNFINISHED_CONTROL_FILE = /^((?!objects\.).+)\.([1-9][0-9]*)\.[0-9a-f]{12}\.tmp$/;
+
 /** Refuse unsupported control storage and temporary metadata copies before reporting physical erasure. */
 function assertSupportedControl(control: string, observe: ((bytes: Buffer, binary: boolean) => void) | undefined, check: () => void): void {
   const supported = new Set(["objects", "refs", "leases", "destruction", "payload-owners", "derivations", "lease-proofs.json", "format", "index", "config.json", "HEAD", "oplog.jsonl", "exports.json", "outputs.json", "remotes.json",
@@ -87,7 +90,9 @@ function assertSupportedControl(control: string, observe: ((bytes: Buffer, binar
     }
     const nativeOwner = entry.isFile() && ["oplog.jsonl.lock", "instances.json.lock"].some(name => durability.processMarker(join(control, entry.name), join(control, name)));
     if ((!supported.has(entry.name) && !nativeOwner && !(entry.isFile() && /^(?:objects\.(?:(?:recovery\.)?lock\.[0-9]+|generation)|(?:(?:erasure-verification|erasure-purge|denials|exports|outputs)\.json|oplog\.jsonl))\.[0-9a-f]{12}\.tmp$/.test(entry.name))) || entry.isSymbolicLink()) {
-      throw new ObjectStoreError("unsupported_erasure_storage", "Unknown control storage or symlinks prevent a complete erasure receipt.");
+      throw new ObjectStoreError("unsupported_erasure_storage", UNFINISHED_CONTROL_FILE.test(entry.name) && entry.isFile()
+        ? `"${join(control, entry.name)}" is the unfinished file of an interrupted command. Run pm vcs recover-lock in that working tree, then retry.`
+        : entry.name.startsWith("BISECT_") ? "A bisect session is open. Run pm vcs bisect reset, then retry." : "Unknown control storage or symlinks prevent a complete erasure receipt.");
     }
     if (entry.isFile() && /\.json$/.test(entry.name) && !["erasure-purge.json", "erasure-verification.json", "denials.json", "layers.json", "exports.json", "outputs.json"].includes(entry.name)) {
       const value = readControlJson(join(control, entry.name), "unsupported_erasure_storage", "native control JSON");
