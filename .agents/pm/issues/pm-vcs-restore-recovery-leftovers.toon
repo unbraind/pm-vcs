@@ -6,17 +6,18 @@ status: closed
 priority: 3
 tags: []
 created_at: "2027-01-02T15:54:31.226Z"
-updated_at: "2027-01-02T17:20:09.503Z"
+updated_at: "2027-01-02T17:58:20.317Z"
 closed_at: "2027-01-02T17:00:56.427Z"
 completed_at: "2027-01-02T17:00:56.427Z"
 author: claude-orchestrator
 acceptance_criteria: "After a kill in each of the four writers, recover-lock and obliterate work."
 repro_steps: "Kill a process that writes the list of instances before it renames its file, then run obliterate. It ends with unsupported_erasure_storage."
-resolution: "recover-lock removes the unfinished control files of processes that are gone, in the working tree and in its hub. Only the index is completed. obliterate names the file and the command, and says what to do about an open bisect session."
+resolution: "recover-lock settles the unfinished control files of processes that are gone, in the working tree and in its hub. A planned move is completed, except for a new view, whose index and files are missing. A file without a plan is removed. obliterate names the file and the command, and says what to do about an open bisect session."
 expected_result: "After a kill in each of the four writers, recover-lock and obliterate work."
-actual_result: "After a kill, recover-lock and restore give a clean status, the control file is as before, and the same command works again."
-comments[1]{created_at,author,text}:
+actual_result: "After a kill, recover-lock and restore give a clean status, and the same command works again, also in a linked instance."
+comments[2]{created_at,author,text}:
   "2027-01-02T17:20:09.503Z",claude-orchestrator,"Review of PR 347: completing a planned move is wrong for anything but the index, because the rest of the killed command is missing. These files are now discarded."
+  "2027-01-02T17:58:20.317Z",claude-orchestrator,"Second review of PR 347: whether completing or discarding is right depends on the step at which the command saves the file. Only the view is saved before the rest of its work, so only the view is discarded."
 files[4]{path,scope}:
   engine/erasure.ts,project
   engine/repo.ts,project

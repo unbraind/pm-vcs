@@ -631,20 +631,27 @@ export class Repository {
   recoverLocks(): void {
     this.objects.recoverWriterLock();
     recoverOwnerLock(`${this.indexPath}.lock`, "index_locked");
+    const settle = (): void => {
+      // A planned move is completed: saving the file is the last step of a merge, a remote, a link or an index, or
+      // the rest is restored from HEAD. Only a new view is discarded, because its index and its files are missing.
+      for (const { target } of this.unfinishedFiles()) if (target !== join(this.controlDirectory, VIEW_FILE)) durability.recoverPublication(target);
+    };
     if (this.unfinishedFiles().length === 0) return;
-    this.objects.withWriteLock(/** An index that was already planned is completed. Any other command counts as never run, because the rest of its work is missing. */ () => {
-      durability.recoverPublication(this.indexPath);
-      for (const path of this.unfinishedFiles()) durability.unlink(path);
+    // The plans of a linked instance's own files are in its own journal, and not in the one of the hub.
+    if (this.instanceLink !== undefined) settle();
+    this.objects.withWriteLock(/** A file without a plan never had its place. Its command counts as never run. */ () => {
+      settle();
+      for (const { path } of this.unfinishedFiles()) durability.unlink(path);
     });
   }
 
   /** The control files of this working tree and of its hub that a writer began, and could not finish because its process is gone. */
-  private unfinishedFiles(): string[] {
+  private unfinishedFiles(): { path: string; target: string }[] {
     return [...new Set([this.controlDirectory, this.sharedControlDirectory])].flatMap(control => readdirSync(control).flatMap(name => {
       const match = UNFINISHED_CONTROL_FILE.exec(name);
       // The index of the hub is recovered there, together with its lock.
       if (match === null || match[1] === "index" && control !== this.controlDirectory || !processGone(Number(match[2]))) return [];
-      return [join(control, name)];
+      return [{ path: join(control, name), target: join(control, match[1]!) }];
     }));
   }
 

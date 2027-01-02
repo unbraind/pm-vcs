@@ -38,11 +38,11 @@ function deadProcess(): string {
 const ENGINE = new URL("../engine/", import.meta.url).href;
 
 /** Run work on the repository in a process of its own, which kills itself where the code calls `die`. */
-function killed(repo: Repository, work: string, target = ""): void {
+function killed(repo: Repository, work: string, target = "", place = ""): void {
   const worker = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import fs from "node:fs";
     import { syncBuiltinESMExports } from "node:module";
-    const [root, engine, target] = process.argv.slice(1);
+    const [root, engine, target, place] = process.argv.slice(1);
     const { destructionBoundary } = await import(engine + "destruction.ts");
     const { Repository } = await import(engine + "repo.ts");
     const repo = Repository.open(root), write = fs.writeFileSync, author = { name: "Fixture", email: "fixture@example.invalid", timestamp: 1, timezoneOffsetMinutes: 0 };
@@ -52,7 +52,7 @@ function killed(repo: Repository, work: string, target = ""): void {
     /** Replace the function that writes whole files. */
     const onWrite = (replacement) => { fs.writeFileSync = replacement; syncBuiltinESMExports(); };
     ${work}
-  `, repo.root, ENGINE, target], { env: testEnvironment(), encoding: "utf8" });
+  `, repo.root, ENGINE, target, place], { env: testEnvironment(), encoding: "utf8" });
   assert.notEqual(worker.status, 0, "the process was killed");
   assert.equal(worker.stderr.replace(/^.*Warning.*$|^\(Use .*$/gm, "").trim(), "");
 }
@@ -137,18 +137,25 @@ test("recover-lock releases the index of an interrupted writer, and keeps the on
   assert.equal(fs.existsSync(lock), false);
 });
 
-for (const [file, work] of [
+for (const linked of [false, true]) for (const [file, work] of [
   ["credentials.json", CREDENTIALS],
   ["BISECT_STATE", `const { writeBisectSession } = await import(engine + "bisect.ts"); writeBisectSession(repo, { version: 1, id: "session" });`],
   ["view.json", `repo.setView(["src/file"]);`],
   ["MERGE_STATE", `repo.merge("other", { message: "merge", author }, new Date(4));`],
-] as const) test(`recover-lock discards the ${file} of a killed writer, and the command works again`, t => {
-  const repo = branches(t), target = join(repo.controlDirectory, file);
-  fs.writeFileSync(join(repo.root, "src/file"), "text of other");
-  repo.stage(["src/file"]);
-  repo.commit({ message: "other", author }, new Date(3));
-  repo.createBranch("other", "HEAD", new Date(3));
-  repo.switchTo("one", new Date(3));
+] as const) test(`recover-lock settles the ${file} of a killed writer${linked ? " in a linked instance" : ""}, and the command works again`, t => {
+  const hub = branches(t), place = makeTempDir();
+  t.after(() => place.cleanup());
+  fs.writeFileSync(join(hub.root, "src/file"), "text of other");
+  hub.stage(["src/file"]);
+  hub.commit({ message: "other", author }, new Date(3));
+  hub.createBranch("other", "HEAD", new Date(3));
+  hub.switchTo("one", new Date(3));
+  if (linked) hub.linkInstance("own", join(place.root, "linked"));
+  else hub.createBranch("own", "HEAD", new Date(3));
+  const repo = linked ? Repository.open(join(place.root, "linked")) : hub;
+  if (!linked) repo.switchTo("own", new Date(3));
+  // The tokens belong to the hub, the other files to the working tree.
+  const control = file === "credentials.json" ? hub.controlDirectory : repo.controlDirectory, target = join(control, file);
   fs.writeFileSync(join(repo.root, "src/file"), "own text");
   repo.stage(["src/file"]);
   repo.commit({ message: "own", author }, new Date(3));
@@ -158,19 +165,35 @@ for (const [file, work] of [
     const [left, ...more] = unfinished(target);
     assert.ok(left);
     assert.deepEqual(more, []);
+    const contents = fs.readFileSync(join(control, left), "utf8");
     // The file of a process that still runs stays.
     const running = left.replace(/\.[0-9]+\.([0-9a-f]{12}\.tmp)$/, `.${process.pid}.$1`);
-    fs.writeFileSync(join(repo.controlDirectory, running), "in use");
+    fs.writeFileSync(join(control, running), "in use");
     repo.recoverLocks();
     assert.deepEqual(unfinished(target), [running]);
-    assert.equal(read(), before);
-    fs.rmSync(join(repo.controlDirectory, running));
+    fs.rmSync(join(control, running));
+    // What was planned is completed. A new view is not, because its index and its files are missing.
+    assert.equal(read(), moment === MOVING && file !== "view.json" ? contents : before);
+    if (moment === MOVING && file === "MERGE_STATE") repo.mergeAbort(new Date(5));
     repo.restore(["src"]);
     assert.deepEqual([repo.status().staged, repo.status().unstaged, repo.status().untracked], [[], [], []]);
   }
   killed(repo, `${work} process.exit(3);`, target);
   assert.notEqual(read(), before);
   assert.deepEqual(unfinished(target), []);
+});
+
+test("recover-lock completes the planned registration of a linked instance, which restore then fills", t => {
+  const repo = branches(t), place = makeTempDir(), path = join(place.root, "linked");
+  t.after(() => place.cleanup());
+  killed(repo, `${MOVING} repo.linkInstance("linked", place);`, join(repo.controlDirectory, "instances.json"), path);
+  repo.recoverLocks();
+  // Registered, so that obliterate accounts for it.
+  assert.deepEqual(repo.listInstances().map(({ name }) => name).filter(name => name === "linked"), ["linked"]);
+  const linked = Repository.open(path);
+  linked.restore(["src"]);
+  assert.equal(fs.readFileSync(join(path, "src/file"), "utf8"), "text of two");
+  assert.deepEqual([linked.status().staged, linked.status().unstaged], [[], []]);
 });
 
 test("obliterate says what to do about an interrupted command, also for the shared files of a linked instance", t => {
