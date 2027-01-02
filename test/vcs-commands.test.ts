@@ -282,6 +282,19 @@ test("signatureFor parses a Name <email> author and synthesises one when absent"
   assert.equal(none.name, "pm-vcs");
 });
 
+test("signatureFor splits only a complete Name <email>, also for a very long author", async () => {
+  const split = async (author: string) => {
+    const { name, email } = (await signatureFor({ command: "vcs commit", args: [], options: {}, global: { author }, pm_root: "" }))(new Date(0));
+    return [name, email];
+  };
+  assert.deepEqual(await split("Ada <Countess>   <ada@example.invalid>"), ["Ada <Countess>", "ada@example.invalid"]);
+  assert.deepEqual(await split("<ada@example.invalid>"), ["", "ada@example.invalid"]);
+  for (const author of ["Ada <>", "Ada <a@b> c", "Ada <a@b>>", "Ada\nLovelace <a@b>", "Ada a@b>"]) assert.equal((await split(author))[0], author);
+  const long = `a${" ".repeat(200_000)}b`, started = performance.now();
+  assert.equal((await split(long))[0], long);
+  assert.ok(performance.now() - started < 5_000);
+});
+
 test("native commits store SDK author precedence and round-trip both address forms", async t => {
   const harness = await activate();
   const { root } = freshRepoDir();

@@ -244,6 +244,13 @@ export function commaSeparated(options: Record<string, unknown> | undefined, nam
   return raw === undefined ? [] : raw.split(",").map((part) => part.trim()).filter((part) => part.length > 0);
 }
 
+/** Split `Name <email>` in time that is proportional to its length, or return nothing for another form. */
+function splitIdentity(identity: string): { name: string; email: string } | undefined {
+  const at = identity.lastIndexOf("<"), email = identity.slice(at + 1, -1), name = identity.slice(0, Math.max(at, 0)).trimEnd();
+  if (at < 0 || !identity.endsWith(">") || email === "" || email.includes(">") || /[\n\r\u2028\u2029]/.test(name)) return undefined;
+  return { name, email };
+}
+
 /**
  * Resolves the author and returns a synchronous signature builder.
  *
@@ -264,9 +271,9 @@ export async function signatureFor(context: CommandHandlerContext): Promise<(now
   }
   // `Name <email>` when the author supplied one, otherwise a synthetic address
   // that still round-trips through the signature encoder.
-  const match = /^(.*?)\s*<([^<>]+)>$/.exec(identity);
-  const name = match ? match[1] : identity;
-  const email = match ? match[2] : `${identity.replace(/[^A-Za-z0-9._-]+/g, "-")}@pm-vcs.local`;
+  const parts = splitIdentity(identity);
+  const name = parts ? parts.name : identity;
+  const email = parts ? parts.email : `${identity.replace(/[^A-Za-z0-9._-]+/g, "-")}@pm-vcs.local`;
   return (now) => ({
     name,
     email,

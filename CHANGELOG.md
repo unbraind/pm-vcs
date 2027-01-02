@@ -8,6 +8,10 @@
 - Expand folder selectors in native restore ([pm-vcs-restore-folder](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-restore-folder.toon))
 - Follow up on native folder staging ([pm-vcs-folder-staging-followups](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-folder-staging-followups.toon))
 
+### Security
+
+- Three text patterns take quadratic time on a long text ([pm-vcs-linear-patterns](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-linear-patterns.toon))
+
 ### Closed
 
 - Closed: Daily gated issue sync is failing ([pm-vcs-github-c1741e698b48-237](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-github-c1741e698b48-237.toon))

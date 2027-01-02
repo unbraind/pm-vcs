@@ -76,6 +76,15 @@ test("permission repair and credential bytes use the same open regular file", (c
   }
 });
 
+test("a long text from a server is cleaned in time that grows with its length", () => {
+  const long = "a".repeat(200_000), started = performance.now();
+  assert.equal(redactUserinfo(`${long} https://${token}@host git+ssh2://${token}@host`), `${long} https://host git+ssh2://host`);
+  // A separator without a scheme is a part of a path and no credential.
+  for (const path of ["https://host/repo/://name@place", "https://host/1://name@place", "://name@place", "2.0://name@place"]) assert.equal(redactUserinfo(path), path);
+  // The former pattern needed a minute for this text.
+  assert.ok(performance.now() - started < 5_000);
+});
+
 test("userinfo is stripped from valid, malformed, unsupported and embedded URLs", () => {
   assert.equal(redactUserinfo(`failed http://${token}:password@host/a https://second@host/b`), "failed http://host/a https://host/b");
   assert.equal(redactRemoteUrl("http://secret with\twhitespace:password@host"), "http://host");

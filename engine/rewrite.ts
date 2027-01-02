@@ -1043,7 +1043,9 @@ export function planSquash(
   }
   const parentId = revisionCommit.parents[0];
   const parentCommit = readCommit(store, parentId);
-  const message = `${parentCommit.message.replace(/\n+$/, "")}\n\n${revisionCommit.message}`;
+  let end = parentCommit.message.length;
+  while (parentCommit.message[end - 1] === "\n") end--;
+  const message = `${parentCommit.message.slice(0, end)}\n\n${revisionCommit.message}`;
   const edits = new Map<ObjectId, EditBuilder>([
     [parentId, (rewrittenParents) => {
       const survivor = writeRewrittenCommit(store, parentId, parentCommit, {
