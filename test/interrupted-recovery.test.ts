@@ -3,7 +3,7 @@ import "./helpers/isolate-session.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { Repository } from "../engine/repo.ts";
 import { makeTempDir } from "./helpers/tmp.ts";
@@ -35,23 +35,36 @@ function deadProcess(): string {
   return stdout;
 }
 
+const ENGINE = new URL("../engine/", import.meta.url).href;
+
 /** Run work on the repository in a process of its own, which kills itself where the code calls `die`. */
-function killed(repo: Repository, work: string): void {
-  const engine = (name: string): string => JSON.stringify(new URL(`../engine/${name}.ts`, import.meta.url).href);
+function killed(repo: Repository, work: string, target = ""): void {
   const worker = spawnSync(process.execPath, ["--input-type=module", "-e", `
     import fs from "node:fs";
     import { syncBuiltinESMExports } from "node:module";
-    const { destructionBoundary } = await import(${engine("destruction")});
-    const { Repository } = await import(${engine("repo")});
-    const repo = Repository.open(process.argv[1]), write = fs.writeFileSync;
+    const [root, engine, target] = process.argv.slice(1);
+    const { destructionBoundary } = await import(engine + "destruction.ts");
+    const { Repository } = await import(engine + "repo.ts");
+    const repo = Repository.open(root), write = fs.writeFileSync, author = { name: "Fixture", email: "fixture@example.invalid", timestamp: 1, timezoneOffsetMinutes: 0 };
     const die = () => process.kill(process.pid, "SIGKILL");
+    /** Whether this is a file that a writer begins beside the target. */
+    const begun = (path) => String(path).startsWith(target + ".") && String(path).endsWith(".tmp");
     /** Replace the function that writes whole files. */
     const onWrite = (replacement) => { fs.writeFileSync = replacement; syncBuiltinESMExports(); };
     ${work}
-  `, repo.root], { env: testEnvironment(), encoding: "utf8" });
+  `, repo.root, ENGINE, target], { env: testEnvironment(), encoding: "utf8" });
   assert.notEqual(worker.status, 0, "the process was killed");
   assert.equal(worker.stderr.replace(/^.*Warning.*$|^\(Use .*$/gm, "").trim(), "");
 }
+
+/** Kill the writer of a control file before the file has its place, or while it moves there. */
+const BEFORE = "onWrite((path, ...rest) => { write(path, ...rest); if (begun(path)) die(); });";
+const MOVING = `let move = false; onWrite((path, ...rest) => { write(path, ...rest); move ||= begun(path); });
+  destructionBoundary.visit = (step) => { if (move && step === "intent-persisted") die(); };`;
+const CREDENTIALS = `const { writeRemoteMap } = await import(engine + "credentials.ts"); writeRemoteMap(target, { origin: "a token" }, true);`;
+
+/** The unfinished files beside a control file. */
+const unfinished = (target: string): string[] => fs.readdirSync(dirname(target)).filter(name => name.startsWith(`${basename(target)}.`) && name.endsWith(".tmp"));
 
 test("a restored file is replaced although a killed writer left the removal of the file before it open", t => {
   const repo = branches(t), file = join(repo.root, "src/file");
@@ -125,13 +138,12 @@ test("recover-lock releases the index of an interrupted writer, and keeps the on
 });
 
 for (const [file, work] of [
-  ["credentials.json", `const { writeRemoteMap } = await import(engine + "credentials.ts"); writeRemoteMap(target, { origin: "a token" }, true);`],
+  ["credentials.json", CREDENTIALS],
   ["BISECT_STATE", `const { writeBisectSession } = await import(engine + "bisect.ts"); writeBisectSession(repo, { version: 1, id: "session" });`],
-  ["dirty.json", `const { writeHints } = await import(engine + "instances.ts"); writeHints(repo.controlDirectory, ["src/file"]);`],
-  ["MERGE_STATE", `repo.merge("other", { message: "merge", author: ${JSON.stringify(author)} }, new Date(4));`],
-] as const) test(`recover-lock settles ${file} after its writer was killed`, t => {
+  ["view.json", `repo.setView(["src/file"]);`],
+  ["MERGE_STATE", `repo.merge("other", { message: "merge", author }, new Date(4));`],
+] as const) test(`recover-lock discards the ${file} of a killed writer, and the command works again`, t => {
   const repo = branches(t), target = join(repo.controlDirectory, file);
-  const left = (): string[] => fs.readdirSync(repo.controlDirectory).filter(name => name.startsWith(`${file}.`));
   fs.writeFileSync(join(repo.root, "src/file"), "text of other");
   repo.stage(["src/file"]);
   repo.commit({ message: "other", author }, new Date(3));
@@ -140,39 +152,42 @@ for (const [file, work] of [
   fs.writeFileSync(join(repo.root, "src/file"), "own text");
   repo.stage(["src/file"]);
   repo.commit({ message: "own", author }, new Date(3));
-  const start = `const engine = ${JSON.stringify(new URL("../engine/", import.meta.url).href)}, target = ${JSON.stringify(target)};`;
-  const begun = (name: string): string => `String(${name}).startsWith(target + ".") && String(${name}).endsWith(".tmp")`;
   const read = (): string | undefined => fs.existsSync(target) ? fs.readFileSync(target, "utf8") : undefined, before = read();
-  // Killed before the file had its place: the file is removed.
-  killed(repo, `${start} onWrite((path, ...rest) => { write(path, ...rest); if (${begun("path")}) die(); }); ${work}`);
-  assert.equal(left().length, 1);
-  const unfinished = left()[0]!;
-  // The file of a process that still runs stays.
-  const running = unfinished.replace(/\.[0-9]+\.([0-9a-f]{12}\.tmp)$/, `.${process.pid}.$1`);
-  fs.writeFileSync(join(repo.controlDirectory, running), "in use");
-  repo.recoverLocks();
-  assert.deepEqual(left(), [running]);
-  assert.equal(read(), before);
-  fs.rmSync(join(repo.controlDirectory, running));
-  repo.restore(["src"]);
-  // Killed while the file moved to its place: the move is completed.
-  killed(repo, `${start} let move = false; onWrite((path, ...rest) => { write(path, ...rest); move ||= ${begun("path")}; });
-    destructionBoundary.visit = (step) => { if (move && step === "intent-persisted") die(); }; ${work}`);
-  assert.equal(left().length, 1);
-  const contents = fs.readFileSync(join(repo.controlDirectory, left()[0]!), "utf8");
-  repo.recoverLocks();
-  assert.deepEqual(left(), []);
-  assert.equal(read(), contents);
+  for (const moment of [BEFORE, MOVING]) {
+    killed(repo, `${moment} ${work}`, target);
+    const [left, ...more] = unfinished(target);
+    assert.ok(left);
+    assert.deepEqual(more, []);
+    // The file of a process that still runs stays.
+    const running = left.replace(/\.[0-9]+\.([0-9a-f]{12}\.tmp)$/, `.${process.pid}.$1`);
+    fs.writeFileSync(join(repo.controlDirectory, running), "in use");
+    repo.recoverLocks();
+    assert.deepEqual(unfinished(target), [running]);
+    assert.equal(read(), before);
+    fs.rmSync(join(repo.controlDirectory, running));
+    repo.restore(["src"]);
+    assert.deepEqual([repo.status().staged, repo.status().unstaged, repo.status().untracked], [[], [], []]);
+  }
+  killed(repo, `${work} process.exit(3);`, target);
+  assert.notEqual(read(), before);
+  assert.deepEqual(unfinished(target), []);
 });
 
-test("obliterate names the command that removes the unfinished file of a killed writer, and works after it", t => {
-  const repo = branches(t), fileId = repo.readIndex().find(({ path }) => path === "src/new")!.fileId!;
+test("obliterate says what to do about an interrupted command, also for the shared files of a linked instance", t => {
+  const repo = branches(t), target = join(repo.controlDirectory, "credentials.json"), place = makeTempDir();
+  t.after(() => place.cleanup());
+  const fileId = repo.readIndex().find(({ path }) => path === "src/new")!.fileId!;
   repo.setAuthority("fixture", "read-fixture", "erase-fixture");
-  killed(repo, `const { writeRemoteMap } = await import(${JSON.stringify(new URL("../engine/credentials.ts", import.meta.url).href)});
-    onWrite((path, ...rest) => { write(path, ...rest); if (String(path).endsWith(".tmp")) die(); });
-    writeRemoteMap(${JSON.stringify(join(repo.controlDirectory, "credentials.json"))}, { origin: "a token" }, true);`);
+  repo.linkInstance("linked", join(place.root, "linked"));
+  const linked = Repository.open(join(place.root, "linked"));
   const erase = () => repo.obliterate(fileId, "erase-fixture", "incident", new Date(5), { purgeUnaccounted: true });
-  assert.throws(erase, { code: "unsupported_erasure_storage", message: /^"credentials\.json\.\S+\.tmp" is the unfinished file of an interrupted command\. Run pm vcs recover-lock/ });
-  repo.recoverLocks();
+  killed(repo, `${BEFORE} ${CREDENTIALS}`, target);
+  assert.throws(erase, { code: "unsupported_erasure_storage", message: /credentials\.json\.\S+\.tmp" is the unfinished file of an interrupted command\. Run pm vcs recover-lock in that working tree/ });
+  linked.recoverLocks();
+  assert.deepEqual(unfinished(target), []);
+  const session = join(repo.controlDirectory, "BISECT_STATE");
+  fs.writeFileSync(session, "{}");
+  assert.throws(erase, { message: /A bisect session is open\. Run pm vcs bisect reset/ });
+  fs.rmSync(session);
   assert.equal(erase().storage.accountable, true);
 });

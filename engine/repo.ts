@@ -632,18 +632,20 @@ export class Repository {
     this.objects.recoverWriterLock();
     recoverOwnerLock(`${this.indexPath}.lock`, "index_locked");
     if (this.unfinishedFiles().length === 0) return;
-    this.objects.withWriteLock(/** A publication that was already planned is completed first. */ () => {
-      for (const { target } of this.unfinishedFiles()) durability.recoverPublication(target);
-      for (const { path } of this.unfinishedFiles()) durability.unlink(path);
+    this.objects.withWriteLock(/** An index that was already planned is completed. Any other command counts as never run, because the rest of its work is missing. */ () => {
+      durability.recoverPublication(this.indexPath);
+      for (const path of this.unfinishedFiles()) durability.unlink(path);
     });
   }
 
-  /** The control files that a writer began beside their target, and could not finish because its process is gone. */
-  private unfinishedFiles(): { path: string; target: string }[] {
-    return readdirSync(this.controlDirectory).flatMap(name => {
+  /** The control files of this working tree and of its hub that a writer began, and could not finish because its process is gone. */
+  private unfinishedFiles(): string[] {
+    return [...new Set([this.controlDirectory, this.sharedControlDirectory])].flatMap(control => readdirSync(control).flatMap(name => {
       const match = UNFINISHED_CONTROL_FILE.exec(name);
-      return match === null || !processGone(Number(match[2])) ? [] : [{ path: join(this.controlDirectory, name), target: join(this.controlDirectory, match[1]!) }];
-    });
+      // The index of the hub is recovered there, together with its lock.
+      if (match === null || match[1] === "index" && control !== this.controlDirectory || !processGone(Number(match[2]))) return [];
+      return [join(control, name)];
+    }));
   }
 
   /**
