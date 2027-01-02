@@ -11,7 +11,7 @@ assert.deepEqual(Buffer.concat([...store.readChunks(id,"blob")]),Buffer.from("li
 const place = realpathSync(root);
 /** What the open descriptors point to; one that closes meanwhile is the one that lists them. */
 const targets = () => readdirSync("/proc/self/fd").map((fd) => { try { return readlinkSync(`/proc/self/fd/${fd}`); } catch { return "closed"; } });
-const ofStore = () => targets().filter((target) => target.startsWith(place));
+const ofStore = () => targets().filter((target) => target.startsWith(`${place}/`));
 assert.deepEqual(ofStore(),[]);
 let expected = readdirSync("/proc/self/fd").length, reads = 0;
 /** Node can open or close a descriptor of its own at any time. That is rare, but a reader that leaks does it with every read. */
