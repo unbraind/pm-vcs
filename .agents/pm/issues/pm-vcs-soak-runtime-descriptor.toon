@@ -1,0 +1,24 @@
+id: pm-vcs-soak-runtime-descriptor
+title: The descriptor soak fails when Node opens a descriptor of its own
+description: "The soak test compares the number of all descriptors of the process after each of 120,000 reads. CI Deep of 2 January failed on Node 22 with 25 instead of 24 after read 275, once, and the message did not say which descriptor it was. Twelve runs on another computer did not show it."
+type: Issue
+status: closed
+priority: 2
+tags[2]: ci,test
+created_at: "2027-01-02T03:24:40.632Z"
+updated_at: "2027-01-02T03:24:47.136Z"
+closed_at: "2027-01-02T03:24:47.116Z"
+completed_at: "2027-01-02T03:24:47.116Z"
+author: claude-orchestrator
+acceptance_criteria: "An open file of the store fails the test after the read that left it open. A descriptor that Node opens once does not. A descriptor that every read leaves open fails it, wherever it points to. The message names the descriptors."
+repro_steps: Open /dev/null once in the loop of test/helpers/object-lifetime-soak.ts.
+resolution: "When the number of descriptors changes, the test looks at what they point to. A file of the store is a leak. Another one is accepted at most four times in 10,000 reads."
+expected_result: Only a descriptor of the reader fails the test.
+actual_result: "Only that, and the message names it."
+files[2]{path,scope}:
+  test/helpers/object-lifetime-soak.ts,project
+  test/object-lifetime.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  "node --test --test-name-pattern='10,000 sequential reads' test/object-lifetime.test.ts",project,claude-orchestrator,"2027-01-02T03:24:45.199Z",local_mutation,fix/descriptor-soak
+close_reason: "Three cases were put into the loop by hand: a file of the store that stays open fails after that read, /dev/null opened with every read fails after five changes, and /dev/null opened once passes. The test passes on Node 22 and 26."
+body: ""
