@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Remove the temporary files that other killed writers leave ([pm-vcs-restore-recovery-leftovers](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-restore-recovery-leftovers.toon))
 - Recover completely after a killed switch or restore ([pm-vcs-restore-recovery](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-restore-recovery.toon))
 
 ### Security

@@ -49,7 +49,7 @@ import {
 import { type ObjectId, type PayloadState, ObjectStore, ObjectStoreError, recoverOwnerLock, hashObject, isObjectId, assertRegistryName, readControlJson } from "./objects.ts";
 
 import { assertCompositionPath, assertSafeFilePath, authorize, configureAuthority, decodeLink, encodeLink, pathsOverlap, readLayers, writePrivateJson, type AuthorityChangeAuthorization, type LocalLayer, type RepositoryLink } from "./composition.ts";
-import { eraseFile, validateErasureRequest, assertErasureOptions, type ErasureReceipt, type ErasureOptions } from "./erasure.ts";
+import { UNFINISHED_CONTROL_FILE, eraseFile, validateErasureRequest, assertErasureOptions, type ErasureReceipt, type ErasureOptions } from "./erasure.ts";
 import { CDC_STAGING_THRESHOLD, STAGING_CDC_PARAMS, blobFileContentId, cdcFragmentedFileContentId, matchesFragmentedFile, readFragmented, writeCdcFragmentedFile } from "./fragments.ts";
 
 
@@ -627,16 +627,22 @@ export class Repository {
     }])), publish);
   }
 
-  /** Release the locks of the store and of the index that an interrupted writer left behind, and its unfinished index. A running writer keeps both locks. */
+  /** Release the locks of the store and of the index that an interrupted writer left behind, and its unfinished control files. A running writer keeps both. */
   recoverLocks(): void {
     this.objects.recoverWriterLock();
     recoverOwnerLock(`${this.indexPath}.lock`, "index_locked");
-    /** The files of index writers. Each one writes under the lock of the store, so that none is in use while it is held here. */
-    const unfinished = (): string[] => readdirSync(this.controlDirectory).filter(name => /^index\.[0-9]+\.[0-9a-f]{12}\.tmp$/.test(name));
-    if (unfinished().length === 0) return;
+    if (this.unfinishedFiles().length === 0) return;
     this.objects.withWriteLock(/** A publication that was already planned is completed first. */ () => {
-      durability.recoverPublication(this.indexPath);
-      for (const name of unfinished()) durability.unlink(join(this.controlDirectory, name));
+      for (const { target } of this.unfinishedFiles()) durability.recoverPublication(target);
+      for (const { path } of this.unfinishedFiles()) durability.unlink(path);
+    });
+  }
+
+  /** The control files that a writer began beside their target, and could not finish because its process is gone. */
+  private unfinishedFiles(): { path: string; target: string }[] {
+    return readdirSync(this.controlDirectory).flatMap(name => {
+      const match = UNFINISHED_CONTROL_FILE.exec(name);
+      return match === null || !processGone(Number(match[2])) ? [] : [{ path: join(this.controlDirectory, name), target: join(this.controlDirectory, match[1]!) }];
     });
   }
 
@@ -3262,6 +3268,11 @@ export class Repository {
     });
   }
 
+}
+
+/** Whether no process has this number any more. One that belongs to another user still runs. */
+function processGone(pid: number): boolean {
+  try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
 }
 
 /** The index entry that a restore gives a path, without the stat that writing the index adds. */
