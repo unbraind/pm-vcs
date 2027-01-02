@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "repository": "unbraind/pm-vcs",
-  "baseSha": "37804a2862955d912411a5ea8359cab3fd949aad",
-  "version": "2027.1.1",
-  "runId": 53098718510,
+  "baseSha": "980dddee2decbdaf3ad3a7d2233a197798d9a4e0",
+  "version": "2027.1.2",
+  "runId": 53258328785,
   "runAttempt": 1,
   "configDigest": "a97d0a2b0729896c26e378dc1de0b5b20ebcb05390e919f852e840f887e9f55b"
 }

@@ -2,11 +2,22 @@
 
 ## Unreleased
 
+### Security
+
+- Use a patched glob in the coverage tool ([pm-vcs-glob-15](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-glob-15.toon))
+
+## 2027.1.2 - 2027-01-02
+
 ### Fixed
 
+- The descriptor soak fails when Node opens a descriptor of its own ([pm-vcs-soak-runtime-descriptor](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-soak-runtime-descriptor.toon))
 - A folder restore writes every file again, also the unchanged ones ([pm-vcs-restore-unchanged-files](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-restore-unchanged-files.toon))
 - Expand folder selectors in native restore ([pm-vcs-restore-folder](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-restore-folder.toon))
 - Follow up on native folder staging ([pm-vcs-folder-staging-followups](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-folder-staging-followups.toon))
+
+### Security
+
+- Three text patterns take quadratic time on a long text ([pm-vcs-linear-patterns](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-linear-patterns.toon))
 
 ### Closed
 
