@@ -275,7 +275,7 @@ pins or recursively follow nested descriptors.
 | `pm vcs layer local --remove` | Restore the current underlying index; edited or missing overlays require `--discard-edits`. |
 | `pm vcs gc [--apply]` | Report unreachable objects by default; apply retains refs, oplog, leases, uploads and sparse instances. |
 | `pm vcs obliterate <FileId-or-indexed-path> --erase-token-file erase.token --reason incident` | Erase every historical payload and fragment of the stable identity, with a durable typed audit. Authorized retry resumes pending cleanup. |
-| `pm vcs recover-lock` | Recover a confirmed dead writer or aged empty legacy lock without erase authority. Pending erasure remains denied until authorized cleanup. |
+| `pm vcs recover-lock` | Release the locks of the store and of the index after a confirmed dead writer, or an aged empty legacy lock, without erase authority. Pending erasure remains denied until authorized cleanup. |
 
 One-sided link changes retain their typed descriptor during merge. Competing pins
 raise `link_merge_conflict`; explicitly stage and commit an agreed descriptor, then
@@ -300,6 +300,23 @@ without concurrent recovery commands; pending erasure still needs authorized ret
 Fresh bundles/clones reproduce intentional absence. Remote tombstones cannot erase
 held local bytes without local authorization. Stale bundles and novel payloads under
 a denied FileId fail preflight before storing bytes or moving refs.
+
+When a switch or a restore was killed, some files can be empty or missing. Release its locks and look at the status:
+
+```bash
+pm vcs recover-lock
+pm vcs status
+```
+
+- **After a switch:** When `branch` names the new branch, restore the folders of your project, for example
+  `pm vcs restore src`. This completes the switch. When it names the branch before, nothing was changed yet, and you
+  can switch again. After a switch to a revision without a branch, look at `head` instead of `branch`.
+- **After a restore:** Run the same `pm vcs restore` again.
+
+`pm vcs restore src` takes the files from HEAD. It also replaces your own changes below `src`, staged ones too. If you
+have some there, name the unfinished files instead of the folder. A file that you name itself is always
+replaced. An untracked file below a folder is replaced only when it is empty, or when it is the unfinished file of the
+killed command.
 
 The receipt certifies **native provenance erasure**: every pm-vcs-derived content
 representation of the selected object identities has been removed from owned

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Recover completely after a killed switch or restore ([pm-vcs-restore-recovery](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-restore-recovery.toon))
+
 ### Security
 
 - Use a patched glob in the coverage tool ([pm-vcs-glob-15](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-glob-15.toon))
