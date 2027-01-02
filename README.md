@@ -314,8 +314,9 @@ pm vcs status
 - **After a restore:** Run the same `pm vcs restore` again.
 
 `pm vcs restore src` takes the files from HEAD. It also replaces your own changes below `src`, staged ones too. If you
-have some there, name the unfinished files instead of the folder. An untracked file at a path that
-HEAD has is replaced only when it is empty, or when it is the unfinished file of the killed command.
+have some there, name the unfinished files instead of the folder. A file that you name itself is always
+replaced. An untracked file below a folder is replaced only when it is empty, or when it is the unfinished file of the
+killed command.
 
 The receipt certifies **native provenance erasure**: every pm-vcs-derived content
 representation of the selected object identities has been removed from owned
