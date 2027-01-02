@@ -11,6 +11,7 @@
 
 ### Security
 
+- Use a patched glob in the coverage tool ([pm-vcs-glob-15](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/chores/pm-vcs-glob-15.toon))
 - Three text patterns take quadratic time on a long text ([pm-vcs-linear-patterns](https://github.com/unbraind/pm-vcs/blob/main/.agents/pm/issues/pm-vcs-linear-patterns.toon))
 
 ### Closed
