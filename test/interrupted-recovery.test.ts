@@ -239,3 +239,39 @@ test("a view that was killed while it widened can be widened again", t => {
     repo.setView(["src/file"]);
   }
 });
+
+test("widening a view refuses every file that it did not write, before it changes anything", t => {
+  const repo = branches(t), created = join(repo.root, "src/new"), file = join(repo.root, "src/file");
+  repo.setView(["src/file"]);
+  // One file leaves the view and the other one comes back, so that a late refusal would show.
+  const refuse = (): void => {
+    assert.throws(() => repo.setView(["src/new"]), { code: "view_would_overwrite_untracked" });
+    assert.equal(fs.readFileSync(file, "utf8"), "text of two");
+  };
+  fs.writeFileSync(created, "my own text");
+  refuse();
+  fs.writeFileSync(join(repo.root, ".pmvcsignore"), "src/new\n");
+  refuse();
+  assert.equal(fs.readFileSync(created, "utf8"), "my own text");
+  fs.truncateSync(created, 3 * 1024 ** 3);
+  refuse();
+  fs.rmSync(created);
+  fs.symlinkSync("new of two", created);
+  refuse();
+  assert.equal(fs.readlinkSync(created), "new of two");
+  fs.rmSync(created);
+  repo.setView(["src/new"]);
+  assert.deepEqual([fs.readFileSync(created, "utf8"), fs.existsSync(file)], ["new of two", false]);
+});
+
+test("a tracked symbolic link keeps its place in the index when the view changes", t => {
+  const repo = branches(t), link = join(repo.root, "src/link"), paths = (): string[] => repo.readIndex().map(({ path }) => path);
+  fs.symlinkSync("file", link);
+  repo.stage(["src/link"]);
+  repo.commit({ message: "link", author }, new Date(3));
+  repo.setView(["src/file", "src/link"]);
+  assert.deepEqual(paths(), ["src/file", "src/link", "src/new"]);
+  assert.throws(() => repo.setView(["src/file"]), { code: "narrow_path_is_link" });
+  repo.setView(null);
+  assert.deepEqual([paths(), fs.readlinkSync(link), repo.status().staged], [["src/file", "src/link", "src/new"], "file", []]);
+});

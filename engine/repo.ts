@@ -141,7 +141,7 @@ function prefixesOf(path: string): string[] {
 }
 
 import { splitLines, unifiedDiff } from "./diff.ts";
-import { type IgnoreRules, isIgnored, isRuntimeIgnored, readIgnoreRules } from "./ignore.ts";
+import { isControlPath, type IgnoreRules, isIgnored, isRuntimeIgnored, readIgnoreRules } from "./ignore.ts";
 import { readConflict, carryConflicts, summarizeConflicts, resolvePayload, type ResolutionOptions } from "./conflicts.ts";
 import { parseWorkingRecord, renderWorkingRecord } from "./record-format.ts";
 import {
@@ -1756,6 +1756,14 @@ export class Repository {
     });
   }
 
+  /** Whether a killed widening left this file: a complete one, or one that it did not finish. A larger file is never read. */
+  private leftByWidening(mutation: WorktreeMutation, entry: IndexEntry, content: Buffer, stat: NonNullable<ReturnType<typeof lstatWorkingPath>>): boolean {
+    if (!stat.isFile() || Number(stat.size) > content.length) return false;
+    const working = readWorkingFile(this.root, entry.path);
+    return sameUntracked(working.content, working.executable, content, entry.mode === "100755")
+      || mutation.unfinished(entry.path, lstatSync(join(this.root, entry.path), { bigint: true }), working.content, content);
+  }
+
   /**
    * Sets this working tree's sparse view, materializing and un-materializing
    * what the change implies.
@@ -1781,14 +1789,20 @@ export class Repository {
       this.assertNoMergeInProgress();
       const view = include === null || include.length === 0 ? null : parseView({ include: [...include] });
       const entryVisible = (path: string): boolean => view === null || viewIncludes(view, path);
-      const index = this.readIndex().filter((entry) => !isProtectedWorktreePath(this.root, entry.path));
+      const entries = this.readIndex().filter((entry) => !isControlPath(entry.path));
+      const index = entries.filter((entry) => !isProtectedWorktreePath(this.root, entry.path));
+      // A view never writes through a symbolic link. Such an entry keeps its place in the index, and a view that
+      // would have to add or remove its file is refused.
+      const linked = entries.filter((entry) => !index.includes(entry));
+      for (const { path, sparse } of linked) {
+        if (sparse === true && entryVisible(path)) throw new ObjectStoreError("view_would_overwrite_untracked",
+          `Widening the view would overwrite ${path}, which is a symbolic link or lies behind one. Move it aside, or widen around it.`);
+        if (sparse !== true && !entryVisible(path)) throw new ObjectStoreError("narrow_path_is_link",
+          `Narrowing the view would remove ${path}, which is a symbolic link or lies behind one. Move it aside, or keep it in the view.`);
+      }
       const widened: string[] = [];
       const narrowed: string[] = [];
-      const next: IndexEntry[] = [];
-      // Refused before any write: a file no object holds at a widened path would
-      // be overwritten by the materialization below, and untracked content is the
-      // one thing this engine never destroys silently.
-      const present = new Set(listWorkingTree(this.root, CONTROL_DIRECTORY, this.ignoreRules()));
+      const next: IndexEntry[] = [...linked];
       const materialized = new Map<string, Buffer>();
       for (const entry of index) {
         const wasVisible = entry.sparse !== true;
@@ -1807,13 +1821,13 @@ export class Repository {
       }
       const mutation = new WorktreeMutation(this.root, CONTROL_DIRECTORY, this.objects);
       try {
+        // Refused before any write: a file no object holds at a widened path would
+        // be overwritten by the materialization below, and untracked content is the
+        // one thing this engine never destroys silently. Ignored files count too.
         for (const entry of index) {
           const content = materialized.get(entry.path);
-          if (content === undefined || !present.has(entry.path)) continue;
-          const working = readWorkingFile(this.root, entry.path);
-          // A widening that was killed left its own files: complete ones, and some that it did not finish.
-          if (sameUntracked(working.content, working.executable, content, entry.mode === "100755")
-            || mutation.unfinished(entry.path, lstatSync(join(this.root, entry.path), { bigint: true }), working.content, content)) continue;
+          const stat = content && lstatWorkingPath(this.root, entry.path);
+          if (content === undefined || stat === undefined || this.leftByWidening(mutation, entry, content, stat)) continue;
           throw new ObjectStoreError(
             "view_would_overwrite_untracked",
             `Widening the view would overwrite ${entry.path}, which holds an untracked file. Move it aside, stage it, or widen around it.`,

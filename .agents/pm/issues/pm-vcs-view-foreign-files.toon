@@ -1,0 +1,24 @@
+id: pm-vcs-view-foreign-files
+title: Keep ignored files and tracked links when a view changes
+description: "Widening a view overwrote a file without a word when the file was ignored. Every change of a view also dropped entries behind a symbolic link from the index, tracked links too, so that the next commit would have deleted them."
+type: Issue
+status: closed
+priority: 1
+tags: []
+created_at: "2027-01-02T19:13:07.239Z"
+updated_at: "2027-01-02T19:13:13.713Z"
+closed_at: "2027-01-02T19:13:13.684Z"
+completed_at: "2027-01-02T19:13:13.684Z"
+author: claude-orchestrator
+acceptance_criteria: "A view never overwrites a file that it did not write, and never drops a tracked entry."
+repro_steps: "Track a and b, narrow the view to a, write other text to b, ignore b, and widen the view. Or track a symbolic link and change the view."
+resolution: "A view looks at every file that it would write before it changes anything. Entries behind a link keep their place in the index, and a view that would have to add or remove one is refused."
+expected_result: No file and no entry is lost.
+actual_result: "The view is refused, or the entry stays."
+files[2]{path,scope}:
+  engine/repo.ts,project
+  test/interrupted-recovery.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/interrupted-recovery.test.ts,project,claude-orchestrator,"2027-01-02T19:13:11.822Z",local_mutation,fix/interrupted-control-files
+close_reason: "Both cases were reproduced on main. Tests cover a file with other text, an ignored one, a very large one, a link in place of a file, and a tracked link."
+body: ""
