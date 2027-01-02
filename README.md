@@ -310,11 +310,12 @@ pm vcs status
 
 - **After a switch:** When `branch` names the new branch, restore the folders of your project, for example
   `pm vcs restore src`. This completes the switch. When it names the branch before, nothing was changed yet, and you
-  can switch again.
+  can switch again. After a switch to a revision without a branch, look at `head` instead of `branch`.
 - **After a restore:** Run the same `pm vcs restore` again.
 
 `pm vcs restore src` takes the files from HEAD. It also replaces your own changes below `src`, staged ones too. If you
-have some there, name the unfinished files instead of the folder.
+have some there, name the unfinished files instead of the folder. An untracked file at a path that
+HEAD has is replaced only when it is empty, or when it is the unfinished file of the killed command.
 
 The receipt certifies **native provenance erasure**: every pm-vcs-derived content
 representation of the selected object identities has been removed from owned
