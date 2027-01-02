@@ -6,7 +6,7 @@ import { join, relative, sep, resolve } from "node:path";
 
 import { readRegularFile } from "./regular-file.ts";
 import { isControlPath, isPrunableDirectory } from "./ignore.ts";
-import { bindNativeOutput, preflightNativeOutput, publishNativeOutputs, type NativeOutput, type NativeOutputSource } from "./native-outputs.ts";
+import { bindNativeOutput, interruptedOutput, nativeOutputs, preflightNativeOutput, publishNativeOutputs, type NativeOutput, type NativeOutputSource } from "./native-outputs.ts";
 import { type ObjectStore, ObjectStoreError } from "./objects.ts";
 
 /** Report all colliding files by count, with a bounded list and an explicit overwrite remedy. */
@@ -243,6 +243,18 @@ export class WorktreeMutation {
     }
   }
 
+  /**
+   * Whether an untracked file is what a killed writer left, so that replacing it loses nothing.
+   * An empty file has no content. A longer one must be the file that the writer recorded as started,
+   * and hold only the beginning of the wanted content.
+   */
+  unfinished(path: string, stat: BigIntStats, current: Buffer, wanted: Buffer): boolean {
+    if (current.length === 0) return true;
+    if (!wanted.subarray(0, current.length).equals(current)) return false;
+    const record = nativeOutputs(join(this.root, this.controlDirectory)).find(output => output.path === path);
+    return record !== undefined && interruptedOutput(record, stat);
+  }
+
   /** Create and identify a fresh inode without writing through any existing leaf. */
   private openWrite(path: string, content: Buffer, mode: number, source: NativeOutputSource | undefined, createOnly: boolean): OpenWrite | undefined {
     if (this.store !== undefined && source !== undefined) preflightNativeOutput(this.store, path, content, source);
@@ -252,9 +264,11 @@ export class WorktreeMutation {
       if (!before.isFile()) this.changed();
       if (createOnly) {
         const current = readRegularFile(parent.address, before, before).content;
-        if (!sameUntracked(current, (before.mode & 0o100n) !== 0n, content, (mode & 0o100) !== 0)) throw untrackedRestoreError([path]);
-        this.verifyLeaf(parent, before);
-        return;
+        if (sameUntracked(current, (before.mode & 0o100n) !== 0n, content, (mode & 0o100) !== 0)) {
+          this.verifyLeaf(parent, before);
+          return;
+        }
+        if (!this.unfinished(path, before, current, content)) throw untrackedRestoreError([path]);
       }
       this.unlink(parent, before);
     }

@@ -1,0 +1,15 @@
+id: pm-vcs-restore-recovery-leftovers
+title: Remove the temporary files that other killed writers leave
+description: "recover-lock removes an unfinished index file since pm-vcs-restore-recovery. Four other writers name their temporary files in the same way: the merge state, the list of instances, the credentials and bisect. When one is killed, its file stays in the control folder, and obliterate refuses unknown files there."
+type: Issue
+status: open
+priority: 3
+tags: []
+created_at: "2027-01-02T15:54:31.226Z"
+updated_at: "2027-01-02T15:54:31.226Z"
+author: claude-orchestrator
+acceptance_criteria: "After a kill in each of the four writers, recover-lock and obliterate work."
+repro_steps: "Kill a process that writes the list of instances before it renames its file, then run obliterate. It ends with unsupported_erasure_storage."
+expected_result: "recover-lock removes the file of a writer that is gone, or obliterate accepts it."
+actual_result: obliterate refuses until the file is removed by hand.
+body: ""

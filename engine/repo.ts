@@ -627,10 +627,17 @@ export class Repository {
     }])), publish);
   }
 
-  /** Release the locks of the store and of the index that an interrupted writer left behind. A running one keeps both. */
+  /** Release the locks of the store and of the index that an interrupted writer left behind, and its unfinished index. A running writer keeps both locks. */
   recoverLocks(): void {
     this.objects.recoverWriterLock();
     recoverOwnerLock(`${this.indexPath}.lock`, "index_locked");
+    /** The files of index writers. Each one writes under the lock of the store, so that none is in use while it is held here. */
+    const unfinished = (): string[] => readdirSync(this.controlDirectory).filter(name => /^index\.[0-9]+\.[0-9a-f]{12}\.tmp$/.test(name));
+    if (unfinished().length === 0) return;
+    this.objects.withWriteLock(/** A publication that was already planned is completed first. */ () => {
+      durability.recoverPublication(this.indexPath);
+      for (const name of unfinished()) durability.unlink(join(this.controlDirectory, name));
+    });
   }
 
   /**
@@ -3231,7 +3238,7 @@ export class Repository {
             createOnly.add(path);
             if (stat?.isFile()) {
               const working = readWorkingFile(this.root, path);
-              if (!sameUntracked(working.content, working.executable, content, entry.mode === "100755")) collisions.push(path);
+              if (!sameUntracked(working.content, working.executable, content, entry.mode === "100755") && !mutation.unfinished(path, lstatSync(join(this.root, path), { bigint: true }), working.content, content)) collisions.push(path);
             }
           }
         }

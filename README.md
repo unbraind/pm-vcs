@@ -301,17 +301,20 @@ Fresh bundles/clones reproduce intentional absence. Remote tombstones cannot era
 held local bytes without local authorization. Stale bundles and novel payloads under
 a denied FileId fail preflight before storing bytes or moving refs.
 
-When a switch, a merge or a restore was killed, some files can be empty. No committed or staged content is lost.
-Release the locks, restore the folders of your project, and look at the status:
+When a switch or a restore was killed, some files can be empty or missing. Release its locks and look at the status:
 
 ```bash
 pm vcs recover-lock
-pm vcs restore src
 pm vcs status
 ```
 
-If the switch had already moved to the new branch, this completes it. Otherwise the files are those of the branch
-before, and you can switch again. Files of the new branch that were created already are listed as untracked then.
+- **After a switch:** When `branch` names the new branch, restore the folders of your project, for example
+  `pm vcs restore src`. This completes the switch. When it names the branch before, nothing was changed yet, and you
+  can switch again.
+- **After a restore:** Run the same `pm vcs restore` again.
+
+`pm vcs restore src` takes the files from HEAD. It also replaces your own changes below `src`, staged ones too. If you
+have some there, name the unfinished files instead of the folder.
 
 The receipt certifies **native provenance erasure**: every pm-vcs-derived content
 representation of the selected object identities has been removed from owned
