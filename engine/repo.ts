@@ -46,7 +46,7 @@ import {
   readCommit,
   writeCommit,
 } from "./model.ts";
-import { type ObjectId, type PayloadState, ObjectStore, ObjectStoreError, hashObject, isObjectId, assertRegistryName, readControlJson } from "./objects.ts";
+import { type ObjectId, type PayloadState, ObjectStore, ObjectStoreError, recoverOwnerLock, hashObject, isObjectId, assertRegistryName, readControlJson } from "./objects.ts";
 
 import { assertCompositionPath, assertSafeFilePath, authorize, configureAuthority, decodeLink, encodeLink, pathsOverlap, readLayers, writePrivateJson, type AuthorityChangeAuthorization, type LocalLayer, type RepositoryLink } from "./composition.ts";
 import { eraseFile, validateErasureRequest, assertErasureOptions, type ErasureReceipt, type ErasureOptions } from "./erasure.ts";
@@ -627,6 +627,12 @@ export class Repository {
     }])), publish);
   }
 
+  /** Release the locks of the store and of the index that an interrupted writer left behind. A running one keeps both. */
+  recoverLocks(): void {
+    this.objects.recoverWriterLock();
+    recoverOwnerLock(`${this.indexPath}.lock`, "index_locked");
+  }
+
   /**
    * Replaces the index atomically while holding its shared writer lock.
    *
@@ -655,7 +661,7 @@ export class Repository {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       throw new ObjectStoreError(
         "index_locked",
-        `The index is locked by another process (${lockPath}); retry after that pm-vcs command completes.`,
+        `The index is locked by another process (${lockPath}); retry after that pm-vcs command completes. Use vcs recover-lock only for an interrupted writer.`,
       );
     }
     let temporary: string | null = null;
@@ -664,6 +670,7 @@ export class Repository {
     /** The same predicate guards initial derivation and the final namespace mutation. */
     const validate = (): void => { if (expectedContents !== null && readRegularText(this.indexPath) !== expectedContents) throw changed; };
     try {
+      writeFileSync(descriptor, String(process.pid));
       lockOwner = fstatSync(descriptor, { bigint: true });
       durability.recoverPublication(this.indexPath); validate();
       temporary = `${this.indexPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;

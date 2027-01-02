@@ -274,6 +274,35 @@ export function parseFramedObject(framed: Buffer): StoredObject {
   return { type: type as ObjectType, payload };
 }
 
+/** Retire a lock file whose recorded process is gone, or an empty one that is older than a minute. Any other owner keeps it. */
+export function recoverOwnerLock(path: string, code: "store_locked" | "index_locked"): void {
+  const observed = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (observed === undefined) return;
+  if (observed.isSymbolicLink()) throw new ObjectStoreError(code, "Lock owner is unknown.");
+  let content: string;
+  try { content = readControlText(path, observed); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  if (content === "") {
+    if (BigInt(Date.now()) * 1_000_000n - observed.mtimeNs < 60_000_000_000n) throw new ObjectStoreError(code, "Empty legacy lock is within its owner-publication grace period.");
+  } else {
+    const pid = Number(content);
+    if (!/^[1-9][0-9]*$/.test(content) || !Number.isSafeInteger(pid)) throw new ObjectStoreError(code, "Lock owner is unknown.");
+    let dead = false;
+    try { process.kill(pid, 0); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      dead = true;
+    }
+    if (!dead) throw new ObjectStoreError(code, "Lock owner is still running.");
+  }
+  const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (current === undefined) return;
+  if (current.dev !== observed.dev || current.ino !== observed.ino || current.ctimeNs !== observed.ctimeNs
+    || current.mtimeNs !== observed.mtimeNs || current.size !== observed.size) throw new ObjectStoreError(code, "Lock owner changed during recovery.");
+  durability.unlinkOwner(path, current);
+}
+
 /**
  * Loose object database rooted at a directory.
  *
@@ -1183,34 +1212,7 @@ export class ObjectStore {
   }
 
   /** Recover a dead writer or an empty legacy lock older than one minute; live and unidentified owners refuse. */
-  recoverWriterLock(): void {
-    const path = join(dirname(this.root), "objects.lock");
-    const observed = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-    if (observed === undefined) return;
-    if (observed.isSymbolicLink()) throw new ObjectStoreError("store_locked", "Lock owner is unknown.");
-    let content: string;
-    try { content = readControlText(path, observed); } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw error;
-    }
-    if (content === "") {
-      if (BigInt(Date.now()) * 1_000_000n - observed.mtimeNs < 60_000_000_000n) throw new ObjectStoreError("store_locked", "Empty legacy lock is within its owner-publication grace period.");
-    } else {
-      const pid = Number(content);
-      if (!/^[1-9][0-9]*$/.test(content) || !Number.isSafeInteger(pid)) throw new ObjectStoreError("store_locked", "Lock owner is unknown.");
-      let dead = false;
-      try { process.kill(pid, 0); } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
-        dead = true;
-      }
-      if (!dead) throw new ObjectStoreError("store_locked", "Lock owner is still running.");
-    }
-    const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-    if (current === undefined) return;
-    if (current.dev !== observed.dev || current.ino !== observed.ino || current.ctimeNs !== observed.ctimeNs
-      || current.mtimeNs !== observed.mtimeNs || current.size !== observed.size) throw new ObjectStoreError("store_locked", "Lock owner changed during recovery.");
-    durability.unlinkOwner(path, current);
-  }
+  recoverWriterLock(): void { recoverOwnerLock(join(dirname(this.root), "objects.lock"), "store_locked"); }
 
   /**
    * Rejects an id that is not 64 lowercase hex characters.

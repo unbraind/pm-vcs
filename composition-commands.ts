@@ -28,7 +28,7 @@ export function registerCompositionCommands(api: ExtensionApi): void {
     description: "Recover a confirmed dead ordinary writer or an aged empty legacy lock without erasure authority.",
     /** Recover only the lease; pending erasure still requires its separate authorized cleanup. */
     run(context: CommandHandlerContext) {
-      openRepository(context).objects.recoverWriterLock();
+      openRepository(context).recoverLocks();
       return { ok: true };
     },
   });

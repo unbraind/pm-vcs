@@ -181,7 +181,7 @@ export class WorktreeMutation {
   private unlink(parent: { path: string; address: string }, stat: BigIntStats, erasure = false): void {
     this.verifyLeaf(parent, stat, erasure);
     try {
-      durability.unlink(parent.address);
+      durability.unlink(parent.address, stat);
     } catch (error) {
       this.destructiveFailure(error);
     }

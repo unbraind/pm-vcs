@@ -1,21 +1,34 @@
 id: pm-vcs-restore-recovery
-title: Recover interrupted multi-path restores
-description: "Plan recoverable publication of working-tree changes and the index for native restore. Current mutations recheck filesystem identity and publish the index last, so an I/O failure or interruption after a completed leaf mutation can leave a partly restored worktree. Follow-up to PR 337 review comment 5114507720."
+title: Recover completely after a killed switch or restore
+description: "A killed switch left two traps. The plan for removing a file stayed open, and the next removal at the same path met it: switch and restore ended with worktree_path_changed although every file was right. And a writer that died while it wrote the index left index.lock without an owner. No command released it, and the message asked to wait for a process that is gone. Follow-up to PR 337 review comment 5114507720."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2027-01-01T03:47:35.959Z"
-updated_at: "2027-01-01T15:13:45.791Z"
+updated_at: "2027-01-02T14:40:13.790Z"
+closed_at: "2027-01-02T14:40:13.775Z"
+completed_at: "2027-01-02T14:40:13.775Z"
 author: codex-agent
+acceptance_criteria: "After a killed writer, recover-lock and restore bring back every file, and the next switch works. A lock of a running writer stays."
+resolution: "The plan for a removal is bound to the file that was looked at, not only to its path. index.lock holds the process number, and recover-lock releases it like the lock of the store when that process is gone. The README has the steps."
+expected_result: "Every file comes back, and the next switch works."
+actual_result: 29 of 29.
 comments[4]{created_at,author,text}:
   "2027-01-01T04:07:47.837Z",codex-agent,"Remaining review follow-ups:\n- Recover a multi-file restore interrupted by process failure or an I/O error after the first filesystem mutation and before index publication.\n- Verify folder and junction replacement on native Windows, including separator and case handling. Current filesystem evidence comes from Linux."
   "2027-01-01T04:19:31.362Z",codex-agent,"Additional review dispositions:\n- 5114617097: surrounding whitespace on an unambiguous revision produces an explicit unknown_revision error. Consider compatibility separately; path arguments remain literal.\n- 5114617100: status calls a recreated file untracked after a staged deletion, while restore intentionally treats a path in HEAD or the index as tracked. Consider aligning the status explanation with that restore contract."
   "2027-01-01T04:29:00.362Z",claude-orchestrator,"From the review of #337 (comment 5114633209): if a folder takes the place of a file between the first look and the read of a create-only restore, the refusal has another error class than worktree_path_changed. Nothing is overwritten."
   "2027-01-01T15:13:45.790Z",claude-orchestrator,"Measured on main: a folder restore of 800 files was killed after 773. The 773 files were complete, the index was unchanged, and status listed the other 27 as modified. The next command reports the store lock and names vcs recover-lock; after that the tracker is usable. So an interrupted restore loses nothing, and the work left is a clear message and a tested second run."
-files[2]{path,scope}:
+files[6]{path,scope}:
+  composition-commands.ts,project
+  engine/objects.ts,project
   engine/repo.ts,project
   engine/worktree-mutation.ts,project
+  README.md,project
+  test/interrupted-recovery.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/interrupted-recovery.test.ts,project,claude-orchestrator,"2027-01-02T14:40:12.104Z",local_mutation,fix/removal-plan-identity
 docs[1]{path,scope}:
   docs/working-tree-mutations.md,project
+close_reason: "A separate script killed 29 switches of 40 files at random moments, in 75 rounds with three seeds. recover-lock and restore brought back every file each time, and the next switch worked. Before the change it failed within the first eight rounds with each seed. The packed package was tried on the command line in the same way."
 body: ""
