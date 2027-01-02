@@ -26,7 +26,7 @@ import type { HistoryMergeWarning } from "./item-history-merge.ts";
 
 import { closeSync, fstatSync, existsSync, mkdirSync, readSync, openSync, readdirSync, realpathSync, lstatSync, statSync, writeFileSync } from "node:fs";
 import { randomBytes, type KeyObject } from "node:crypto";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import {
@@ -631,16 +631,12 @@ export class Repository {
   recoverLocks(): void {
     this.objects.recoverWriterLock();
     recoverOwnerLock(`${this.indexPath}.lock`, "index_locked");
-    const settle = (): void => {
-      // A planned move is completed: saving the file is the last step of a merge, a remote, a link or an index, or
-      // the rest is restored from HEAD. Only a new view is discarded, because its index and its files are missing.
-      for (const { target } of this.unfinishedFiles()) if (target !== join(this.controlDirectory, VIEW_FILE)) durability.recoverPublication(target);
-    };
     if (this.unfinishedFiles().length === 0) return;
-    // The plans of a linked instance's own files are in its own journal, and not in the one of the hub.
-    if (this.instanceLink !== undefined) settle();
-    this.objects.withWriteLock(/** A file without a plan never had its place. Its command counts as never run. */ () => {
-      settle();
+    this.objects.withWriteLock(() => {
+      // A planned move is completed: a merge, a remote and a link save their file last, or the rest comes back from
+      // HEAD. A view and a bisect session are saved before the rest of their work, so they count as never changed.
+      for (const { target } of this.unfinishedFiles()) if (![VIEW_FILE, "BISECT_STATE"].includes(basename(target))) durability.recoverPublication(target);
+      // A file without a plan never had its place. Its command can be run again.
       for (const { path } of this.unfinishedFiles()) durability.unlink(path);
     });
   }

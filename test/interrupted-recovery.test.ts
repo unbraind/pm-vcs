@@ -172,8 +172,8 @@ for (const linked of [false, true]) for (const [file, work] of [
     repo.recoverLocks();
     assert.deepEqual(unfinished(target), [running]);
     fs.rmSync(join(control, running));
-    // What was planned is completed. A new view is not, because its index and its files are missing.
-    assert.equal(read(), moment === MOVING && file !== "view.json" ? contents : before);
+    // What was planned is completed. A view and a bisect session are not, because the rest of their work is missing.
+    assert.equal(read(), moment === MOVING && !["view.json", "BISECT_STATE"].includes(file) ? contents : before);
     if (moment === MOVING && file === "MERGE_STATE") repo.mergeAbort(new Date(5));
     repo.restore(["src"]);
     assert.deepEqual([repo.status().staged, repo.status().unstaged, repo.status().untracked], [[], [], []]);
@@ -194,6 +194,17 @@ test("recover-lock completes the planned registration of a linked instance, whic
   linked.restore(["src"]);
   assert.equal(fs.readFileSync(join(path, "src/file"), "utf8"), "text of two");
   assert.deepEqual([linked.status().staged, linked.status().unstaged], [[], []]);
+});
+
+test("a linked instance does not complete the interrupted view of its hub", t => {
+  const repo = branches(t), place = makeTempDir(), target = join(repo.controlDirectory, "view.json");
+  t.after(() => place.cleanup());
+  repo.linkInstance("linked", join(place.root, "linked"));
+  killed(repo, `${MOVING} repo.setView(["src/file"]);`, target);
+  Repository.open(join(place.root, "linked")).recoverLocks();
+  assert.deepEqual([unfinished(target), fs.existsSync(target)], [[], false]);
+  repo.restore(["src"]);
+  assert.deepEqual([fs.readFileSync(join(repo.root, "src/new"), "utf8"), repo.status().staged, repo.status().unstaged], ["new of two", [], []]);
 });
 
 test("obliterate says what to do about an interrupted command, also for the shared files of a linked instance", t => {
