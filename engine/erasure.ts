@@ -1,5 +1,5 @@
 import { derivations, upgradeDerivations, unknownDerivations, clearDerivations, UncataloguedProvenance } from "./derivations.ts";
-import { nativeOutputs, outputBirth } from "./native-outputs.ts";
+import { interruptedOutput, nativeOutputs, outputBirth } from "./native-outputs.ts";
 import { parseFileLeaseAudit } from "./publication-leases.ts";
 import { payloadOwners } from "./payload-owners.ts";
 import { accountErasureStorage, planErasureStorage, erasurePurge, parseErasurePurgeJournal, type ErasurePurgeReceipt, type ErasureAccountabilityReport } from "./erasure-accountability.ts";
@@ -426,7 +426,7 @@ export function eraseFile(repository: Repository, instances: readonly Repository
           if (owned.has(output.path) || !output.objects.some(id => selected.has(id)) && !selected.has(output.id)) continue;
           const leaf = mutation.inspectForErasure(output.path);
           if (leaf === undefined) continue;
-          if (outputBirth(leaf.stat) !== output.birth || output.complete && hashObject("blob", leaf.content) !== output.id) throw new ObjectStoreError("worktree_path_changed", "A native output was replaced; foreign bytes were preserved.");
+          if (outputBirth(leaf.stat) !== output.birth || !(output.complete ? hashObject("blob", leaf.content) === output.id : interruptedOutput(output, leaf.stat))) throw new ObjectStoreError("worktree_path_changed", "A native output was replaced; foreign bytes were preserved.");
           owned.add(output.path);
         }
         for (const entry of index) {
@@ -439,7 +439,7 @@ export function eraseFile(repository: Repository, instances: readonly Repository
           if (!artifact.objects.some(id => selected.has(id))) continue;
           const leaf = mutation.inspectForErasure(artifact.path);
           if (leaf === undefined) continue;
-          if (!nativeOutputs(instance.controlDirectory).some(output => output.path === artifact.path && !output.complete && outputBirth(leaf.stat) === output.birth) && createHash("sha256").update(leaf.content).digest("hex") !== artifact.sha256) throw new ObjectStoreError("worktree_path_changed", "A managed export was replaced; foreign bytes were preserved.");
+          if (!nativeOutputs(instance.controlDirectory).some(output => output.path === artifact.path && interruptedOutput(output, leaf.stat)) && createHash("sha256").update(leaf.content).digest("hex") !== artifact.sha256) throw new ObjectStoreError("worktree_path_changed", "A managed export was replaced; foreign bytes were preserved.");
           owned.add(artifact.path);
         }
         // Inspect observed leaves first, then any absent or excluded owned paths.

@@ -163,6 +163,12 @@ replacement destination parents are flushed again after rename; unlink and
 empty-directory retirement flush their parent after removal. Windows retains
 the documented synchronous namespace acknowledgment policy.
 
+Working-file groups share the two publication plans for their output registry.
+Each replaced working leaf still has its own retirement receipt. The mixed
+restore in `test/worktree-group.test.ts` checks durability and replay at the
+group boundaries. The full ordering and its erasure and race tests are in
+[working-tree mutations](working-tree-mutations.md#publishing-a-group-of-working-files).
+
 Atomic publications use the normalized destination as their stable receipt key.
 A fresh randomized source temporary therefore reconciles the original pending
 rename before publishing a replacement. Completed renames are recognized by the

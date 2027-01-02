@@ -658,14 +658,16 @@ export function materializeTree(
         }
       }
       const entries: IndexEntry[] = [];
-      for (const [path, value] of target) {
-        const content = render(path, store.read(value.id));
-        mutation.write(path, content, value.mode === "100755" ? 0o755 : 0o644, { objects: [value.id], fileId: value.fileId });
-        const mode = value.mode === "100755" ? "100755" : "100644";
-        // A concurrent writer can race the write and chmod above. Do not pair the
-        // expected object id with metadata from bytes that were never verified.
-        entries.push({ ...value, path, mode });
-      }
+      mutation.writeGroup(write => {
+        for (const [path, value] of target) {
+          const content = render(path, store.read(value.id));
+          write(path, content, value.mode === "100755" ? 0o755 : 0o644, { objects: [value.id], fileId: value.fileId });
+          const mode = value.mode === "100755" ? "100755" : "100644";
+          // A concurrent writer can race the write and chmod above. Do not pair the
+          // expected object id with metadata from bytes that were never verified.
+          entries.push({ ...value, path, mode });
+        }
+      });
       // Directories left empty by the removals above are pruned, so switching away
       // from a branch that introduced a directory does not leave its skeleton.
       mutation.prune();

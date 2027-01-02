@@ -330,8 +330,8 @@ function intercept(operation: "open" | "mkdir" | "unlink" | "rmdir", leaf: strin
   };
   if (betweenSteps) {
     let mutationDepth = 0;
-    const writeMutation = WorktreeMutation.prototype.write; const removeMutation = WorktreeMutation.prototype.remove; const pruneMutation = WorktreeMutation.prototype.prune;
-    mock.method(WorktreeMutation.prototype, "write", function (this: WorktreeMutation, ...args: Parameters<WorktreeMutation["write"]>) { mutationDepth++; try { return writeMutation.apply(this, args); } finally { mutationDepth--; } });
+    const writeMutation = WorktreeMutation.prototype.writeGroup; const removeMutation = WorktreeMutation.prototype.remove; const pruneMutation = WorktreeMutation.prototype.prune;
+    mock.method(WorktreeMutation.prototype, "writeGroup", function (this: WorktreeMutation, ...args: Parameters<WorktreeMutation["writeGroup"]>) { mutationDepth++; try { return writeMutation.apply(this, args); } finally { mutationDepth--; } });
     mock.method(WorktreeMutation.prototype, "remove", function (this: WorktreeMutation, ...args: Parameters<WorktreeMutation["remove"]>) { mutationDepth++; try { return removeMutation.apply(this, args); } finally { mutationDepth--; } });
     mock.method(WorktreeMutation.prototype, "prune", function (this: WorktreeMutation, ...args: Parameters<WorktreeMutation["prune"]>) { mutationDepth++; try { return pruneMutation.apply(this, args); } finally { mutationDepth--; } });
     const lstat = fs.lstatSync;

@@ -130,16 +130,30 @@ export function writeAtomicJson(path: string, value: unknown, mode: number): voi
 }
 
 /** Atomically replace native bytes through the same journaled namespace publication as JSON metadata. */
-export function writeAtomicBytes(path: string, bytes: Buffer, mode: number): void {
+export function writeAtomicBytes(path: string, bytes: Buffer, mode: number, afterPublication?: (fd: number) => void): void {
   mkdirSync(dirname(path), { recursive: true });
   if (!lstatSync(dirname(path)).isDirectory()) throw new ObjectStoreError("unsafe_composition_path", "Private metadata cannot follow a control-directory symlink.");
   const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
   try {
-    writeFileSync(temporary, bytes, { flag: "wx", mode });
-    const fd = openSync(temporary, "r+");
-    try { durability.file(fd); } finally { closeSync(fd); }
-    durability.rename(temporary, path);
-    syncDirectory(dirname(path), false);
+    const publish = (): void => {
+      durability.rename(temporary, path);
+      syncDirectory(dirname(path), false);
+    };
+    if (afterPublication !== undefined) {
+      // Retain the exclusively created inode across rename for progress updates.
+      const fd = openSync(temporary, "wx+", mode);
+      try {
+        writeFileSync(fd, bytes);
+        durability.file(fd);
+        publish();
+        afterPublication(fd);
+      } finally { closeSync(fd); }
+    } else {
+      writeFileSync(temporary, bytes, { flag: "wx", mode });
+      const fd = openSync(temporary, "r+");
+      try { durability.file(fd); } finally { closeSync(fd); }
+      publish();
+    }
   } finally { durability.remove(temporary, { force: true }); }
 }
 

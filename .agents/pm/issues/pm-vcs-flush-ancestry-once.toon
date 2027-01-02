@@ -1,19 +1,37 @@
 id: pm-vcs-flush-ancestry-once
 title: Publish many working files with a bounded number of disk syncs
-description: "Linux ext4, 1 January 2027. Switching revisions with 200 changed 15-byte files took 15 s (Git 0.02 s). Restoring 20 changed files traced 6,988 calls and 1.44 s waiting, 72 ms/file. Recovery-directory fsyncs: 3,322 (715 ms); recovery files: 893 (379 ms); control directory: 235 (91 ms); ancestors: 1,100 (86 ms); repository root: 275 (52 ms); restored files: 20 (2 ms). About 14 renames, 20 unlinks and 10 links per file. Whole-registry rewrites and their destruction plans dominate. Group empty-file identities before content and group completion; preserve exact identities, durable namespace ordering and obliteration provenance."
+description: "Linux ext4, 1 January 2027. Switching two revisions with 200 changed 15-byte files took 15 s (Git 0.02 s). Restoring 20 changed files traced 6,988 calls and 1.44 s waiting, 72 ms/file. Recovery-directory fsyncs: 3,322 (715 ms); recovery files: 893 (379 ms); control directory: 235 (91 ms); ancestors: 1,100 (86 ms); repository root: 275 (52 ms); restored files: 20 (2 ms). About 14 renames, 20 unlinks and 10 links per file. The January profile attributed three whole-registry writes per file. A counter on the starting revision records two registry renames per file; the earlier call preflights. Each rename carries a complete destruction plan. Time per file rises with the number of files."
 type: Issue
-status: in_progress
+status: open
 priority: 1
 tags: []
 created_at: "2027-01-01T15:13:44.918Z"
-updated_at: "2027-01-02T01:02:59.414Z"
-assignee: codex-agent
-claim_principal: codex-agent
+updated_at: "2027-01-02T12:27:21.381Z"
 author: claude-orchestrator
-acceptance_criteria: "A switch and a restore of 200 changed small files need at most 10 sync calls per file, and the time per file does not grow with the number of files. The crash tests for publication, destruction and erasure provenance pass unchanged, and a directory entry is durable before a record refers to it."
+acceptance_criteria: "Group working-file registry and plan publications across switch, restore, merge, view and layer changes. At 200 changed files use at most 10 disk syncs per file. Keep single-file latency and flat time per file from 200 to 2,000 files, measured by three-run medians. Preserve durable intent before destruction, durable names before references, attributable partial bytes, leaf and ancestor identity checks and exact erasure. Prove injected and SIGKILL recovery at group boundaries, count 200-file syncs, and run publication, destruction, erasure and portable tests."
 repro_steps: "Commit 200 files in two versions, run strace -f -c -e trace=fsync pm vcs switch REV."
 expected_result: Syncs in proportion to the changed files.
 actual_result: "About 349 traced calls per changed file at 20 files, including 5,845 fsyncs in the listed categories."
-comments[1]{created_at,author,text}:
+comments[5]{created_at,author,text}:
   "2027-01-02T01:02:59.414Z",codex-agent,"Source trace: the first recordNativeOutput call preflights without a registry write. The identity and completion calls each replace the whole registry and create independent destruction receipts. First review boundary: group these two publications under the existing writer lease, retain per-leaf retirement/replay and both topology backends, flush new names before publishing identities, and measure the remaining retirement cost separately."
+  "2027-01-02T01:19:44.518Z",codex-agent,"At 200 replaced working files the SDK-initialized regression counts 115,552 actual fsyncs on main and 38,548 with registry groups at the same temporary-root depth. Registry replacements fall from 400 to 8. This first PR shares the registry publication plans and preserves the existing per-leaf retirement format and recovery. Remaining: freeze and retire the whole checked set under one recoverable lease, including pending legacy per-leaf intents, batch payload-owner barriers and cold derivation publication, and enforce the final 2,000-call ceiling on complete switch and restore. Reuse pm-vcs-restore-recovery for interrupted selection and index recovery."
+  "2027-01-02T01:40:17.085Z",codex-agent,"Late crash regression: a completed or untouched group member subsequently edited in place must be preserved during obliteration. The test failed before progress tracking and now passes. Multi-file groups advance a fixed-width digit on the original registry descriptor under the store lease; untouched members must still be empty and finished members must still match the original blob hash. Only the active inode can authorize a partial payload."
+  "2027-01-02T01:47:51.280Z",codex-agent,"The linked test passed all 20 cases. A mixed restore with six writes and one removal converged at 29 distinct cuts, each by injected error and real SIGKILL. The 200-file regression measured 38,098 calls through the durability seam and 38,948 actual fsyncs, down from 115,552 actual fsyncs on main at the same path depth. Both the intervening in-place edit refusal and genuine partial-file erasure passed. The packed extension switched, fast-forward merged, restored five files and finished clean."
+  "2027-01-02T12:27:19.159Z",codex-agent,"Focused V8 coverage reached every changed engine line (267), branch (169) and function (19) in the seven modified modules. Destruction, erasure crash recovery and publication passed 226 tests; durability and publication leases passed 142. Parent flushes are shared only after all creates in a group and traverse full ancestry each time. The performance table compares the starting revision and grouped writer on the same ext4 host. Remaining work includes the full 10-sync limit, whole-set retirement and stable per-file latency."
+files[10]{path,scope}:
+  engine/composition.ts,project
+  engine/erasure.ts,project
+  engine/managed-exports.ts,project
+  engine/native-outputs.ts,project
+  engine/repo.ts,project
+  engine/worktree-mutation.ts,project
+  engine/worktree.ts,project
+  test/helpers/worktree-group-worker.ts,project
+  test/worktree-group.test.ts,project
+  test/worktree-races.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test test/worktree-group.test.ts,project,600,codex-agent,"2027-01-02T01:11:31.821Z",local_mutation,fix/flush-ancestry-once
+docs[2]{path,scope}:
+  docs/destructive-operations.md,project
+  docs/working-tree-mutations.md,project
 body: ""

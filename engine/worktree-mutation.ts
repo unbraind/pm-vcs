@@ -6,7 +6,7 @@ import { join, relative, sep, resolve } from "node:path";
 
 import { readRegularFile } from "./regular-file.ts";
 import { isControlPath, isPrunableDirectory } from "./ignore.ts";
-import { recordNativeOutput, type NativeOutputSource } from "./native-outputs.ts";
+import { bindNativeOutput, preflightNativeOutput, publishNativeOutputs, type NativeOutput, type NativeOutputSource } from "./native-outputs.ts";
 import { type ObjectStore, ObjectStoreError } from "./objects.ts";
 
 /** Report all colliding files by count, with a bounded list and an explicit overwrite remedy. */
@@ -26,6 +26,15 @@ interface Directory {
   readonly fd: number | undefined;
   readonly stat: BigIntStats;
   readonly address: string;
+}
+
+interface OpenWrite {
+  readonly parent: { path: string; address: string };
+  readonly fd: number;
+  readonly stat: BigIntStats;
+  readonly content: Buffer;
+  readonly mode: number;
+  readonly output?: NativeOutput;
 }
 
 /** Injectable platform capabilities; portable callers never need to open directory descriptors. */
@@ -189,8 +198,48 @@ export class WorktreeMutation {
 
   /** Replace a leaf without ever truncating a link or hardlink; write and chmod only its new fd. */
   write(path: string, content: Buffer, mode: number, source?: NativeOutputSource, createOnly = false): void {
-    content = Buffer.from(content);
-    if (this.store !== undefined && source !== undefined) recordNativeOutput(join(this.root, this.controlDirectory), this.store, path, content, source);
+    this.writeGroup(write => write(path, content, mode, source, createOnly));
+  }
+
+  /** Hold a bounded set of exclusive descriptors across the two registry publications. */
+  writeGroup(collect: (write: WorktreeMutation["write"]) => void): void {
+    const collectGroup = (): void => this.collectWrites(collect);
+    if (this.store === undefined) collectGroup();
+    else this.store.withWriteLock(collectGroup);
+  }
+
+  /** Flush before the next input would exceed the working set of open descriptors or buffered bytes. */
+  private collectWrites(collect: (write: WorktreeMutation["write"]) => void): void {
+    const group: OpenWrite[] = [];
+    let bytes = 0;
+    const close = (): void => {
+      let failure: unknown;
+      while (group.length > 0) {
+        try { fs.closeSync(group.pop()!.fd); }
+        catch (error) { failure = error; }
+      }
+      bytes = 0;
+      if (failure !== undefined) throw failure;
+    };
+    try {
+      collect((path, content, mode, source, createOnly = false) => {
+        if (group.length > 0 && (group.length >= 64 || bytes + content.length > 8 * 1024 * 1024)) {
+          this.publish(group);
+          close();
+        }
+        const file = this.openWrite(path, Buffer.from(content), mode, source, createOnly);
+        if (file !== undefined) {
+          group.push(file);
+          bytes += file.content.length;
+        }
+      });
+      this.publish(group);
+    } finally { close(); }
+  }
+
+  /** Create and identify a fresh inode without writing through any existing leaf. */
+  private openWrite(path: string, content: Buffer, mode: number, source: NativeOutputSource | undefined, createOnly: boolean): OpenWrite | undefined {
+    if (this.store !== undefined && source !== undefined) preflightNativeOutput(this.store, path, content, source);
     const parent = this.parent(path, true)!;
     const before = fs.lstatSync(parent.address, { bigint: true, throwIfNoEntry: false });
     if (before !== undefined) {
@@ -214,21 +263,56 @@ export class WorktreeMutation {
     try {
       const stat = fs.fstatSync(fd, { bigint: true });
       this.verifyLeaf(parent, stat);
-      if (this.store !== undefined && source !== undefined) {
-        recordNativeOutput(join(this.root, this.controlDirectory), this.store, path, content, source, stat);
-        this.verifyLeaf(parent, stat);
-      }
-      fs.writeFileSync(fd, content);
+      const output = this.store !== undefined && source !== undefined ? bindNativeOutput(this.store, path, content, source, stat) : undefined;
       this.verifyLeaf(parent, stat);
-      fs.fchmodSync(fd, mode);
-      this.verifyLeaf(parent, stat);
-      if (this.store !== undefined && source !== undefined) {
-        recordNativeOutput(join(this.root, this.controlDirectory), this.store, path, content, source, stat, true);
-        this.verifyLeaf(parent, stat);
-      }
-    } finally {
+      return { fd, stat, parent, content, mode, output };
+    } catch (error) {
       fs.closeSync(fd);
+      throw error;
     }
+  }
+
+  /** Refuse an in-place write or an additional hardlink acquired while the empty descriptor waited. */
+  private verifyEmpty(entry: OpenWrite): void {
+    this.verifyLeaf(entry.parent, entry.stat);
+    const empty = fs.fstatSync(entry.fd, { bigint: true });
+    if (empty.size !== 0n || empty.nlink !== 1n) this.changed();
+  }
+
+  /** Sync the created names, publish identities, then write and flush every file before recording completion. */
+  private publish(group: readonly OpenWrite[]): void {
+    const control = join(this.root, this.controlDirectory);
+    const outputs = group.flatMap(entry => entry.output === undefined ? [] : [entry.output]);
+    const parents = new Set(group.filter(entry => entry.output !== undefined).map(entry => entry.parent.path));
+    for (const path of parents) {
+      this.verify(path);
+      durability.directory(this.directories.get(path)!.address);
+    }
+    for (const entry of group) this.verifyEmpty(entry);
+    this.store?.assertWriteLease();
+    const write = (advance?: (row: NativeOutput, phase: 1 | 2) => void): void => {
+      for (const entry of group) {
+        const { parent, stat, fd, content, mode, output } = entry;
+        if (output !== undefined) preflightNativeOutput(this.store!, output.path, content, output);
+        this.verifyEmpty(entry);
+        if (output !== undefined) advance?.(output, 1);
+        this.verifyEmpty(entry);
+        fs.writeFileSync(fd, content);
+        this.verifyLeaf(parent, stat);
+        fs.fchmodSync(fd, mode);
+        this.verifyLeaf(parent, stat);
+        if (output !== undefined) {
+          durability.file(fd);
+          advance?.(output, 2);
+        }
+      }
+    };
+    if (this.store === undefined) write();
+    else publishNativeOutputs(control, this.store, outputs, false, write);
+    for (const { parent, stat } of group) this.verifyLeaf(parent, stat);
+    this.store?.assertWriteLease();
+    if (this.store !== undefined) publishNativeOutputs(control, this.store, outputs, true);
+    for (const { parent, stat } of group) this.verifyLeaf(parent, stat);
   }
 
   /** Unlink a file name under pinned parents; directories are never recursively removed. */
