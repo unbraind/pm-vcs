@@ -6,15 +6,15 @@ status: closed
 priority: 2
 tags[1]: security
 created_at: "2027-01-02T01:03:07.270Z"
-updated_at: "2027-01-02T01:03:27.124Z"
+updated_at: "2027-01-02T01:19:52.078Z"
 closed_at: "2027-01-02T01:03:27.097Z"
 completed_at: "2027-01-02T01:03:27.097Z"
 author: claude-orchestrator
 acceptance_criteria: All three take time in proportion to the length. Credentials are removed wherever they were before. Each input gives the same author as before.
 repro_steps: "Call redactUserinfo with 40,000 letters."
-resolution: "The removal of credentials starts at the separator of the URL, the author is split at its last bracket, and line ends are counted from the end. Credentials behind a separator without a scheme are removed too."
+resolution: "The removal of credentials starts at the separator of the URL and looks back for its scheme, the author is split at its last bracket, and line ends are counted from the end."
 expected_result: Time in proportion to the length.
-actual_result: "0.5 ms for 200,000 characters."
+actual_result: "Less than 1 ms for 200,000 characters."
 files[5]{path,scope}:
   engine/credentials.ts,project
   engine/rewrite.ts,project
@@ -22,6 +22,6 @@ files[5]{path,scope}:
   test/vcs-commands.test.ts,project
   vcs-commands.ts,project
 tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
-  node --test --test-name-pattern='a long text from a server|splits only a complete Name' test/credentials.test.ts test/vcs-commands.test.ts,project,claude-orchestrator,"2027-01-02T01:03:23.390Z",local_mutation,fix/linear-patterns
-close_reason: "200,000 characters take half a millisecond. On 600,000 random texts each, every author is split as before, and no credential stays that the former pattern removed. Two new tests use texts of 200,000 characters."
+  node --test --test-name-pattern='a long text from a server|splits only a complete Name|squash drops the line ends' test/credentials.test.ts test/vcs-commands.test.ts test/rewrite.test.ts,project,claude-orchestrator,"2027-01-02T01:19:51.945Z",local_mutation,fix/linear-patterns
+close_reason: "200,000 characters take less than a millisecond. On 600,000 random texts each, credentials are removed and authors are split exactly as before. Three new tests use texts of 50,000 to 200,000 characters, for the messages of a server, the author and a squash."
 body: ""

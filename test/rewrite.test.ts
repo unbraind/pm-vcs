@@ -341,6 +341,15 @@ test("squash folds a commit into its first parent, joining messages and keeping 
   assert.equal(readFileSync(join(root, "b.txt"), "utf8"), "b");
 });
 
+test("squash drops the line ends of the parent's message only at its end", () => {
+  const { root } = freshDir();
+  const repo = Repository.init(root);
+  commitFile(repo, "a.txt", "a", `first\n\n\nline${"\n".repeat(50_000)}`, new Date(0));
+  commitFile(repo, "b.txt", "b", "second", new Date(1));
+  repo.squash("HEAD", committer, new Date(2));
+  assert.equal(repo.log("HEAD")[0].commit.message, "first\n\n\nline\n\nsecond\n");
+});
+
 test("squash reparents the folded commit's descendants to the survivor", () => {
   const { root } = freshDir();
   const repo = Repository.init(root);
