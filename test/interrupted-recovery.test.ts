@@ -1,4 +1,5 @@
 /** What a user can do after a writer was interrupted: release its locks, restore the files, and go on. */
+import "./helpers/isolate-session.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
