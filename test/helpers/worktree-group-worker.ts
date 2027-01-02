@@ -69,6 +69,8 @@ durability.rename = (...args) => {
     } else assert.ok(flushed.has(key(absolute)), "data and execute mode flushed before completion");
   }
   boundary("before-" + phase);
+  // The replaced registry gives its inode number back, and a later file can get it. All progress is written by now.
+  if (phase === "completion") registryIdentity = undefined;
   const result = rename(...args);
   const outputs = nativeOutputs(repo.controlDirectory);
   assert.deepEqual(outputs.map(row => row.path), writes);
